@@ -464,7 +464,7 @@ appends one row to `ILMOITTAUTUMISET` with the writer account (`KIRJURI_*`, the 
 with the header `AIKALEIMA, SUKUNIMI, ETUNIMI, NIMI, SARJA, SEURA, SÄHKÖPOSTI, PUHELIN, LISÄTIETOJA, SIIRRETTY, VARASIJA` when
 it is missing (tab and header in one request). Columns are written by header, so the office may reorder or add columns. Values are written `RAW`, and
 a leading `=`, `+`, `-` or `@` is dropped. The sheet must be shared with the writer account as Editor (ScoringLib
-📝 Ilmoittautuminen › Avaa ilmoittautumislomake, owner); otherwise the form answers "not in use". The main tab is never written.
+📝 Ilmoittautuminen › Avaa ilmoittautumislomake, owner); otherwise the API answers 403 `eiJaettu` and the form tells the shooter to contact the organiser (never "registration has closed"). The main tab is never written.
 
 Limit (`ILMOITTAUTUMISEN_MAKSIMI`): participants are the main tab's names plus the sources' untransferred sign-ups that
 are not on the waiting list. When they reach the limit, or anyone is already waiting, a new sign-up gets

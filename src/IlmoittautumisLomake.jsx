@@ -11,7 +11,7 @@ import { KENTTA_MAKS, ilmoittautumisenPaikka, tarkistaLomake } from './utils/ilm
 const TYHJA = { sukunimi: '', etunimi: '', sarja: '', seura: '', sahkoposti: '', puhelin: '', lisatietoja: '', suostumus: false, kotisivu: '' };
 
 const VIRHE_TEKSTI = { pakollinen: 'errRequired', virheellinen: 'errEmail', tuntematon: 'errClass' };
-const PALVELIN_VIRHE = { kaksoiskappale: 'errDuplicate', suljettu: 'errClosed', eiKaytossa: 'errClosed', liianNopea: 'errTooFast', liianMonta: 'errTooMany', taynna: 'full' };
+const PALVELIN_VIRHE = { kaksoiskappale: 'errDuplicate', suljettu: 'errClosed', eiKaytossa: 'errUnavailable', eiJaettu: 'errUnavailable', liianNopea: 'errTooFast', liianMonta: 'errTooMany', taynna: 'full' };
 
 const kenttaLuokka = 'w-full rounded-md border border-[hsl(var(--border))] bg-[hsl(var(--background))] px-3 py-2 text-sm text-[hsl(var(--foreground))] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--ring))]';
 
