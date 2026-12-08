@@ -227,7 +227,10 @@ export default async function handler(req, res) {
     const status = googleStatus(error);
     if (onKiintioVirhe(error)) return laheta(res, 503, { error: 'Palvelu on ruuhkautunut, yritä hetken päästä' });
     if (status === 403 || status === 404) {
-      return laheta(res, 403, { koodi: 'eiKaytossa', error: 'Ilmoittautumislomake ei ole käytössä tässä kisassa (taulukkoa ei ole jaettu)' });
+      // Kirjuritili ei ole taulukon muokkaaja: lomake on avattu asettamalla ILMOITTAUTUMISTAPA käsin eikä ScoringLibin
+      // Avaa ilmoittautumislomake -valinnalla, joka jakaa taulukon. Ampujalle ei sanota, että ilmoittautuminen on päättynyt.
+      console.warn('[ILMOITTAUDU] Taulukkoa ei ole jaettu kirjuritilille:', sheetId);
+      return laheta(res, 403, { koodi: 'eiJaettu', error: 'Ilmoittautumislomake ei ole käytössä tässä kisassa (taulukkoa ei ole jaettu)' });
     }
     console.error('[ILMOITTAUDU] Google-virhe:', status, googleViesti(error).slice(0, 500));
     return laheta(res, 502, { error: 'Ilmoittautumista ei saatu tallennettua' });
