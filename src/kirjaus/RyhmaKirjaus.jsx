@@ -1,4 +1,4 @@
-// Ryhmäpuhelin (Sporting / FITASC / ESP): ryhmän kirjaaja merkitsee ryhmän ampujien kiekot asema kerrallaan omalla
+// Ryhmäpuhelin (Sporting / FITASC / ESP, Compak ryhmittäin kierroksina): ryhmän kirjaaja merkitsee ryhmän ampujien kiekot asema kerrallaan omalla
 // puhelimellaan, ja jokainen ampuja hyväksyy tuloksensa aina aseman jälkeen (kuten paperikortin allekirjoitus).
 // Ryhmäkoodi tulee kilpailutoimiston ryhmäkoodilistasta. Merkinnät tallennetaan heti laitteelle ja lähetetään taulukon
 // MOBIILI Layout N -välilehdille taustalla (api/kirjaus.js), samoin kuin Compak-radan laitteessa.
@@ -9,7 +9,7 @@
 // kirjauksen ja näyttää kesken jääneet kortit kopioitaviksi; jatkettaessa kirjaaja valitsee aseman valikosta.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  aloitusAsema, aloitusLayout, asemaJarjestys, asemaKesken, asemaKuitattu, asemanSiirto, kierrata, kuittaaAsema, kohdanOsa, pisteet, pisteKiekolle, seuraavaAsema, korttiAvain, kuittaa, lahettamattomat,
+  aloitusAsema, aloitusLayout, ampujanVali, asemaJarjestys, compakLayout, onCompak, vaiheAmmuttu, vaiheet, vaiheenJarjestys, vaiheKiekolle, asemaKesken, asemaKuitattu, asemanSiirto, kierrata, kuittaaAsema, kohdanOsa, pisteet, pisteKiekolle, seuraavaAsema, korttiAvain, kuittaa, lahettamattomat,
   layoutHyvaksytty, layoutJarjestys, layoutinTila, napinToimenpide, merkitOf, merkitse, osumat, otaTaydennykset, peru, seuraavaKohta, sovitaPituudet, taytetyt,
   hairio, hairioVali, muutaTapahtumia, tapahtumatOf, varoitus, yhdistaPalvelimelta
 } from './ryhma.js';
@@ -251,15 +251,19 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi' }) {
 
   const avaus = tila.avaus;
   const ampujat = useMemo(() => avaus?.ampujat || [], [avaus]);
-  const jarjestys = useMemo(() => layoutJarjestys(avaus?.layoutit), [avaus]);
+  // Compak ryhmittäin: layoutiin ryhmän järjestys, josta kierrosten asemat lasketaan (ryhma.js compakLayout).
+  const jarjestys = useMemo(() => layoutJarjestys(avaus?.layoutit).map((l) => compakLayout(l, avaus?.ampujat || [])), [avaus]);
   const layout = jarjestys.find((l) => l.nro === tila.layout) || aloitusLayout(jarjestys, ampujat, tila.kortit, tila.keskeyttaneet);
   // Puhelimen asemat: taulukon asemat, FITASCissa ohjelman pisteet (ryhma.js pisteet).
-  const asemat = useMemo(() => (layout ? pisteet(layout) : []), [layout]);
+  // Compakissa vaiheet ovat kierroksia, joilla kukin ampuja on omalla asemallaan (ryhma.js vaiheet, ampujanVali).
+  const asemat = useMemo(() => (layout ? vaiheet(layout) : []), [layout]);
+  const compak = onCompak(layout);
+  const vaiheNimi = compak ? 'Kierros' : 'Asema';
   const asema = layout ? Math.min(tila.asema ?? aloitusAsema(layout, ampujat, tila.kortit, tila.keskeyttaneet), asemat.length - 1) : 0;
   // Aseman ampumajärjestys: aloittaja siirtyy yhdellä per layoutin kierros (kuten paperikortissa) ja per asema
   // lähtöasemalta lukien. FITASCin tuplissa järjestys siirtyy vielä yhdellä (seuraavaKohta).
   const siirto = layout ? asemanSiirto(layout, asema) : 0;
-  const vuoro = useMemo(() => kierrata(ampujat, siirto), [ampujat, siirto]);
+  const vuoro = useMemo(() => (compak ? vaiheenJarjestys(layout, asema, ampujat) : kierrata(ampujat, siirto)), [compak, layout, asema, ampujat, siirto]);
   const kohta = layout ? seuraavaKohta(layout, asema, vuoro, tila.kortit, tila.valittu, tila.keskeyttaneet) : null;
   const hairioAsemittain = avaus?.hairioYksikko === 'ASEMA';
   const hairioValiKohdalle = (k) => hairioVali(layout, k.i, hairioAsemittain);
@@ -404,7 +408,7 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi' }) {
       const tl = avaus.layoutit.find((x) => x.nro === tuore.kohta.layout);
       return {
         ...t, kortit: tuore.kortit, historia: tuore.historia, layout: tuore.kohta.layout,
-        asema: tl ? pisteKiekolle(tl, tuore.kohta.i) : t.asema, valittu: tuore.kohta.nro
+        asema: tl ? vaiheKiekolle(jarjestys.find((x) => x.nro === tl.nro) || tl, tuore.kohta.nro, tuore.kohta.i) : t.asema, valittu: tuore.kohta.nro
       };
     });
     setKuittaus(`Peruttu: ${kiekkoTeksti(l, p.kohta.nro, p.kohta.i)}.`);
@@ -515,7 +519,10 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi' }) {
   const seuraavaLayout = layout ? jarjestys.find((l) => l.nro !== layout.nro && !layoutHyvaksytty(l, ampujat, tila.kortit, tila.keskeyttaneet)) : null;
   // Hyväksynnän vahvistuksen avain: aseman merkit ja keskeyttäneet, joten vahvistus raukeaa, jos tulokset muuttuvat.
   const vahvistusAvain = layout ? [layout.nro, asema, tila.keskeyttaneet.join(','),
-    ...aktiiviset.map((a) => [...merkitOf(tila.kortit, layout, a.nro)].slice(asemat[asema].alku, asemat[asema].loppu).join(''))].join('|') : '';
+    ...aktiiviset.map((a) => {
+      const v = ampujanVali(layout, asema, a.nro);
+      return v ? merkitOf(tila.kortit, layout, a.nro).slice(v.alku, v.loppu) : '';
+    })].join('|') : '';
   const avaaVahvistus = () => {
     if (!liianPian()) setVahvistus({ avain: vahvistusAvain, avattu: Date.now() });
   };
@@ -777,7 +784,6 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi' }) {
     );
   }
 
-  const { alku, loppu } = asemat[asema];
   const layoutValmis = ampujat.every((a) => tila.keskeyttaneet.includes(a.nro) || taytetyt(merkitOf(tila.kortit, layout, a.nro)) === layout.kohteita);
   const viimeHistoria = tila.historia[tila.historia.length - 1];
   const vahvistusAuki = kuittaamatta && vahvistus?.avain === vahvistusAvain;
@@ -822,13 +828,13 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi' }) {
       <nav className="flex shrink-0 gap-1 overflow-x-auto px-2 pt-2">
         {asemaJarjestys(layout).map((k) => {
           const a = asemat[k];
-          const ammuttu = aktiiviset.every((amp) => !merkitOf(tila.kortit, layout, amp.nro).slice(a.alku, a.loppu).includes('-'));
+          const ammuttu = vaiheAmmuttu(layout, k, aktiiviset, tila.kortit);
           const valmis = ammuttu && aktiiviset.every((amp) => asemaKuitattu(tila.kortit, layout, amp.nro, k));
           const tausta = valmis ? 'bg-green-100' : ammuttu ? 'bg-amber-100' : 'bg-white';
           return (
             <button key={k} type="button" onClick={() => valitseAsema(k)}
               className={`min-w-11 shrink-0 rounded-lg border-2 px-2 py-1 text-center ${k === asema ? `border-blue-700 ${valmis || ammuttu ? tausta : 'bg-blue-50'}` : `border-transparent ${tausta}`}`}>
-              <div className="text-[10px] uppercase text-slate-500">Asema</div>
+              <div className="text-[10px] uppercase text-slate-500">{compak ? 'Kierros' : 'Asema'}</div>
               <div className="font-bold leading-tight">{a.id}</div>
             </button>
           );
@@ -839,7 +845,16 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi' }) {
           Aikataulun lähtöasemaa {layout.alkuasema} ei löydy layoutin asemista: järjestys lasketaan asemalta {asemat[0]?.id}. Tarkista ampumajärjestys.
         </div>
       )}
-      <div className="shrink-0 px-3 pt-1 text-sm text-slate-600">Asema {asemat[asema].id} · {asemat[asema].kohteita} kiekkoa · {layout.nimi} {layout.kohteita} kiekkoa</div>
+      <div className="shrink-0 px-3 pt-1 text-sm text-slate-600">
+        {compak
+          ? <>Kierros {asemat[asema].id}/{asemat.length} · asemat 1–5, sarja kerrallaan · {layout.nimi} {layout.kohteita} kiekkoa</>
+          : <>Asema {asemat[asema].id} · {asemat[asema].kohteita} kiekkoa · {layout.nimi} {layout.kohteita} kiekkoa</>}
+      </div>
+      {compak && layout.compak.ohjelmaPuuttuu && (
+        <div className="shrink-0 bg-amber-100 px-3 py-1 text-sm text-amber-900">
+          Radan ohjelma puuttuu kisan asetuksista (RATA{layout.nro}_OHJELMA): kirjataan ohjelmalla SSSD (3 yksittäistä + tupla).
+        </div>
+      )}
 
       <section className={`${korjaustila ? 'bg-amber-50' : ''} flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto overscroll-contain px-2 py-1.5`}>
         {ampujat.length === 0 && <p className="rounded bg-white p-4">Ryhmässä ei ole ampujia.</p>}
@@ -847,13 +862,17 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi' }) {
           const merkit = merkitOf(tila.kortit, layout, a.nro);
           const kortti = tila.kortit[korttiAvain(layout.nro, a.nro)];
           const keskeytti = tila.keskeyttaneet.includes(a.nro);
-          const asemalla = merkit.slice(alku, loppu);
+          // Ampujan kiekot tässä vaiheessa; Compakissa oma asema, odottavalla ei kiekkoja.
+          const vali = ampujanVali(layout, asema, a.nro);
+          const alku = vali?.alku ?? 0;
+          const asemalla = vali ? merkit.slice(vali.alku, vali.loppu) : '';
           const tap = jasennaTapahtumat(kortti?.tapahtumat || '');
           const aktiivinen = kohta?.nro === a.nro && !korjaustila;
           return (
             <div key={a.nro} className={`rounded-lg border-2 px-2 py-1 ${aktiivinen ? 'border-blue-700 bg-white' : 'border-transparent bg-white'} ${keskeytti ? 'opacity-60' : ''}`}>
               <div className="flex items-center gap-2">
                 <button type="button" className="min-w-0 flex-1 truncate text-left text-sm font-semibold" onClick={() => !korjaustila && !keskeytti && valitseAmpuja(a.nro)}>
+                  {compak && <span className={`mr-1 inline-block rounded px-1 text-xs ${vali ? 'bg-blue-100 text-blue-900' : 'bg-slate-100 text-slate-500'}`}>{vali ? `As. ${vali.id}` : 'Odottaa'}</span>}
                   <span className="mr-2 inline-block min-w-8 rounded bg-slate-200 px-1 text-center">{a.nro}</span>{a.nimi}
                 </button>
                 {korjaustila ? (
@@ -861,10 +880,10 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi' }) {
                     {keskeytti ? 'Keskeytti · peru' : 'Keskeytti'}
                   </button>
                 ) : keskeytti && <span className="shrink-0 rounded bg-slate-700 px-2 text-xs leading-5 text-white">Keskeytti</span>}
-                {asemaKuitattu(tila.kortit, layout, a.nro, asema) && <span className="shrink-0 rounded bg-green-700 px-1.5 text-xs leading-5 text-white">✓</span>}
+                {vali && asemaKuitattu(tila.kortit, layout, a.nro, asema) && <span className="shrink-0 rounded bg-green-700 px-1.5 text-xs leading-5 text-white">✓</span>}
                 <span className="shrink-0 text-right leading-tight">
                   <span className="text-lg font-bold">{osumat(asemalla)}</span>
-                  <span className="text-xs text-slate-500"> as. · yht. {osumat(merkit)}/{taytetyt(merkit)}{kortti && kortti.lahetetty === false ? ' •' : ''}</span>
+                  <span className="text-xs text-slate-500">{vali ? ' as.' : ''} · yht. {osumat(merkit)}/{taytetyt(merkit)}{kortti && kortti.lahetetty === false ? ' •' : ''}</span>
                 </span>
               </div>
               <div className="mt-1 flex flex-wrap gap-1">
@@ -904,7 +923,7 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi' }) {
                 <div key={a.nro} className="flex items-center gap-2 text-sm">
                   <span className="min-w-0 flex-1 truncate">{a.nro} {a.nimi}</span>
                   <span className="shrink-0 text-xs text-slate-500">
-                    {asemaJarjestys(layout).map((k) => osumat(merkit.slice(asemat[k].alku, asemat[k].loppu))).join(' + ')}
+                    {(compak ? pisteet(layout) : asemaJarjestys(layout).map((k) => asemat[k])).map((p) => osumat(merkit.slice(p.alku, p.loppu))).join(' + ')}
                   </span>
                   <b className="shrink-0">{osumat(merkit)}/{layout.kohteita}</b>
                   {kortti?.hyvaksytty
@@ -956,8 +975,8 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi' }) {
           <>
             <div className="mb-1 min-h-10 text-sm">
               {vahvistusAuki
-                ? <>Hyväksyvätkö <b>kaikki ampujat</b> aseman {asemat[asema].id} tuloksensa?</>
-                : <>Asema {asemat[asema].id} ammuttu: ampujat tarkistavat tuloksensa yltä. Huomautus? <b>Korjaa</b> ensin. <span className="text-slate-600">Käsiohjain: pidä OSUMA pohjassa piippaukseen asti ja päästä irti = kaikki hyväksyvät.</span></>}
+                ? <>Hyväksyvätkö <b>kaikki ampujat</b> {compak ? `kierroksen ${asemat[asema].id} asemiensa` : `aseman ${asemat[asema].id}`} tuloksensa?</>
+                : <>{vaiheNimi} {asemat[asema].id} ammuttu: ampujat tarkistavat tuloksensa yltä. Huomautus? <b>Korjaa</b> ensin. <span className="text-slate-600">Käsiohjain: pidä OSUMA pohjassa piippaukseen asti ja päästä irti = kaikki hyväksyvät.</span></>}
             </div>
             {vahvistusAuki ? (
               // PERU pysyy paikallaan; vahvistus on Korjaa-napin kohdalla ja Peruuta hyväksyntänapin kohdalla,
@@ -999,12 +1018,12 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi' }) {
                 {/* Vuorossa oleva näkyy korostettuna listassa; ampujan voi vaihtaa napauttamalla nimeä. */}
                 {kuittaus || (kohta
                   ? ''
-                  : kuittaamatta ? 'Hyväksykää aseman tulokset.' : seuraavaKesken !== null ? 'Asema valmis.' : 'Layout valmis.')}
+                  : kuittaamatta ? 'Hyväksykää aseman tulokset.' : seuraavaKesken !== null ? (compak ? 'Kierros valmis: siirtykää asema eteenpäin.' : 'Asema valmis.') : 'Layout valmis.')}
               </span>
               {/* Häiriö ja varoitus piilossa: tilarivin pyyhkäisy ylös tai kahva tuo isot napit (ei vahinkopainalluksia). */}
               {kohta && <VetoKahva auki={tapahtumaNapit} onClick={() => setTapahtumaNapit((v) => !v)} locale={locale} />}
               {!kohta && seuraavaKesken !== null && (
-                <button type="button" className="shrink-0 rounded bg-blue-800 px-2 text-xs leading-6 text-white" onClick={() => valitseAsema(seuraavaKesken)}>Asema {asemat[seuraavaKesken].id} ›</button>
+                <button type="button" className="shrink-0 rounded bg-blue-800 px-2 text-xs leading-6 text-white" onClick={() => valitseAsema(seuraavaKesken)}>{compak ? 'Siirtykää: kierros' : 'Asema'} {asemat[seuraavaKesken].id} ›</button>
               )}
             </div>
             <div className="grid grid-cols-[1fr_2fr_2fr] gap-2">

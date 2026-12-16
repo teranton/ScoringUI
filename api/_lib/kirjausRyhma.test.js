@@ -127,3 +127,15 @@ test('tallennuksen tarkistus', () => {
   assert.ok(tarkistaRyhmaTallennus({ laite: 'laite-1', kortit: [{ ...kortti, hyvaksytty: 5 }] }, laite).virhe);
   assert.equal(tarkistaRyhmaTallennus({ laite: 'laite-1', kortit: [{ ...kortti, hyvaksytty: 1800000000000 }] }, laite).kortit[0].hyvaksytty, 1800000000000);
 });
+
+test('Compak ryhmittäin: radan sarjat RATAn_OHJELMA-avaimesta, puuttuva = SSSD', () => {
+  const speksit = [
+    ['KILPAILUTYYPPI', 'COMPAK'], ['RATA1_NIMI', 'A'], ['RATA2_NIMI', 'B'], ['LAYOUT/KISA', '2'],
+    ['RATA1_OHJELMA', 'SDD'], ['', '', '', 'Asema', 'Maks'], ['', '', '', '1', '25'], ['', '', '', '2', '25']
+  ];
+  const { layoutit } = lueLayoutit(speksit);
+  assert.deepEqual(layoutit[0].compak, { sarjat: [1, 2, 2] });
+  assert.deepEqual(layoutit[1].compak, { sarjat: [1, 1, 1, 2], ohjelmaPuuttuu: true });
+  // Muu laji: ei Compak-kiertoa
+  assert.equal(lueLayoutit(speksit.slice(1)).layoutit[0].compak, undefined);
+});

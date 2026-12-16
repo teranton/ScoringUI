@@ -35,7 +35,7 @@ export function asemaTulokset(layout, kortti) {
   return layout.asemat.map((a) => {
     const osa = kortti.merkit.slice(alku, alku + a.kohteita);
     alku += a.kohteita;
-    const kuitattu = Boolean(kortti.hyvaksytty) || (!layout.ohjelma && kuitatut.includes(asemaTunnus(a.id)));
+    const kuitattu = Boolean(kortti.hyvaksytty) || (!layout.ohjelma && !layout.compak && kuitatut.includes(asemaTunnus(a.id)));
     return { sarake: a.sarake, tulos: kuitattu && !osa.includes('-') ? laskeTulos(osa) : null };
   });
 }

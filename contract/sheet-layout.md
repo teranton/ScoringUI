@@ -336,6 +336,13 @@ A squad code (payload `r` = squad number instead of `c`; ScoringLib lists them a
   `RATAn_OHJELMA` on a one-station layout (FITASC): the pegs, comma separated, each `aS+bD` (`4S+2D, 4S+1D, 5S+1D`; a
   double is 2 targets). Used only when the targets add up to the layout's; the phone then shows the pegs as stands
   (singles first, then doubles with the order moved one place). Cards are still stored per sheet station.
+- Compak by squads (`KILPAILUTYYPPI` = `COMPAK` with `AIKATAULU_MALLI` = `GROUPS`, ScoringLib's Luo aikataulu makes the
+  group timetable): each 25-target layout is shot as 5 stands of 5 targets in squad rotation. `RATAn_OHJELMA` is the
+  Compak program (`SSSD`, `SDD`, `SSSSS`; missing or unknown = `SSSD`, and the phone says so). In round r the p-th
+  shooter (squad order, the first moving one place per layout round) is on place (p + r) mod max(5, shooters); places
+  0–4 are stands 1–5, a 6th shooter waits behind stand 1. Each round the line shoots one series at a time, stands 1 → 5,
+  and every shooter confirms the stand they shot (`KUITATUT` holds stand ids 1–5). The card is `MOBIILI Layout N` with
+  the layout's one result column; a direct result (`SUORAAN`) needs the whole card confirmed (`HYVÄKSYTTY`).
 - `Aikataulu*` (every tab whose name starts with `Aikataulu`, in tab order): the group timetable's header row with
   `Start` and layout names, then time rows with `Ryhmä N` cells, gives each layout's round and start time for the squad.
   The squad is the first number in the cell. With ScoringLib's `ALOITUSTAPA` = `ASEMILTA` (squads start on every stand)

@@ -69,6 +69,7 @@ export function pisteet(layout) {
 }
 
 function laskePisteet(layout) {
+  if (layout.compak) return compakPisteet(layout);
   if (layout.ohjelma?.length && layout.asemat.length === 1
     && layout.ohjelma.reduce((s, p) => s + p.sinkut + 2 * p.tuplat, 0) === layout.kohteita) {
     let alku = 0;
@@ -88,6 +89,78 @@ function laskePisteet(layout) {
   });
 }
 
+// --- Compak ryhmittäin ---
+// layout.compak = { sarjat: [1, 1, 1, 2], jarjestys: [nro, ...] } (API antaa sarjat RATAn_OHJELMA-avaimesta, puhelin lisää
+// ryhmän järjestyksen, compakLayout). Kortti on radan 5 asemaa × 5 kiekkoa (pisteet), mutta puhelin etenee kierroksittain
+// (FITASC Compak Sporting): kierroksella r ampuja p (järjestyksessä) on paikalla (p + r) mod m, m = max(5, ampujia);
+// paikat 0–4 ovat asemat 1–5 ja 5.. odottaa (6. ampuja aseman 1 takana). Kierroksella linjan ampujat ampuvat
+// vuorotellen yhden sarjan (yksittäinen tai tupla) asemajärjestyksessä 1 → 5, kuten ratalaitteen linja (linja.js).
+// Kun kaikki ovat ampuneet asemansa 5 kiekkoa, ampujat hyväksyvät asemansa ja siirtyvät asemaa eteenpäin.
+export const COMPAK_ASEMIA = 5;
+export const onCompak = (layout) => Boolean(layout?.compak);
+
+function compakPisteet(layout) {
+  const per = Math.floor(layout.kohteita / COMPAK_ASEMIA) || 1;
+  const annetut = Array.isArray(layout.compak.sarjat) ? layout.compak.sarjat : [];
+  const sarjat = annetut.reduce((a, b) => a + b, 0) === per ? annetut : Array(per).fill(1);
+  return Array.from({ length: COMPAK_ASEMIA }, (_, k) => {
+    const alku = k * per;
+    let i = alku;
+    const osat = sarjat.map((n) => {
+      const osa = { alku: i, loppu: i + n, siirto: 0, nimi: n === 2 ? 'tupla' : 'yksittäinen' };
+      i += n;
+      return osa;
+    });
+    return { id: String(k + 1), alku, loppu: alku + per, kohteita: per, osat };
+  });
+}
+
+// Ryhmän järjestys Compak-layoutiin: aloittaja siirtyy yhdellä per layoutin kierros (kuten muissa ryhmälajeissa).
+export function compakLayout(layout, ampujat) {
+  if (!layout?.compak) return layout;
+  return { ...layout, compak: { ...layout.compak, jarjestys: kierrata(ampujat, layout.kierros).map((a) => a.nro) } };
+}
+
+const compakPaikkoja = (layout) => Math.max(COMPAK_ASEMIA, layout.compak.jarjestys?.length || 0);
+
+// Ampujan asema (0–4) Compak-kierroksella, tai null (odottaa tai ei ryhmässä).
+export function compakAsema(layout, kierros, nro) {
+  const p = (layout.compak.jarjestys || []).indexOf(nro);
+  if (p === -1) return null;
+  const paikka = (p + kierros) % compakPaikkoja(layout);
+  return paikka < COMPAK_ASEMIA ? paikka : null;
+}
+
+// Puhelimen vaiheet: Compakissa kierrokset [{ id, kohteita, kierros: true }], muuten asemat (pisteet).
+export function vaiheet(layout) {
+  if (!onCompak(layout)) return pisteet(layout);
+  const per = pisteet(layout)[0]?.kohteita || 0;
+  return Array.from({ length: compakPaikkoja(layout) }, (_, r) => ({ id: String(r + 1), kohteita: per, kierros: true }));
+}
+
+// Ampujan kiekot vaiheessa: { alku, loppu, asema (kortin aseman indeksi), id } tai null (Compakissa odottaa).
+export function ampujanVali(layout, vaihe, nro) {
+  const asema = onCompak(layout) ? compakAsema(layout, vaihe, nro) : vaihe;
+  const p = asema === null ? null : pisteet(layout)[asema];
+  return p ? { alku: p.alku, loppu: p.loppu, asema, id: p.id } : null;
+}
+
+// Vaihe, jossa ampuja ampuu kiekon i (perumisen jälkeen näkymä siirtyy sinne).
+export function vaiheKiekolle(layout, nro, i) {
+  const asema = pisteKiekolle(layout, i);
+  if (!onCompak(layout)) return asema;
+  const p = (layout.compak.jarjestys || []).indexOf(nro);
+  const m = compakPaikkoja(layout);
+  return p === -1 ? 0 : (((asema - p) % m) + m) % m;
+}
+
+// Vaiheen ampujat näytön järjestyksessä: Compakissa asemat 1–5, sitten odottava; muuten annettu järjestys.
+export function vaiheenJarjestys(layout, vaihe, ampujat) {
+  if (!onCompak(layout)) return ampujat;
+  const paikka = (a) => compakAsema(layout, vaihe, a.nro) ?? COMPAK_ASEMIA + (layout.compak.jarjestys || []).indexOf(a.nro) + 1;
+  return [...ampujat].sort((a, b) => paikka(a) - paikka(b));
+}
+
 // Puhelimen aseman indeksi kiekolle i.
 export function pisteKiekolle(layout, i) {
   const p = pisteet(layout);
@@ -97,6 +170,7 @@ export function pisteKiekolle(layout, i) {
 
 // Asemien ammuntajärjestys (indeksit): lähtöasemalta (aikataulun "asema S", layout.alkuasema) loppuun ja alusta sen eteen.
 export function asemaJarjestys(layout) {
+  if (onCompak(layout)) return vaiheet(layout).map((_, k) => k);
   const p = pisteet(layout);
   const alku = Math.max(0, p.findIndex((x) => String(x.id) === String(layout.alkuasema ?? '')));
   return p.map((_, k) => (alku + k) % p.length);
@@ -104,15 +178,22 @@ export function asemaJarjestys(layout) {
 
 // Aseman ampumajärjestyksen siirto: layoutin kierros + aseman paikka ammuntajärjestyksessä (kuten paperikortissa).
 export function asemanSiirto(layout, asema) {
+  if (onCompak(layout)) return 0;
   return (layout.kierros || 0) + Math.max(0, asemaJarjestys(layout).indexOf(asema));
 }
 
 // Asema on kesken, kun jollakulla (keskeyttämättömällä) on siinä tyhjä kiekko tai hyväksymätön tulos.
-export const asemaKesken = (layout, asema, ampujat, kortit, keskeyttaneet = []) => {
-  const { alku, loppu } = pisteet(layout)[asema] || { alku: 0, loppu: 0 };
-  return ampujat.some((amp) => !keskeyttaneet.includes(amp.nro)
-    && (merkitOf(kortit, layout, amp.nro).slice(alku, loppu).includes('-') || !asemaKuitattu(kortit, layout, amp.nro, asema)));
-};
+export const asemaKesken = (layout, asema, ampujat, kortit, keskeyttaneet = []) => ampujat.some((amp) => {
+  const vali = ampujanVali(layout, asema, amp.nro);
+  return vali && !keskeyttaneet.includes(amp.nro)
+    && (merkitOf(kortit, layout, amp.nro).slice(vali.alku, vali.loppu).includes('-') || !asemaKuitattu(kortit, layout, amp.nro, asema));
+});
+
+// Vaihe ammuttu: jokaisella mukana olevalla on vaiheen kiekot merkitty.
+export const vaiheAmmuttu = (layout, vaihe, ampujat, kortit) => ampujat.every((amp) => {
+  const vali = ampujanVali(layout, vaihe, amp.nro);
+  return !vali || !merkitOf(kortit, layout, amp.nro).slice(vali.alku, vali.loppu).includes('-');
+});
 
 // Ensimmäinen kesken oleva asema ammuntajärjestyksessä (muuten viimeinen). Tyhjä layout avautuu lähtöasemalta.
 export function aloitusAsema(layout, ampujat, kortit, keskeyttaneet = []) {
@@ -149,7 +230,7 @@ function nykyinenOsa(layout, asema, ampujat, kortit, keskeyttaneet) {
 
 // Kiekon i osa asemalla: { alku, loppu, siirto, nimi }.
 export function kohdanOsa(layout, asema, i) {
-  const osat = pisteet(layout)[asema]?.osat || [];
+  const osat = pisteet(layout)[onCompak(layout) ? pisteKiekolle(layout, i) : asema]?.osat || [];
   return osat.find((o) => i >= o.alku && i < o.loppu) || osat[0] || null;
 }
 
@@ -157,6 +238,7 @@ export function kohdanOsa(layout, asema, i) {
 // myös FITASCin tuplat ennen muiden sinkkuja), muuten ammuttavan osan ensimmäinen ampuja (järjestyksessä valitusta
 // eteenpäin), jolla on siinä tyhjä kiekko. Palauttaa { nro, i } tai null (asema valmis).
 export function seuraavaKohta(layout, asema, ampujat, kortit, valittu = null, keskeyttaneet = []) {
+  if (onCompak(layout)) return compakKohta(layout, asema, ampujat, kortit, valittu, keskeyttaneet);
   const nyt = nykyinenOsa(layout, asema, ampujat, kortit, keskeyttaneet);
   if (!nyt) return null;
   if (valittu !== null && !keskeyttaneet.includes(valittu) && ampujat.some((a) => a.nro === valittu)) {
@@ -169,6 +251,29 @@ export function seuraavaKohta(layout, asema, ampujat, kortit, valittu = null, ke
     const { nro } = mukana[(alkuI + k) % mukana.length];
     const i = kesken(layout, nro, kortit, osa);
     if (i !== -1) return { nro, i };
+  }
+  return null;
+}
+
+// Compak-kierroksen seuraava kiekko: valitun ampujan ensimmäinen tyhjä asemallaan, muuten sarja kerrallaan asemat 1 → 5.
+function compakKohta(layout, kierros, ampujat, kortit, valittu, keskeyttaneet) {
+  const mukana = ampujat.filter((a) => !keskeyttaneet.includes(a.nro)).map((a) => a.nro);
+  if (valittu !== null && mukana.includes(valittu)) {
+    const vali = ampujanVali(layout, kierros, valittu);
+    const i = vali ? kesken(layout, valittu, kortit, vali) : -1;
+    if (i !== -1) return { nro: valittu, i };
+  }
+  const p = pisteet(layout);
+  const linjalla = p.map((_, asema) => mukana.find((nro) => compakAsema(layout, kierros, nro) === asema) ?? null);
+  const sarjoja = Math.max(0, ...p.map((x) => x.osat.length));
+  for (let s = 0; s < sarjoja; s++) {
+    for (let asema = 0; asema < p.length; asema++) {
+      const nro = linjalla[asema];
+      const osa = p[asema].osat[s];
+      if (nro === null || !osa) continue;
+      const i = kesken(layout, nro, kortit, osa);
+      if (i !== -1) return { nro, i };
+    }
   }
   return null;
 }
@@ -261,15 +366,20 @@ export function kuitatutOf(kortti, layout) {
   return Array.isArray(kortti.kuitatut) ? kortti.kuitatut : [];
 }
 
-export const asemaKuitattu = (kortit, layout, nro, asema) =>
-  kuitatutOf(kortit[korttiAvain(layout.nro, nro)], layout).includes(pisteet(layout)[asema]?.id);
+// Compakissa asema on kierros: ampujan sen kierroksen asema (odottava = kuitattu).
+export const asemaKuitattu = (kortit, layout, nro, asema) => {
+  const vali = ampujanVali(layout, asema, nro);
+  if (!vali) return onCompak(layout);
+  return kuitatutOf(kortit[korttiAvain(layout.nro, nro)], layout).includes(vali.id);
+};
 
 // Ampuja hyväksyy aseman tuloksensa (vain täysi asema). Kun kaikki asemat on hyväksytty, koko kortti on hyväksytty.
 // Uusi versio, jotta hyväksyntä lähtee taulukkoon.
 export function kuittaaAsema(kortit, layout, nro, asema, nyt = Date.now()) {
   const avain = korttiAvain(layout.nro, nro);
   const kortti = kortit[avain];
-  const piste = pisteet(layout)[asema];
+  const vali = ampujanVali(layout, asema, nro);
+  const piste = vali && pisteet(layout)[vali.asema];
   if (!kortti || !piste || kortti.merkit.slice(piste.alku, piste.loppu).includes('-')) return kortit;
   const vanhat = kuitatutOf(kortti, layout);
   if (vanhat.includes(piste.id)) return kortit;

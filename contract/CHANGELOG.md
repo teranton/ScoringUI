@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Compak by squads: in a Compak sheet `AIKATAULU_MALLI` = `GROUPS` (existing key) now means squads shoot each layout in
+  squad rotation with a squad phone. The squad phone reads `RATAn_OHJELMA` as the Compak program in that case. Cards go to
+  `MOBIILI Layout N` as for other squad types. Additive: inline Compak sheets (`INLINE`) are unchanged.
+
 - Mobile entry records malfunctions and warnings: a new column `TAPAHTUMAT` at the end of `MOBIILI Rata N` and
   `MOBIILI Layout N` (existing tabs are widened on the next save) and a new optional `KISANSPEKSIT` key
   `TOIMINTAHAIRIOT` (allowed malfunctions per card, per stand in English Sporting; default 1 for Compak and FITASC,

@@ -5,6 +5,7 @@
 import { normalisoiAsetus } from '../../src/utils/kisaAsetukset.js';
 import { MAKS_NRO, puhdasTeksti, speksiArvo } from './kirjausData.js';
 import { normalisoi, onkoTapahtumat } from '../../src/kirjaus/tapahtumat.js';
+import { jasennaOhjelma } from '../../src/kirjaus/linja.js';
 
 export const PAA_VALILEHTI = 'OSALLISTUJAT+TULOKSET';
 export const RYHMAT_VALILEHTI = 'MOBIILI_RYHMAT';
@@ -79,11 +80,18 @@ export function lueLayoutit(rivit) {
   if (maara === 0 || maara > taulu.length) return { virhe: 'KISANSPEKSIT: asemataulukko puuttuu tai on vajaa' };
   if (maara % nimet.length !== 0) return { virhe: `KISANSPEKSIT: ${maara} asemaa ei jakaudu tasan ${nimet.length} layoutille` };
   const per = maara / nimet.length;
+  // Compak ryhmittäin: 25 kiekon rata kierretään asemittain (src/kirjaus/ryhma.js compakPisteet); ohjelma RATAn_OHJELMA
+  // (SSSD, SDD, SSSSS), puuttuva tai tuntematon = SSSD ja ohjelmaPuuttuu.
+  const compak = n(speksiArvo(rivit, 'KILPAILUTYYPPI')) === 'COMPAK';
   const layoutit = nimet.slice(0, MAKS_LAYOUT).map((nimi, i) => {
     const asemat = taulu.slice(i * per, (i + 1) * per).map((a, k) => ({ sarake: i * per + k + 1, id: a.id, kohteita: a.kohteita }));
     const kohteita = asemat.reduce((s, a) => s + a.kohteita, 0);
     const ohjelma = asemat.length === 1 ? fitascOhjelma(speksiArvo(rivit, `RATA${i + 1}_OHJELMA`)) : null;
     const sopii = ohjelma && ohjelma.reduce((s, p) => s + p.sinkut + 2 * p.tuplat, 0) === kohteita;
+    if (compak && asemat.length === 1 && kohteita === 25) {
+      const sarjat = jasennaOhjelma(speksiArvo(rivit, `RATA${i + 1}_OHJELMA`));
+      return { nro: i + 1, nimi, asemat, kohteita, compak: { sarjat: sarjat || [1, 1, 1, 2], ...(sarjat ? {} : { ohjelmaPuuttuu: true }) } };
+    }
     return { nro: i + 1, nimi, asemat, kohteita, ...(sopii ? { ohjelma } : {}) };
   });
   if (layoutit.some((l) => l.kohteita < 1 || l.kohteita > MAKS_KOHTEITA)) {
