@@ -342,8 +342,7 @@ A squad code (payload `r` = squad number instead of `c`; ScoringLib lists them a
   shooter (squad order, the first moving one place per layout round) is on place (p + r) mod max(5, shooters); places
   0–4 are stands 1–5, a 6th shooter waits behind stand 1. `COMPAK_KIERTO` (Aikataulu ja ryhmät): `SAANTO` (default, by
   the rule book: always at least 6 places, so in a smaller squad the shooter leaving stand 5 waits a round before stand 1;
-  needed with acoustic release) or `SUORAAN` (m = max(5, shooters): from stand 5 straight to stand 1). A shooter with marks on
-  the layout keeps his place if moved out of the squad mid-layout. Each round the line shoots one series at a time, stands 1 → 5,
+  needed with acoustic release) or `SUORAAN` (m = max(5, shooters): from stand 5 straight to stand 1). Each round the line shoots one series at a time, stands 1 → 5,
   and every shooter confirms the stand they shot (`KUITATUT` holds stand ids 1–5). The card is `MOBIILI Layout N` with
   the layout's one result column; a direct result (`SUORAAN`) needs the whole card confirmed (`HYVÄKSYTTY`).
   The phone belongs to the layout, not the squad: ScoringLib's layout code for such a sheet carries `g: 1`, and the

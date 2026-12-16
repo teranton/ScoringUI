@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { luoAvain, tarkistaAvain } from './kirjausAvain.js';
+import { createHmac } from 'node:crypto';
 
 const SALAISUUS = 'testisalaisuus-joka-on-pitka';
 const ID = '1rs_ZwCclYUxrDueBIc65M-49ZAh4XpxSFGOPNqEU3iU';
@@ -54,4 +55,17 @@ test('kiinteä ryhmäkoodi vastaa ScoringLibin tekemää', () => {
   const koodi = 'v1.eyJzIjoiMXJzX1p3Q2NsWVV4ckR1ZUJJYzY1TS00OVpBaDRYcHhTRkdPUE5xRVUzaVUiLCJyIjo0LCJlIjoxODAwMDAwMDAwfQ.OAl1DuXHv323qk5N5WBBhkZr6RlChv2G8K42zruRwXw';
   assert.equal(luoAvain({ sheetId: ID, ryhma: 4, voimassaAsti: 1800000000 }, SALAISUUS), koodi);
   assert.deepEqual(tarkistaAvain(koodi, SALAISUUS, 1000), { sheetId: ID, ryhma: 4, voimassaAsti: 1800000000 });
+});
+
+// Sama kiinteä Compak ryhmittäin -layoutkoodi on ScoringLibin testissä (tests/mobiilikirjaus.test.js).
+test('kiinteä layoutkoodi (g: 1) vastaa ScoringLibin tekemää; g muu kuin 1 tai ryhmäkoodissa ei kelpaa', () => {
+  const koodi = 'v1.eyJzIjoiMXJzX1p3Q2NsWVV4ckR1ZUJJYzY1TS00OVpBaDRYcHhTRkdPUE5xRVUzaVUiLCJjIjozLCJnIjoxLCJlIjoxODAwMDAwMDAwfQ.K_NCJ8QL_jD3ijmfh4t21o8gD17SuDVmGJstGe85Tq0';
+  assert.equal(luoAvain({ sheetId: ID, sarake: 3, ryhmittain: true, voimassaAsti: 1800000000 }, SALAISUUS), koodi);
+  assert.deepEqual(tarkistaAvain(koodi, SALAISUUS, 1000), { sheetId: ID, sarake: 3, ryhmittain: true, voimassaAsti: 1800000000 });
+  const allekirjoita = (sisalto) => {
+    const viesti = `v1.${Buffer.from(JSON.stringify(sisalto)).toString('base64url')}`;
+    return `${viesti}.${createHmac('sha256', SALAISUUS).update(viesti).digest('base64url')}`;
+  };
+  assert.ok(tarkistaAvain(allekirjoita({ s: ID, c: 3, g: 2, e: 1800000000 }), SALAISUUS, 1000).virhe);
+  assert.ok(tarkistaAvain(allekirjoita({ s: ID, r: 3, g: 1, e: 1800000000 }), SALAISUUS, 1000).virhe);
 });
