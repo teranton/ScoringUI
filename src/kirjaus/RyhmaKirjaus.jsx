@@ -154,7 +154,10 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi' }) {
         }
         const korvattu = Boolean(tilaRef.current.haltija) && !data.haltija?.oma && !data.haltija?.tamaLaite;
         setTila((t) => {
-          const kortit = sovitaPituudet(yhdistaPalvelimelta(t.kortit, data.kortit, { kaikki: true }), data.layoutit || [], t.avaus?.layoutit || []);
+          // Korvatun puhelimen lähettämättömät kortit lähtevät sellaisinaan (palvelin välittää ja kirjaa poikkeavat), joten
+          // taulukon uudempi kortti ei saa korvata niitä (laiteTila.js avausTilaan).
+          const odottavat = korvattu && lahettamattomat(t.kortit).length > 0;
+          const kortit = sovitaPituudet(odottavat ? t.kortit : yhdistaPalvelimelta(t.kortit, data.kortit, { kaikki: true }), data.layoutit || [], t.avaus?.layoutit || []);
           // Taulukon paperitila, paitsi kun tämän puhelimen oma siirto paperille odottaa yhteyttä.
           const paperi = t.paperiPaikallinen ? {} : { paperilla: data.paperilla || '' };
           return {

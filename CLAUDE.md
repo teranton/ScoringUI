@@ -96,6 +96,10 @@ timetables for competitions run on Google Sheets. Deployed on Vercel.
 - `npm run tarkista -- <url>` checks that the API reads every registry sheet from Google (sharing with the service account);
   `npm run mittaa -- <url>` measures load times per cache level (`scripts/mittaa-kisat.mjs`).
 - `npm test` runs with `--experimental-test-module-mocks` (`api/kisa.test.js` mocks Google and Blob with `mock.module`).
+- Competition simulator (`simulaatio/`, README there): runs whole Compak competitions through `api/kirjaus.js` with an
+  in-memory sheet and simulated devices that share the real device's state transitions (`src/kirjaus/laiteTila.js`), and
+  checks cards and results against the true targets. Scenarios run in `npm test`; `npm run simuloi -- --siemenet 1-200`
+  runs random disruption mixes and prints the seed of any failure.
 - `npm run lint` is clean and CI fails on any lint error.
 
 ## Working rules
