@@ -83,6 +83,8 @@ export function lueLayoutit(rivit) {
   // Compak ryhmittäin: 25 kiekon rata kierretään asemittain (src/kirjaus/ryhma.js compakPisteet); ohjelma RATAn_OHJELMA
   // (SSSD, SDD, SSSSS), puuttuva tai tuntematon = SSSD ja ohjelmaPuuttuu.
   const compak = n(speksiArvo(rivit, 'KILPAILUTYYPPI')) === 'COMPAK';
+  // COMPAK_KIERTO: SAANTO (oletus) = asemalta 5 lähtevä odottaa kierroksen myös alle 6 ampujan ryhmässä, SUORAAN = ei odotusta.
+  const odotus = n(speksiArvo(rivit, 'COMPAK_KIERTO')) !== 'SUORAAN';
   const layoutit = nimet.slice(0, MAKS_LAYOUT).map((nimi, i) => {
     const asemat = taulu.slice(i * per, (i + 1) * per).map((a, k) => ({ sarake: i * per + k + 1, id: a.id, kohteita: a.kohteita }));
     const kohteita = asemat.reduce((s, a) => s + a.kohteita, 0);
@@ -90,7 +92,7 @@ export function lueLayoutit(rivit) {
     const sopii = ohjelma && ohjelma.reduce((s, p) => s + p.sinkut + 2 * p.tuplat, 0) === kohteita;
     if (compak && asemat.length === 1 && kohteita === 25) {
       const sarjat = jasennaOhjelma(speksiArvo(rivit, `RATA${i + 1}_OHJELMA`));
-      return { nro: i + 1, nimi, asemat, kohteita, compak: { sarjat: sarjat || [1, 1, 1, 2], ...(sarjat ? {} : { ohjelmaPuuttuu: true }) } };
+      return { nro: i + 1, nimi, asemat, kohteita, compak: { sarjat: sarjat || [1, 1, 1, 2], odotus, ...(sarjat ? {} : { ohjelmaPuuttuu: true }) } };
     }
     return { nro: i + 1, nimi, asemat, kohteita, ...(sopii ? { ohjelma } : {}) };
   });

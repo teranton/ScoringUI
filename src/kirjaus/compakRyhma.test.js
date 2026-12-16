@@ -78,10 +78,22 @@ test('koko rata: jokainen kortti täyttyy ja hyväksytään, keskeyttänyt ohite
   assert.ok(layoutHyvaksytty(l, kuusi, t.kortit, [3]));
 });
 
-test('alle 6 ampujaa: 5 kierrosta, valittu ampuja ensin', () => {
+test('alle 6 ampujaa: sääntökirjan mukaan asemalta 5 lähtevä odottaa, SUORAAN ei', () => {
   const nelja = kuusi.slice(0, 4);
-  const l = compakLayout(RATA, nelja);
-  assert.equal(vaiheet(l).length, 5);
-  assert.deepEqual(nelja.map((a) => compakAsema(l, 4, a.nro)), [4, 0, 1, 2]);
-  assert.deepEqual(seuraavaKohta(l, 0, nelja, {}, 3), { nro: 3, i: 10 });
+  const saanto = compakLayout(RATA, nelja);
+  assert.equal(vaiheet(saanto).length, 6);
+  assert.deepEqual(nelja.map((a) => compakAsema(saanto, 4, a.nro)), [4, null, 0, 1]);
+  const suoraan = compakLayout({ ...RATA, compak: { ...RATA.compak, odotus: false } }, nelja);
+  assert.equal(vaiheet(suoraan).length, 5);
+  assert.deepEqual(nelja.map((a) => compakAsema(suoraan, 4, a.nro)), [4, 0, 1, 2]);
+  assert.deepEqual(seuraavaKohta(suoraan, 0, nelja, {}, 3), { nro: 3, i: 10 });
+});
+
+test('kesken layoutin ryhmästä siirretty pitää paikkansa, jos hänellä on merkintöjä', () => {
+  let t = tila();
+  t = merkitse(t, RATA, { nro: 3, i: 10 }, 'X', 1);
+  const ilman = kuusi.filter((a) => a.nro !== 3);
+  const l = compakLayout(RATA, ilman, t.kortit);
+  assert.equal(compakAsema(l, 0, 4), 3);
+  assert.equal(compakAsema(compakLayout(RATA, ilman), 0, 4), 2);
 });

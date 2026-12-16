@@ -171,7 +171,7 @@ The master template groups the keys into sections by function (heading rows in t
 | Kilpailun rakenne | `KILPAILUTYYPPI`, `OSALLISTUJAT`, `LAYOUT/KISA`, `Asemien määrä`, `Päivätuloksia kpl` | `LAYOUT/KISA` UI and Lib, `KILPAILUTYYPPI` Lib and the squad phone (default `TOIMINTAHAIRIOT`), others Lib |
 | Radat ja asemat | `RATAn_NIMI`, `RATAn_OHJELMA`, the station table (columns F:I) | UI and Lib |
 | Ilmoittautuminen ja saapuminen | `ILMOITTAUTUMISTAPA`, `ILMOITTAUTUMINEN_PAATTYY`, `ILMOITTAUTUMISEN_SARJAT`, `ILMOITTAUTUMISEN_MAKSIMI`, `ILMOITTAUTUMISEN_VARASIJAT`; `MAKSU_KISAPAIKALLA`, `OSALLISTUMISMAKSU` | sign-up keys UI and Lib, payment keys Lib |
-| Aikataulu ja ryhmät | `ALOITUS_AIKA`, `AMPUJAN_AIKA`, `LAYOUT/PÄIVÄ`, `AIKATAULU_MALLI`, `AIKATAULURYHMAKOKO`, `ALKUPAIVA`, `RYHMAVALI`, `ISTUNTOTAUKO`, `ALOITUSTAPA` | `LAYOUT/PÄIVÄ`, `AIKATAULU_MALLI`, `AIKATAULURYHMAKOKO` UI, all Lib |
+| Aikataulu ja ryhmät | `ALOITUS_AIKA`, `AMPUJAN_AIKA`, `LAYOUT/PÄIVÄ`, `AIKATAULU_MALLI`, `AIKATAULURYHMAKOKO`, `ALKUPAIVA`, `RYHMAVALI`, `ISTUNTOTAUKO`, `ALOITUSTAPA`, `COMPAK_KIERTO` | `LAYOUT/PÄIVÄ`, `AIKATAULU_MALLI`, `AIKATAULURYHMAKOKO`, `COMPAK_KIERTO` UI, all but `COMPAK_KIERTO` Lib |
 | Tuomarointi ja korostukset | `Ei tuomaroivat:`, `Bib tuomaroivat`, `Korostukset päällä`, `Syötössä korostukset`, `Isäntäseura`, `Järjestävät seurat:` | `Ei tuomaroivat:` UI (squad editor), all Lib or sheet formulas |
 | Mobiilikirjaus ja tuloskortit | `MOBIILI_TULOKSET`, `TOIMINTAHAIRIOT`, `Tyhjän ruudun symboli` | `MOBIILI_TULOKSET` UI and Lib, `TOIMINTAHAIRIOT` UI, the symbol Lib |
 | Tulokset ja palkintojako | `RATKO_PALKINTO_SIJA`, `OPEN_SARJA`, `HIGH_GUN`, `HIGH_GUN_POIS_SARJOISTA` | UI and Lib (`RATKO_PALKINTO_SIJA` UI only) |
@@ -340,7 +340,10 @@ A squad code (payload `r` = squad number instead of `c`; ScoringLib lists them a
   group timetable): each 25-target layout is shot as 5 stands of 5 targets in squad rotation. `RATAn_OHJELMA` is the
   Compak program (`SSSD`, `SDD`, `SSSSS`; missing or unknown = `SSSD`, and the phone says so). In round r the p-th
   shooter (squad order, the first moving one place per layout round) is on place (p + r) mod max(5, shooters); places
-  0–4 are stands 1–5, a 6th shooter waits behind stand 1. Each round the line shoots one series at a time, stands 1 → 5,
+  0–4 are stands 1–5, a 6th shooter waits behind stand 1. `COMPAK_KIERTO` (Aikataulu ja ryhmät): `SAANTO` (default, by
+  the rule book: always at least 6 places, so in a smaller squad the shooter leaving stand 5 waits a round before stand 1;
+  needed with acoustic release) or `SUORAAN` (m = max(5, shooters): from stand 5 straight to stand 1). A shooter with marks on
+  the layout keeps his place if moved out of the squad mid-layout. Each round the line shoots one series at a time, stands 1 → 5,
   and every shooter confirms the stand they shot (`KUITATUT` holds stand ids 1–5). The card is `MOBIILI Layout N` with
   the layout's one result column; a direct result (`SUORAAN`) needs the whole card confirmed (`HYVÄKSYTTY`).
 - `Aikataulu*` (every tab whose name starts with `Aikataulu`, in tab order): the group timetable's header row with

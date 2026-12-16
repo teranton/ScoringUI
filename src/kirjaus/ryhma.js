@@ -93,7 +93,9 @@ function laskePisteet(layout) {
 // layout.compak = { sarjat: [1, 1, 1, 2], jarjestys: [nro, ...] } (API antaa sarjat RATAn_OHJELMA-avaimesta, puhelin lisää
 // ryhmän järjestyksen, compakLayout). Kortti on radan 5 asemaa × 5 kiekkoa (pisteet), mutta puhelin etenee kierroksittain
 // (FITASC Compak Sporting): kierroksella r ampuja p (järjestyksessä) on paikalla (p + r) mod m, m = max(5, ampujia);
-// paikat 0–4 ovat asemat 1–5 ja 5.. odottaa (6. ampuja aseman 1 takana). Kierroksella linjan ampujat ampuvat
+// paikat 0–4 ovat asemat 1–5 ja 5.. odottaa (6. ampuja aseman 1 takana). Sääntökirjan mukaan (compak.odotus, KISANSPEKSIT
+// COMPAK_KIERTO = SAANTO, oletus) paikkoja on aina vähintään 6, joten alle 6 ampujan ryhmässäkin asemalta 5 lähtevä odottaa
+// kierroksen ennen asemaa 1; SUORAAN (odotus false): m = max(5, ampujia), asemalta 5 suoraan asemalle 1. Kierroksella linjan ampujat ampuvat
 // vuorotellen yhden sarjan (yksittäinen tai tupla) asemajärjestyksessä 1 → 5, kuten ratalaitteen linja (linja.js).
 // Kun kaikki ovat ampuneet asemansa 5 kiekkoa, ampujat hyväksyvät asemansa ja siirtyvät asemaa eteenpäin.
 export const COMPAK_ASEMIA = 5;
@@ -116,12 +118,19 @@ function compakPisteet(layout) {
 }
 
 // Ryhmän järjestys Compak-layoutiin: aloittaja siirtyy yhdellä per layoutin kierros (kuten muissa ryhmälajeissa).
-export function compakLayout(layout, ampujat) {
+// Järjestykseen kuuluvat myös ne, joilla on jo merkintöjä tällä layoutilla (kortit), vaikka heidät on siirretty
+// ryhmästä kesken layoutin: muiden asemat eivät silloin vaihdu kesken kierron.
+export function compakLayout(layout, ampujat, kortit = {}) {
   if (!layout?.compak) return layout;
-  return { ...layout, compak: { ...layout.compak, jarjestys: kierrata(ampujat, layout.kierros).map((a) => a.nro) } };
+  const nrot = new Set(ampujat.map((a) => a.nro));
+  for (const k of Object.values(kortit || {})) {
+    if (k?.layout === layout.nro && Number.isInteger(k.nro) && /[XO]/.test(k.merkit || '')) nrot.add(k.nro);
+  }
+  const kaikki = [...nrot].sort((a, b) => a - b).map((nro) => ({ nro }));
+  return { ...layout, compak: { ...layout.compak, jarjestys: kierrata(kaikki, layout.kierros).map((a) => a.nro) } };
 }
 
-const compakPaikkoja = (layout) => Math.max(COMPAK_ASEMIA, layout.compak.jarjestys?.length || 0);
+const compakPaikkoja = (layout) => Math.max(layout.compak.odotus === false ? COMPAK_ASEMIA : COMPAK_ASEMIA + 1, layout.compak.jarjestys?.length || 0);
 
 // Ampujan asema (0–4) Compak-kierroksella, tai null (odottaa tai ei ryhmässä).
 export function compakAsema(layout, kierros, nro) {

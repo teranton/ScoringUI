@@ -252,7 +252,11 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi' }) {
   const avaus = tila.avaus;
   const ampujat = useMemo(() => avaus?.ampujat || [], [avaus]);
   // Compak ryhmittäin: layoutiin ryhmän järjestys, josta kierrosten asemat lasketaan (ryhma.js compakLayout).
-  const jarjestys = useMemo(() => layoutJarjestys(avaus?.layoutit).map((l) => compakLayout(l, avaus?.ampujat || [])), [avaus]);
+  // Merkityt kortit pitävät ampujan järjestyksessä, vaikka hänet siirrettäisiin ryhmästä kesken layoutin; avain muuttuu
+  // vain, kun uusi kortti saa ensimmäisen merkintänsä.
+  const merkityt = Object.values(tila.kortit).filter((k) => /[XO]/.test(k.merkit || '')).map((k) => `${k.layout}:${k.nro}`).sort().join(',');
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const jarjestys = useMemo(() => layoutJarjestys(avaus?.layoutit).map((l) => compakLayout(l, avaus?.ampujat || [], tila.kortit)), [avaus, merkityt]);
   const layout = jarjestys.find((l) => l.nro === tila.layout) || aloitusLayout(jarjestys, ampujat, tila.kortit, tila.keskeyttaneet);
   // Puhelimen asemat: taulukon asemat, FITASCissa ohjelman pisteet (ryhma.js pisteet).
   // Compakissa vaiheet ovat kierroksia, joilla kukin ampuja on omalla asemallaan (ryhma.js vaiheet, ampujanVali).
