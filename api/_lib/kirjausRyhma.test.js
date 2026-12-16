@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   asemaRivit, asemienTulokset, fitascOhjelma, lueLayoutit, lueRyhmaKorttiRivi, onkoRyhmaMerkit, ryhmaKoko, ryhmaKorttiOtsikko,
-  ryhmaKorttiRivi, ryhmanAmpujat, ryhmanVuorot, tarkistaRyhmaTallennus
+  ryhmaKorttiRivi, ryhmanAmpujat, ryhmanVuorot, tarkistaRyhmaTallennus, layoutinRyhmat
 } from './kirjausRyhma.js';
 
 const SPEKSIT = [
@@ -84,6 +84,19 @@ test('ryhmän vuorot ryhmäaikataulusta: kierros, aika ja päivä', () => {
   const valilla = [{ nimi: 'Aikataulu', rivit: [['Start', 'Metsä'], ['8.30', 'Ryhmä 1 · asema P 3 ']] }];
   assert.equal(ryhmanVuorot(valilla, layoutit, 1)[1].alkuasema, 'P 3', 'aseman tunnus sellaisenaan');
   assert.deepEqual(ryhmanVuorot([], layoutit, 1), {});
+  // Päivän istunnot vierekkäin samoilla riveillä (ScoringLib ryhmaAikataulunRivit): aamupäivän myöhempi rivi ennen
+  // iltapäivän ensimmäistä.
+  const vierekkain = [{ nimi: 'Aikataulu', rivit: [
+    ['Start', 'Järvi', '', 'Start', 'Metsä'],
+    ['09:00', 'Ryhmä 1', '', '13:00', 'Ryhmä 2'],
+    ['09:25', 'Ryhmä 2', '', '13:25', 'Ryhmä 1']
+  ] }];
+  assert.deepEqual(ryhmanVuorot(vierekkain, layoutit, 2), {
+    2: { kierros: 0, aika: '09:25', paiva: 'Aikataulu' }, 1: { kierros: 1, aika: '13:00', paiva: 'Aikataulu' }
+  });
+  assert.deepEqual(layoutinRyhmat(vierekkain, layoutit, 1), [
+    { ryhma: 2, kierros: 1, aika: '13:00', paiva: 'Aikataulu' }, { ryhma: 1, kierros: 1, aika: '13:25', paiva: 'Aikataulu' }
+  ]);
 });
 
 test('korttirivi: asemien tulokset, kiekot ja luku takaisin', () => {

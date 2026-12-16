@@ -174,6 +174,11 @@ function lahetettavat(rivi) {
       : { nro: Number(nro), merkit: k.merkit, versio: k.versio, nimi: nimet[nro] || '', tapahtumat: k.tapahtumat || '' }));
 }
 
+// Tallennuksen osoite; Compak ryhmittäin -layoutin puhelimen layout kyselyssä (src/kirjaus/RyhmaKirjaus.jsx, varasto.js).
+function tallennusOsoite(rivi) {
+  return `/api/kirjaus?toiminto=tallenna${Number.isInteger(rivi?.layout) ? `&layout=${rivi.layout}` : ''}`;
+}
+
 // Korvatun laitteen tila takaisin tietokantaan (sama muoto kuin KirjausApp: haltija pois, korvattu-tieto).
 // Järjestysnumero kasvaa, joten sivu käyttää tätä kopiota avatessaan.
 async function merkitseKorvatuksi(rivi, data) {
@@ -206,9 +211,7 @@ async function lahetaKaikki() {
     const kortit = lahetettavat(rivi);
     if (kortit.length === 0) continue;
     try {
-      // Compak ryhmittäin -layoutin puhelin: layout kyselyssä (src/kirjaus/RyhmaKirjaus.jsx).
-      const layout = Number.isInteger(rivi.layout) ? `&layout=${rivi.layout}` : '';
-      const res = await fetch(`/api/kirjaus?toiminto=tallenna${layout}`, {
+      const res = await fetch(tallennusOsoite(rivi), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${rivi.koodi}` },
         body: JSON.stringify({ laite: rivi.laite, haltija: rivi.tila.haltija, kortit })
@@ -229,4 +232,4 @@ self.addEventListener('sync', (event) => {
 });
 
 // Testejä varten (Node: vm).
-self.kirjausSw = { sivunTiedostot, lahetettavat };
+self.kirjausSw = { sivunTiedostot, lahetettavat, tallennusOsoite };

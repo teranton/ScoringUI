@@ -149,8 +149,9 @@ export function ryhmanVuorot(aikataulut, layoutit, ryhma) {
   }]));
 }
 
-// Kaikki aikataulun vuorot [{ ryhma, nro, aika, paiva, alkuasema?, avain }] aikajärjestyksessä (päivä, rivi, aika); ryhmän
-// ensimmäinen vuoro kullakin layoutilla.
+// Kaikki aikataulun vuorot [{ ryhma, nro, aika, paiva, alkuasema?, avain }] aikajärjestyksessä: välilehti, lohkon
+// otsikkorivi (päivän rinnakkaiset istunnot ovat samoilla riveillä vierekkäin) ja kellonaika; ryhmän ensimmäinen vuoro
+// kullakin layoutilla.
 function aikataulunVuorot(aikataulut, layoutit) {
   const haetut = new Map(layoutit.map((l) => [n(l.nimi), l.nro]));
   const vuorot = [];
@@ -175,7 +176,7 @@ function aikataulunVuorot(aikataulut, layoutit) {
             nahty.add(`${ryhma}:${nro}`);
             const asema = solu.match(/asema\s*(.+?)\s*$/i);
             vuorot.push({
-              ryhma, nro, avain: [v, rr, aika], aika: String(aikaRivi[sc]).trim(), paiva: nimi,
+              ryhma, nro, avain: [v, r, aika], aika: String(aikaRivi[sc]).trim(), paiva: nimi,
               ...(asema ? { alkuasema: asema[1].slice(0, 20) } : {})
             });
           }

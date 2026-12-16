@@ -292,8 +292,10 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi', layoutNro 
   // (aloitusjärjestys). Valitsematta ensimmäinen ryhmä, jonka layout ei ole hyväksytty.
   const avausData = tila.avaus;
   const ryhmat = useMemo(() => (layoutTila ? avausData?.ryhmat || [] : []), [layoutTila, avausData]);
+  // Ryhmä ilman (keskeyttämättömiä) ampujia on valmis, jottei se pysäytä siirtymistä seuraavalle layoutille.
   const ryhmaValmis = useCallback((r) => {
     const l = avausData?.layoutit?.[0];
+    if (!r.ampujat.some((a) => !tila.keskeyttaneet.includes(a.nro))) return true;
     return Boolean(l) && layoutHyvaksytty(l, r.ampujat, tila.kortit, tila.keskeyttaneet);
   }, [avausData, tila.kortit, tila.keskeyttaneet]);
   const valittuRyhma = layoutTila
