@@ -23,7 +23,7 @@ import { torjuEiSallittuSheetId } from './_lib/sheetAllowlist.js';
 import { googleStatus, googleViesti, haeKirjuriAsiakas, kirjurienMaara, onKiintioVirhe, onKirjuriMaaritetty } from './_lib/googleAuth.js';
 import { luoKirjuriValitsin } from './_lib/kirjuriTilit.js';
 import { kohdistaValilehdet, valilehtiAlue } from './_lib/sheetsData.js';
-import { tarkistaAvain } from './_lib/kirjausAvain.js';
+import { MAKS_SARAKE, tarkistaAvain } from './_lib/kirjausAvain.js';
 import {
   AIKATAULU_VALILEHDET, KOHTEITA, KORTTI_OTSIKKO, LOKI_OTSIKKO, LOKI_VALILEHTI, MAKS_NRO, VIIMEINEN_SARAKE,
   aikaleima, kiekkoSarakkeidenLeveys, korttiRivi, lueKorttiRivi, mobiiliValilehti, onLaitetunnus, radanJono, solu, speksiArvo, taydenna,
@@ -34,8 +34,8 @@ import {
   haltijaRivi, julkinenHaltija, laitteenNimi, lisaaTaydennys, lueLaiteRivi, onHaltija, tarkistaLinja, vaihtoPin
 } from './_lib/kirjausHaltija.js';
 import {
-  PAA_VALILEHTI, RYHMAT_VALILEHTI, asemaJako, layoutValilehti, lueLayoutit, lueRyhmaKorttiRivi, onkoRyhmaMerkit, ryhmaKoko,
-  ryhmaKorttiOtsikko, ryhmaKorttiRivi, ryhmanAmpujat, ryhmanVuorot, tarkistaRyhmaTallennus
+  PAA_VALILEHTI, RYHMAT_VALILEHTI, ampujienRyhmat, asemaJako, layoutValilehti, layoutinRyhmat, lueLayoutit, lueRyhmaKorttiRivi,
+  onkoRyhmaMerkit, ryhmaKoko, ryhmaKorttiOtsikko, ryhmaKorttiRivi, ryhmanAmpujat, ryhmanVuorot, tarkistaRyhmaTallennus
 } from './_lib/kirjausRyhma.js';
 import { hairioRaja, hairiotAsemittain } from '../src/kirjaus/tapahtumat.js';
 import {
@@ -268,7 +268,17 @@ function radanKohde({ sheetId, sarake }) {
 function ryhmanKohde({ sheetId, ryhma }) {
   return { tab: RYHMAT_VALILEHTI, otsikko: RYHMAT_OTSIKKO, rivi: ryhma, tunnus: `r${ryhma}`, ryhma: true, jono: `${sheetId}:r${ryhma}` };
 }
-const kohdeOf = (avain) => (avain.ryhma !== undefined ? ryhmanKohde(avain) : radanKohde(avain));
+// Compak ryhmittäin: layoutin puhelin on radan rivillä (sama PIN kuin radalla), mutta kortit ovat MOBIILI Layout N
+// -välilehdellä ryhmäkorttien muodossa (ei MOBIILI Rata N -välilehteä), ja täydennykset ovat avaimella "<layout>:<nro>".
+function layoutinKohde({ sheetId, sarake }) {
+  return { ...radanKohde({ sheetId, sarake }), layoutRyhmat: true };
+}
+const kohdeOf = (avain) => (avain.ryhma !== undefined ? ryhmanKohde(avain) : avain.ryhmittain ? layoutinKohde(avain) : radanKohde(avain));
+// Kohteen nimi lokiin ja virheisiin.
+const kortitonKohde = (kohde) => kohde.ryhma || kohde.layoutRyhmat;
+const kohteenNimi = (kohde) => (kohde.ryhma ? 'RYHMÄ' : kohde.layoutRyhmat ? 'LAYOUT' : 'RATA');
+const eiEnaaHaltija = (kohde) => (kohde.ryhma ? 'Tämä puhelin ei enää kirjaa ryhmää'
+  : kohde.layoutRyhmat ? 'Tämä puhelin ei enää kirjaa layoutia' : 'Tämä laite ei ole enää radan laite');
 
 // Korvatun laitteen kortit (haltija vaihtui, esim. akku loppui ja rata otettiin PIN-koodilla). Radan kortteja
 // kirjoittaa vain haltija, joten korvattu laite ei kirjoita niitä: merkinnät, joiden kiekot ovat taulukossa vielä
@@ -469,6 +479,68 @@ async function avaaRyhma(request, { sheetId, ryhma, voimassaAsti }, { laite, hal
   });
 }
 
+// Compak ryhmittäin, layoutin puhelin: layoutin ryhmät aikataulun järjestyksessä ampujineen, layoutin kaikki kortit,
+// layoutin haltija ja kisan muiden layoutien tila (vapaa, tämä puhelin tai toisen puhelimen nimi; paperilla), jotta
+// puhelin voi jatkaa seuraavalle vapaalle layoutille (yksi rata, jolla ammutaan useampi layout peräkkäin).
+async function avaaLayout(request, { sheetId, sarake, voimassaAsti }, { laite, haltija }, res) {
+  const kohde = layoutinKohde({ sheetId, sarake });
+  const meta = await metatiedot(request, sheetId, { tuore: true });
+  const perus = perusValilehdet(meta);
+  if (puuttuvaPerus(perus)) return laheta(res, 409, { error: puuttuvaPerus(perus) });
+  const aikataulut = meta.valilehdet.map((v) => v.nimi).filter((nimi) => /^\s*aikataulu/i.test(nimi));
+  const [paaRivit, speksit, ...aikatauluRivit] = await batchGet(request, sheetId,
+    [perus.paa, perus.speksit, ...aikataulut].map(valilehtiAlue), 'FORMATTED_VALUE');
+  const { layoutit, virhe } = lueLayoutit(speksit);
+  if (virhe) return laheta(res, 409, { error: virhe });
+  const layout = layoutit.find((l) => l.nro === sarake);
+  if (!layout) return laheta(res, 409, { error: `Layoutia ${sarake} ei ole kisan asetuksissa` });
+  if (!layout.compak) return laheta(res, 409, { error: 'Layoutkoodi ryhmittäin toimii vain Compakissa (25 kiekon layout, KILPAILUTYYPPI COMPAK)' });
+  const kaikki = ampujienRyhmat(paaRivit, ryhmaKoko(speksit));
+  const ampujatRyhmalle = (ryhma) => [...kaikki].filter(([, a]) => a.ryhma === ryhma).map(([nro, a]) => ({ nro, nimi: a.nimi }))
+    .sort((a, b) => a.nro - b.nro);
+  const ryhmat = layoutinRyhmat(aikataulut.map((nimi, i) => ({ nimi, rivit: aikatauluRivit[i] })), layoutit, sarake)
+    .map((r) => ({ ...r, ampujat: ampujatRyhmalle(r.ryhma) }));
+
+  const korttiTab = etsiValilehti(meta, layoutValilehti(sarake));
+  const laiteTab = etsiValilehti(meta, kohde.tab);
+  const [kortitRivit, laiteRivit] = await batchGet(request, sheetId, [
+    korttiTab ? `${valilehtiAlue(korttiTab.nimi)}!A2:${RYHMA_RIVIN_LOPPU}${MAKS_NRO + 1}` : null,
+    laiteTab ? `${valilehtiAlue(laiteTab.nimi)}!A1:Z${MAKS_SARAKE + 1}` : null
+  ].filter(Boolean), 'UNFORMATTED_VALUE').then((t) => [korttiTab ? t[0] : [], laiteTab ? t[korttiTab ? 1 : 0] : []]);
+  const kortit = [];
+  (kortitRivit || []).forEach((r) => {
+    const k = lueRyhmaKorttiRivi(r, layout);
+    if (k && k.versio > 0) {
+      kortit.push({
+        layout: layout.nro, nro: k.nro, merkit: k.merkit, versio: k.versio, kuitatut: k.kuitatut, hyvaksytty: Boolean(k.hyvaksytty),
+        ...(k.ryhma ? { ryhma: k.ryhma } : {}), ...(k.tapahtumat ? { tapahtumat: k.tapahtumat } : {})
+      });
+    }
+  });
+  const laiteRivi = (nro) => lueLaiteRivi((laiteRivit || [])[nro], { ryhma: true });
+  const rivi = laiteRivi(sarake);
+  const julkinen = julkinenHaltija(rivi, laite);
+
+  return laheta(res, 200, {
+    kisa: meta.otsikko,
+    layoutPuhelin: true,
+    layoutNro: sarake,
+    ryhmat,
+    layoutit: [layout],
+    kortit,
+    muut: layoutit.filter((l) => l.compak).map((l) => {
+      const r = laiteRivi(l.nro);
+      return { nro: l.nro, nimi: l.nimi, vapaa: !r.laite, tamaLaite: Boolean(r.laite) && r.laite === laite, laite: r.nimi, paperilla: r.paperilla };
+    }),
+    hairioRaja: hairioRaja(speksiArvo(speksit, 'TOIMINTAHAIRIOT'), speksiArvo(speksit, 'KILPAILUTYYPPI')),
+    hairioYksikko: 'KORTTI',
+    haltija: { ...julkinen, oma: julkinen.oma && onHaltija(haltija, rivi, { sheetId, sarake: kohde.tunnus, laite }, salaisuus()) },
+    taydennykset: rivi.taydennykset,
+    paperilla: rivi.paperilla,
+    voimassaAsti
+  });
+}
+
 // Korvatun puhelimen kortit (ryhmä otettiin toiselle puhelimelle): merkinnät, joiden kiekot ovat taulukossa vielä tyhjiä,
 // välitetään haltijalle (MOBIILI_RYHMAT, TÄYDENNYKSET, avain "<layout>:<nro>"); poikkeavat kirjataan lokiin.
 async function korvatunRyhmaTallennus(request, sheetId, kohde, tabit, laite, kortit, vieraat, aika) {
@@ -488,10 +560,10 @@ async function korvatunRyhmaTallennus(request, sheetId, kohde, tabit, laite, kor
     }
     if (t.eri > 0) eroavat++;
     const huom = [
-      t.taytetty > 0 ? 'KORVATTU PUHELIN: VÄLITETTY RYHMÄN PUHELIMELLE' : 'KORVATTU PUHELIN',
+      t.taytetty > 0 ? `KORVATTU PUHELIN: VÄLITETTY ${kohde.ryhma ? 'RYHMÄN' : 'LAYOUTIN'} PUHELIMELLE` : 'KORVATTU PUHELIN',
       t.eri > 0 ? `${t.eri} ERI MERKINTÄÄ, TAULUKON MERKINTÄ JÄI` : '',
       tapEri,
-      `RYHMÄ ${kohde.rivi}`
+      kohde.ryhma ? `RYHMÄ ${kohde.rivi}` : ''
     ].filter(Boolean).join(', ');
     lokirivit.push([aika, `Layout ${layout.nro}`, kortti.nro, laite, kortti.versio, vanha?.merkit || '', kortti.merkit, huom]);
   }
@@ -502,7 +574,9 @@ async function korvatunRyhmaTallennus(request, sheetId, kohde, tabit, laite, kor
     ]);
   }
   return { status: 409, body: {
-    error: rivi.laite ? 'Ryhmää kirjaa nyt toinen puhelin' : 'Ryhmän kirjaus on luovutettu',
+    error: kohde.ryhma
+      ? (rivi.laite ? 'Ryhmää kirjaa nyt toinen puhelin' : 'Ryhmän kirjaus on luovutettu')
+      : (rivi.laite ? 'Layoutia kirjaa nyt toinen puhelin' : 'Layoutin kirjaus on luovutettu'),
     korvattu: true,
     taydennetty: taydennetyt,
     kirjattu: eroavat,
@@ -513,15 +587,42 @@ async function korvatunRyhmaTallennus(request, sheetId, kohde, tabit, laite, kor
 // Ryhmän tallennus: yksi luku (pääsivu, asetukset, haltijarivi ja korttirivit) ja yksi kirjoitus. Vain ryhmän ampujien
 // kortit kirjoitetaan; muut (ryhmiä muutettu) ja kortit, joiden kiekkomäärä ei vastaa layoutia (asemataulukkoa
 // muutettu), palautetaan hylättyinä. Ryhmän ulkopuolisten merkinnät kirjataan lokiin kilpailutoimistolle.
+// Compak ryhmittäin -layoutin puhelin (layoutKoodi) tallentaa samoin, mutta vain oman layoutinsa kortteja: kelpaa jokainen
+// pääsivun ampuja, jolla on ryhmä, ja kortin RYHMÄ on ampujan ryhmä. Haltija on layoutin rivi MOBIILI_LAITTEET-välilehdellä.
+// jasenyys: { tiedot(paaRivit, speksit) → { layoutit, jasenet: Map(nro → { nimi, ryhma }) } | { virhe }, layout?, eiJasen }.
+function ryhmanJasenyys(ryhma) {
+  return {
+    tiedot: (paaRivit, speksit) => {
+      const t = ryhmanTiedot(paaRivit, speksit, ryhma);
+      return t.virhe ? t : { layoutit: t.layoutit, jasenet: new Map(t.ampujat.map((a) => [a.nro, { nimi: a.nimi, ryhma }])) };
+    },
+    eiJasen: `EI RYHMÄSSÄ ${ryhma}`
+  };
+}
+function layoutinJasenyys(sarake) {
+  return {
+    tiedot: (paaRivit, speksit) => {
+      const { layoutit, virhe } = lueLayoutit(speksit);
+      return virhe ? { virhe } : { layoutit, jasenet: ampujienRyhmat(paaRivit, ryhmaKoko(speksit)) };
+    },
+    layout: sarake,
+    eiJasen: 'EI RYHMÄÄ PÄÄSIVULLA'
+  };
+}
+
 async function tallennaRyhmaKerran(request, avain, { laite, haltija, kortit }) {
-  const { sheetId, ryhma } = avain;
-  const kohde = ryhmanKohde(avain);
+  const kohde = kohdeOf(avain);
+  return tallennaRyhmakortit(request, avain.sheetId, kohde, avain.ryhmittain ? layoutinJasenyys(avain.sarake) : ryhmanJasenyys(avain.ryhma),
+    { laite, haltija, kortit });
+}
+
+async function tallennaRyhmakortit(request, sheetId, kohde, jasenyys, { laite, haltija, kortit }) {
   let meta = await metatiedot(request, sheetId);
   const perus = perusValilehdet(meta);
   if (puuttuvaPerus(perus)) return { status: 409, body: { error: puuttuvaPerus(perus) } };
 
   // Puuttuvat välilehdet luodaan ensin (otsikko tarvitsee layoutin asemat); tavallisesti ne ovat jo olemassa.
-  const layoutNrot = [...new Set(kortit.map((k) => k.layout))];
+  const layoutNrot = [...new Set(kortit.map((k) => k.layout))].filter((nro) => jasenyys.layout === undefined || nro === jasenyys.layout);
   const puuttuu = [LOKI_VALILEHTI, kohde.tab, ...layoutNrot.map(layoutValilehti)].some((nimi) => !etsiValilehti(meta, nimi));
   let layoutit = null;
   if (puuttuu) {
@@ -545,10 +646,10 @@ async function tallennaRyhmaKerran(request, avain, { laite, haltija, kortit }) {
     valilehtiAlue(perus.paa), valilehtiAlue(perus.speksit), laiteAlue(tabit.laitteet, kohde.rivi),
     ...luettavat.map((k) => ryhmaKorttiAlue(korttiTab(k.layout).nimi, k.nro))
   ], 'UNFORMATTED_VALUE');
-  const tiedot = ryhmanTiedot(paaRivit, speksit, ryhma);
+  const tiedot = jasenyys.tiedot(paaRivit, speksit);
   if (tiedot.virhe) return { status: 409, body: { error: tiedot.virhe } };
   layoutit = tiedot.layoutit;
-  const ryhmassa = new Map(tiedot.ampujat.map((a) => [a.nro, a.nimi]));
+  const ryhmassa = tiedot.jasenet;
   const rivi = lueLaiteRivi((laiteRivit || [])[0], { ryhma: true });
   const aika = aikaleima();
 
@@ -558,10 +659,11 @@ async function tallennaRyhmaKerran(request, avain, { laite, haltija, kortit }) {
   kortit.forEach((kortti) => {
     const layout = layoutit.find((l) => l.nro === kortti.layout);
     const i = luettavat.indexOf(kortti);
-    // Layout poistettu kisan asetuksista: kortti ei tallennu, merkinnät lokiin, eikä laite lähetä sitä uudelleen.
-    if (!layout || i === -1) {
+    // Layout poistettu kisan asetuksista (tai layoutin puhelimen kortti toiselle layoutille): kortti ei tallennu,
+    // merkinnät lokiin, eikä laite lähetä sitä uudelleen.
+    if (!layout || i === -1 || (jasenyys.layout !== undefined && kortti.layout !== jasenyys.layout)) {
       hylatyt.push({ layout: kortti.layout, nro: kortti.nro, syy: 'layout' });
-      vieraat.push([aika, `Layout ${kortti.layout}`, kortti.nro, laite, kortti.versio, '', kortti.merkit, `LAYOUT EI KISASSA (RYHMÄ ${ryhma}): EI TALLENNETTU`]);
+      vieraat.push([aika, `Layout ${kortti.layout}`, kortti.nro, laite, kortti.versio, '', kortti.merkit, `LAYOUT EI KISASSA (${lokinKohde(kohde)}): EI TALLENNETTU`]);
       return;
     }
     // Asemataulukkoa muutettu: laite hakee layoutit uudelleen, sovittaa kortin ja lähettää sen uudelleen.
@@ -572,7 +674,7 @@ async function tallennaRyhmaKerran(request, avain, { laite, haltija, kortit }) {
     const vanha = lueRyhmaKorttiRivi((tallessa[i] || [])[0], layout);
     if (!ryhmassa.has(kortti.nro)) {
       hylatyt.push({ layout: kortti.layout, nro: kortti.nro, syy: 'ryhma' });
-      vieraat.push([aika, `Layout ${layout.nro}`, kortti.nro, laite, kortti.versio, vanha?.merkit || '', kortti.merkit, `EI RYHMÄSSÄ ${ryhma}: EI TALLENNETTU`]);
+      vieraat.push([aika, `Layout ${layout.nro}`, kortti.nro, laite, kortti.versio, vanha?.merkit || '', kortti.merkit, `${jasenyys.eiJasen}: EI TALLENNETTU`]);
       return;
     }
     kelvot.push({ kortti, layout, vanha });
@@ -616,8 +718,9 @@ async function tallennaRyhmaKerran(request, avain, { laite, haltija, kortit }) {
       requests.push(solut(tab, 0, 0, otsikko));
     }
     const hyvaksytty = hyvaksynta(kortti.hyvaksytty, vanha);
+    const jasen = ryhmassa.get(kortti.nro);
     requests.push(solut(tab, kortti.nro, 0, ryhmaKorttiRivi(layout, {
-      ...kortti, nimi: ryhmassa.get(kortti.nro), laite, aika, ryhma, hyvaksytty
+      ...kortti, nimi: jasen.nimi, laite, aika, ryhma: jasen.ryhma, hyvaksytty
     })));
     kirjattavat.push({ kortti, layout, vanha, hyvaksytty });
     tallennetut.push({ layout: layout.nro, nro: kortti.nro });
@@ -633,7 +736,7 @@ async function tallennaRyhmaKerran(request, avain, { laite, haltija, kortit }) {
     : eiTuloksia();
   const lokirivit = (huomio) => [...vieraat, ...kirjattavat.map(({ kortti, layout, vanha }) => [aika, `Layout ${layout.nro}`,
     kortti.nro, laite, kortti.versio, vanha?.merkit || '', kortti.merkit,
-    [`RYHMÄ ${ryhma}`, ...(kortti.hyvaksytty ? ['HYVÄKSYTTY'] : []), ...tapahtumaHuomio(vanha, kortti), ...huomio(ryhmanTunnus(kortti))].join(', ')])];
+    [`RYHMÄ ${ryhmassa.get(kortti.nro).ryhma}`, ...(kortti.hyvaksytty ? ['HYVÄKSYTTY'] : []), ...tapahtumaHuomio(vanha, kortti), ...huomio(ryhmanTunnus(kortti))].join(', ')])];
   await kirjoitaTuloksin(request, sheetId, tabit.loki, requests, tulokset, lokirivit);
   if (levennetyt.size > 0) metaMuisti.delete(sheetId);
   const taydennykset = Object.keys(rivi.taydennykset).length > 0 ? { taydennykset: rivi.taydennykset } : {};
@@ -751,17 +854,17 @@ async function tallenna(request, avain, req, res) {
 // Haltijarivi ja haltijan vaihto (rivi ja lokirivi yhdessä kirjoituksessa).
 async function lueHaltija(request, avain, kohde) {
   let tabit;
-  if (kohde.ryhma) {
+  if (kortitonKohde(kohde)) {
     const meta = await varmista(request, avain.sheetId, [lokiTarve, haltijaTarve(kohde)]);
     tabit = { loki: etsiValilehti(meta, LOKI_VALILEHTI), laitteet: etsiValilehti(meta, kohde.tab) };
   } else {
     tabit = await varmistaValilehdet(request, avain.sheetId, avain.sarake);
   }
   const [rivit] = await batchGet(request, avain.sheetId, [laiteAlue(tabit.laitteet, kohde.rivi)], 'UNFORMATTED_VALUE');
-  return { tabit, rivi: lueLaiteRivi((rivit || [])[0], { ryhma: kohde.ryhma }) };
+  return { tabit, rivi: lueLaiteRivi((rivit || [])[0], { ryhma: kortitonKohde(kohde) }) };
 }
 
-const lokinKohde = (kohde) => (kohde.ryhma ? `RYHMÄ ${kohde.rivi}` : kohde.rivi);
+const lokinKohde = (kohde) => (kohde.ryhma ? `RYHMÄ ${kohde.rivi}` : kohde.layoutRyhmat ? `Layout ${kohde.rivi}` : kohde.rivi);
 
 async function vaihdaHaltija(request, sheetId, kohde, tabit, uusi, { laite, teksti }, lisat = []) {
   await batchUpdate(request, sheetId, [
@@ -832,13 +935,13 @@ async function otaJonossa(request, avain, kohde, req, res) {
       tapa = 'pin';
     }
     if (!tapa) {
-      const error = kohde.ryhma ? 'Ryhmää kirjaa toinen puhelin' : 'Rata on käytössä toisella laitteella';
+      const error = kohde.ryhma ? 'Ryhmää kirjaa toinen puhelin' : kohde.layoutRyhmat ? 'Layoutia kirjaa toinen puhelin' : 'Rata on käytössä toisella laitteella';
       return laheta(res, 409, { error, varattu: true, haltija: julkinenHaltija(rivi, laite) });
     }
 
-    const tapaTeksti = tapa === 'vapaa' && kohde.ryhma ? 'vapaa ryhmä' : TAVAT[tapa];
+    const tapaTeksti = tapa === 'vapaa' && kohde.ryhma ? 'vapaa ryhmä' : tapa === 'vapaa' && kohde.layoutRyhmat ? 'vapaa layout' : TAVAT[tapa];
     const uusi = { sukupolvi: rivi.sukupolvi + 1, laite, nimi, otettu: aikaleima(), tapa: tapaTeksti, pinVirheet: 0, linja: rivi.linja };
-    const otettu = kohde.ryhma ? 'RYHMÄ OTETTU' : 'RATA OTETTU';
+    const otettu = `${kohteenNimi(kohde)} OTETTU`;
     await vaihdaHaltija(request, sheetId, kohde, tabit, uusi, { laite, teksti: `${otettu}: ${tapaTeksti}${rivi.laite ? ` (edellinen ${rivi.nimi || rivi.laite})` : ''}` });
     return vastaa(uusi);
   });
@@ -851,7 +954,7 @@ async function vapauta(request, avain, req, res) {
   const laite = typeof runko?.laite === 'string' ? runko.laite : '';
   if (!onLaitetunnus(laite)) return laheta(res, 400, { error: 'Laitteen tunnus puuttuu' });
   let linja = null;
-  if (runko?.linja !== undefined && !kohde.ryhma) {
+  if (runko?.linja !== undefined && !kortitonKohde(kohde)) {
     const t = tarkistaLinja(runko.linja);
     if (t.virhe) return laheta(res, 400, { error: t.virhe });
     linja = t.linja;
@@ -859,11 +962,10 @@ async function vapauta(request, avain, req, res) {
   return uudelleenPoistetulla(avain, async () => {
     const { tabit, rivi } = await lueHaltija(request, avain, kohde);
     if (!onHaltija(runko?.haltija, rivi, { sheetId: avain.sheetId, sarake: kohde.tunnus, laite }, salaisuus())) {
-      const error = kohde.ryhma ? 'Tämä puhelin ei enää kirjaa ryhmää' : 'Tämä laite ei ole enää radan laite';
-      return laheta(res, 409, { error, korvattu: true, haltija: julkinenHaltija(rivi, laite) });
+      return laheta(res, 409, { error: eiEnaaHaltija(kohde), korvattu: true, haltija: julkinenHaltija(rivi, laite) });
     }
     const uusi = { sukupolvi: rivi.sukupolvi + 1, laite: '', nimi: '', otettu: aikaleima(), tapa: 'luovutettu', pinVirheet: 0 };
-    const teksti = `${kohde.ryhma ? 'RYHMÄ' : 'RATA'} LUOVUTETTU (${rivi.nimi || laite})`;
+    const teksti = `${kohteenNimi(kohde)} LUOVUTETTU (${rivi.nimi || laite})`;
     await vaihdaHaltija(request, avain.sheetId, kohde, tabit, uusi, { laite, teksti },
       linja ? [solut(tabit.laitteet, kohde.rivi, LINJA_SARAKE, [JSON.stringify(linja), uusi.otettu])] : []);
     return laheta(res, 200, { vapautettu: true });
@@ -880,7 +982,7 @@ async function paperi(request, avain, req, res) {
   if (!onLaitetunnus(laite)) return laheta(res, 400, { error: 'Laitteen tunnus puuttuu' });
   if (typeof runko?.paalle !== 'boolean') return laheta(res, 400, { error: 'paalle puuttuu' });
   let linja = null;
-  if (runko?.linja !== undefined && !kohde.ryhma) {
+  if (runko?.linja !== undefined && !kortitonKohde(kohde)) {
     const t = tarkistaLinja(runko.linja);
     if (t.virhe) return laheta(res, 400, { error: t.virhe });
     linja = t.linja;
@@ -888,12 +990,11 @@ async function paperi(request, avain, req, res) {
   return uudelleenPoistetulla(avain, async () => {
     const { tabit, rivi } = await lueHaltija(request, avain, kohde);
     if (!onHaltija(runko?.haltija, rivi, { sheetId: avain.sheetId, sarake: kohde.tunnus, laite }, salaisuus())) {
-      const error = kohde.ryhma ? 'Tämä puhelin ei enää kirjaa ryhmää' : 'Tämä laite ei ole enää radan laite';
-      return laheta(res, 409, { error, korvattu: true, haltija: julkinenHaltija(rivi, laite) });
+      return laheta(res, 409, { error: eiEnaaHaltija(kohde), korvattu: true, haltija: julkinenHaltija(rivi, laite) });
     }
     const aika = aikaleima();
     const paperilla = runko.paalle ? (rivi.paperilla || aika) : '';
-    const nimi = kohde.ryhma ? 'RYHMÄ' : 'RATA';
+    const nimi = kohteenNimi(kohde);
     const teksti = runko.paalle ? `${nimi} JATKUU PAPERILLA (${rivi.nimi || laite})` : `${nimi} JATKUU MOBIILINA (${rivi.nimi || laite})`;
     await batchUpdate(request, avain.sheetId, [
       solut(tabit.laitteet, kohde.rivi, PAPERI_SARAKE, [paperilla]),
@@ -929,18 +1030,24 @@ export default async function handler(req, res) {
 
   try {
     const ryhmalle = avain.ryhma !== undefined;
+    // Compak ryhmittäin -layoutkoodi: puhelin kertoo kirjattavan layoutin (?layout=N, oletus koodin layout).
+    if (avain.ryhmittain && req.query?.layout !== undefined) {
+      const layout = Number(req.query.layout);
+      if (!Number.isInteger(layout) || layout < 1 || layout > MAKS_SARAKE) return laheta(res, 400, { error: 'Virheellinen layout' });
+      avain.sarake = layout;
+    }
     // Rata tai ryhmä käyttää aina samaa kirjuritiliä, jotta kisan laitteet jakautuvat tilien kiintiöille.
     const request = kirjuriValitsin()(avain.sheetId, ryhmalle ? avain.ryhma : avain.sarake);
     if (toiminto === 'avaa') {
       const laite = String(req.headers?.['x-kirjaus-laite'] || '');
       const haltija = String(req.headers?.['x-kirjaus-haltija'] || '');
       const tiedot = { laite: onLaitetunnus(laite) ? laite : '', haltija, paperi: req.headers?.['x-kirjaus-paperi'] === '1' };
-      return await (ryhmalle ? avaaRyhma : avaa)(request, avain, tiedot, res);
+      return await (ryhmalle ? avaaRyhma : avain.ryhmittain ? avaaLayout : avaa)(request, avain, tiedot, res);
     }
     if (toiminto === 'ota') return await ota(request, avain, req, res);
     if (toiminto === 'vapauta') return await vapauta(request, avain, req, res);
     if (toiminto === 'paperi') return await paperi(request, avain, req, res);
-    return await (ryhmalle ? tallennaRyhma : tallenna)(request, avain, req, res);
+    return await (ryhmalle || avain.ryhmittain ? tallennaRyhma : tallenna)(request, avain, req, res);
   } catch (error) {
     return lahetaGoogleVirhe(res, error, error?.kirjausVaihe);
   }

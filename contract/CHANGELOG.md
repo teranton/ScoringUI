@@ -6,6 +6,9 @@
   squad rotation with a squad phone. The squad phone reads `RATAn_OHJELMA` as the Compak program in that case. Cards go to
   `MOBIILI Layout N` as for other squad types. New optional key `COMPAK_KIERTO` (`SAANTO` default: the shooter leaving
   stand 5 waits a round also in squads under 6; `SUORAAN`: no wait). Additive: inline Compak sheets (`INLINE`) are unchanged.
+  Entry is by layout: a layout code with `g: 1` opens a phone that scores the layout's squads in timetable order and then
+  the next free layout. It holds the layout's `MOBIILI_LAITTEET` row (layout PINs and paper fallback as for Compak lines)
+  and writes `MOBIILI Layout N`; no `MOBIILI_RYHMAT` or `MOBIILI Rata N`. Such a sheet has no Radat live tab.
 
 - Mobile entry records malfunctions and warnings: a new column `TAPAHTUMAT` at the end of `MOBIILI Rata N` and
   `MOBIILI Layout N` (existing tabs are widened on the next save) and a new optional `KISANSPEKSIT` key

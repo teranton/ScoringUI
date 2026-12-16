@@ -101,7 +101,7 @@ test('korttirivi: asemien tulokset, kiekot ja luku takaisin', () => {
   // Ennen KUITATUT-saraketta kirjoitettu rivi luetaan ilman asemahyväksyntöjä.
   assert.deepEqual(lueRyhmaKorttiRivi(rivi.slice(0, 35), layout).kuitatut, []);
   assert.deepEqual(rivi.slice(0, 11), [4, 'Dahl D', 9, 'nyt', 'l', 5, 2, '', 8, 1, 'X']);
-  assert.deepEqual(lueRyhmaKorttiRivi(rivi, layout), { nro: 4, merkit, versio: 5, laite: 'l', aika: 'nyt', hyvaksytty: '', kuitatut: ['1'], tapahtumat: '' });
+  assert.deepEqual(lueRyhmaKorttiRivi(rivi, layout), { nro: 4, merkit, versio: 5, laite: 'l', aika: 'nyt', hyvaksytty: '', ryhma: 2, kuitatut: ['1'], tapahtumat: '' });
   const tap = ryhmaKorttiRivi(layout, { nro: 4, nimi: 'Dahl D', merkit, versio: 5, laite: 'l', aika: 'nyt', ryhma: 2, kuitatut: ['1'], tapahtumat: 'N3; V11' });
   assert.deepEqual(tap.slice(36), ['N3; V11']);
   assert.equal(tap[2], 9, 'TULOS on osumat');

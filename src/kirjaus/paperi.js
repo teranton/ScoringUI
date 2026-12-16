@@ -31,7 +31,7 @@ export function paperiVastauksesta(t, paperilla, vanhentunut) {
 // linja (tila → linjan tila tai undefined): lähetetään radan linja samalla. versioRef: laitteen omien paperimuutosten
 // laskuri, jolla vanhentuneet tallennusvastaukset tunnistetaan. onKorvattu(haltija): rata on toisella laitteella.
 // onJatkettu: rata palasi mobiiliin tältä laitteelta (avaus haetaan).
-export function usePaperi({ koodi, laite, tila, tilaRef, setTila, laheta, lahettaaRef, odottavat, linja, versioRef, synkViimeksi, onKorvattu, onJatkettu }) {
+export function usePaperi({ koodi, kysely = '', laite, tila, tilaRef, setTila, laheta, lahettaaRef, odottavat, linja, versioRef, synkViimeksi, onKorvattu, onJatkettu }) {
   // Rata paperille (paalle) tai takaisin mobiiliin. Ilman yhteyttä paperille siirto jää laitteelle ja lähtee, kun
   // yhteys palaa; muu virhe (esim. suojattu taulukko) kerrotaan. Palauttaa true, kun taulukko päivittyi.
   const asetaPaperi = useCallback(async (paalle) => {
@@ -39,7 +39,7 @@ export function usePaperi({ koodi, laite, tila, tilaRef, setTila, laheta, lahett
     if (!haltija) return false;
     versioRef.current += 1;
     try {
-      const res = await fetch('/api/kirjaus?toiminto=paperi', {
+      const res = await fetch(`/api/kirjaus?toiminto=paperi${kysely}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${koodi}` },
         body: JSON.stringify({ laite, haltija, paalle, ...(linja ? { linja: linja(tilaRef.current) } : {}) })
@@ -66,7 +66,7 @@ export function usePaperi({ koodi, laite, tila, tilaRef, setTila, laheta, lahett
       else window.alert('Kirjausta ei saatu jatkumaan (ei yhteyttä). Yritä uudelleen.');
       return false;
     }
-  }, [koodi, laite, tilaRef, setTila, linja, versioRef, onKorvattu]);
+  }, [koodi, kysely, laite, tilaRef, setTila, linja, versioRef, onKorvattu]);
 
   // Laitteella odottava siirto paperille lähtee jokaisen onnistuneen lähetyksen jälkeen, kunnes taulukko päivittyy.
   const odottaa = Boolean(tila.paperiPaikallinen && tila.haltija);

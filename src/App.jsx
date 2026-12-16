@@ -362,14 +362,19 @@ export default function App() {
 
   // Radat live: mobiilikirjauksen Compak-radat (MOBIILI_LAITTEET), kun kisa on käynnissä.
   const mobiiliLaitteetCsvRaw = nykyisenKisanData?.mobiiliLaitteetCsvRaw || '';
-  const onkoLiveRatoja = useMemo(() => lueRadanLaitteet(mobiiliLaitteetCsvRaw).length > 0, [mobiiliLaitteetCsvRaw]);
-  // Tulosten kiekkonäkymä: kisassa on ryhmäpuhelimen kortteja (Sporting / FITASC / ESP). Päättyneestä kisasta
+  // Compak ryhmittäin (AIKATAULU_MALLI = GROUPS): MOBIILI_LAITTEET-välilehden rivit ovat layoutin puhelimia, jotka
+  // kirjaavat ryhmäkortteja (MOBIILI Layout N), eivät Compak-linjaa: ei Radat live -näkymää.
+  const onkoLiveRatoja = useMemo(() => aikatauluMalliAsetus !== 'groups' && lueRadanLaitteet(mobiiliLaitteetCsvRaw).length > 0,
+    [mobiiliLaitteetCsvRaw, aikatauluMalliAsetus]);
+  const onkoLayoutPuhelimia = useMemo(() => aikatauluMalliAsetus === 'groups' && lueRadanLaitteet(mobiiliLaitteetCsvRaw).length > 0,
+    [mobiiliLaitteetCsvRaw, aikatauluMalliAsetus]);
+  // Tulosten kiekkonäkymä: kisassa on ryhmäpuhelimen kortteja (Sporting / FITASC / ESP, Compak ryhmittäin). Päättyneestä kisasta
   // MOBIILI_RYHMAT ei tule (null): ei tiedossa, kortit haetaan ampujan kortin avauksessa.
   const mobiiliRyhmatCsvRaw = nykyisenKisanData?.mobiiliRyhmatCsvRaw;
   // Compak-radan kortit (MOBIILI Rata N): kisassa on kirjauslaitteen ratoja (MOBIILI_LAITTEET), päättyneessä ei tiedossa.
   const kiekkoLahteet = useMemo(() => (typeof mobiiliRyhmatCsvRaw === 'string'
-    ? { ryhma: onkoRyhmaKortteja(mobiiliRyhmatCsvRaw), compak: onkoLiveRatoja }
-    : { ryhma: null, compak: null }), [mobiiliRyhmatCsvRaw, onkoLiveRatoja]);
+    ? { ryhma: onkoRyhmaKortteja(mobiiliRyhmatCsvRaw) || onkoLayoutPuhelimia, compak: onkoLiveRatoja }
+    : { ryhma: null, compak: null }), [mobiiliRyhmatCsvRaw, onkoLiveRatoja, onkoLayoutPuhelimia]);
   const onkoLiveSallittu = onkoTuloksetSallittu && !onkoKisaPaattynyt && onkoLiveRatoja;
   // Kaikki taulukossa olevat aikataulut, myös tyhjät: LAYOUT/PÄIVÄ laskee päivät niistä kuten kirjauslaite.
   const aikatauluValilehdet = nykyisenKisanData?.aikatauluValilehdet;

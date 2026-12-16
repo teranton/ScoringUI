@@ -119,27 +119,8 @@ export function ryhmaLuku(arvo) {
 export const asemaJako = (layout) => layout.asemat.map((a) => a.kohteita).join(',');
 
 export function ryhmanAmpujat(rivit, ryhma, ryhmaKoko = OLETUS_RYHMAKOKO) {
-  const otsikko = (rivit?.[0] || []).map(n);
-  const sarake = (nimi, oletus) => {
-    const i = otsikko.indexOf(nimi);
-    return i >= 0 ? i : oletus;
-  };
-  const nroS = sarake('NRO', 0);
-  const nimiS = sarake('NIMI', 2);
-  const ryhmaS = sarake('RYHMA', -1);
-  const koko = ryhmaKoko > 0 ? ryhmaKoko : OLETUS_RYHMAKOKO;
-  const ampujat = [];
-  (rivit || []).slice(1).forEach((rivi) => {
-    if (!Array.isArray(rivi)) return;
-    const nro = Number.parseInt(rivi[nroS], 10);
-    if (!(nro > 0) || nro > MAKS_NRO) return;
-    const nimi = puhdasTeksti(rivi[nimiS], 80);
-    if (!nimi || nimi === String(nro)) return;
-    const taulukosta = ryhmaS >= 0 ? ryhmaLuku(rivi[ryhmaS]) : Number.NaN;
-    const oma = taulukosta > 0 ? taulukosta : Math.ceil(nro / koko);
-    if (oma === ryhma && !ampujat.some((a) => a.nro === nro)) ampujat.push({ nro, nimi });
-  });
-  return ampujat.sort((a, b) => a.nro - b.nro);
+  return [...ampujienRyhmat(rivit, ryhmaKoko)].filter(([, a]) => a.ryhma === ryhma)
+    .map(([nro, a]) => ({ nro, nimi: a.nimi })).sort((a, b) => a.nro - b.nro);
 }
 
 // Ryhmäkoko KISANSPEKSIT-avaimesta AIKATAULURYHMAKOKO (luku), muuten oletus.
@@ -162,8 +143,18 @@ const minuutit = (aika) => {
 // aikataulut: [{ nimi, rivit }]. Palauttaa { [layoutin nro]: { kierros (0..), aika, paiva, alkuasema? } }; tyhjä, jos
 // ryhmää ei löydy.
 export function ryhmanVuorot(aikataulut, layoutit, ryhma) {
+  const vuorot = aikataulunVuorot(aikataulut, layoutit).filter((x) => x.ryhma === ryhma);
+  return Object.fromEntries(vuorot.map((x, kierros) => [x.nro, {
+    kierros, aika: x.aika, paiva: x.paiva, ...(x.alkuasema ? { alkuasema: x.alkuasema } : {})
+  }]));
+}
+
+// Kaikki aikataulun vuorot [{ ryhma, nro, aika, paiva, alkuasema?, avain }] aikajärjestyksessä (päivä, rivi, aika); ryhmän
+// ensimmäinen vuoro kullakin layoutilla.
+function aikataulunVuorot(aikataulut, layoutit) {
   const haetut = new Map(layoutit.map((l) => [n(l.nimi), l.nro]));
   const vuorot = [];
+  const nahty = new Set();
   (aikataulut || []).forEach(({ nimi, rivit }, v) => {
     (rivit || []).forEach((rivi, r) => {
       if (!Array.isArray(rivi)) return;
@@ -178,18 +169,57 @@ export function ryhmanVuorot(aikataulut, layoutit, ryhma) {
           for (const { c, nro } of sarakkeet) {
             const solu = String(aikaRivi[c] ?? '');
             const m = solu.match(/(\d+)/);
-            if (!m || Number(m[1]) !== ryhma || vuorot.some((x) => x.nro === nro)) continue;
+            if (!m) continue;
+            const ryhma = Number(m[1]);
+            if (!(ryhma > 0) || nahty.has(`${ryhma}:${nro}`)) continue;
+            nahty.add(`${ryhma}:${nro}`);
             const asema = solu.match(/asema\s*(.+?)\s*$/i);
-            vuorot.push({ nro, avain: [v, r, aika], aika: String(aikaRivi[sc]).trim(), paiva: nimi, ...(asema ? { alkuasema: asema[1].slice(0, 20) } : {}) });
+            vuorot.push({
+              ryhma, nro, avain: [v, rr, aika], aika: String(aikaRivi[sc]).trim(), paiva: nimi,
+              ...(asema ? { alkuasema: asema[1].slice(0, 20) } : {})
+            });
           }
         }
       });
     });
   });
-  vuorot.sort((a, b) => a.avain[0] - b.avain[0] || a.avain[1] - b.avain[1] || a.avain[2] - b.avain[2]);
-  return Object.fromEntries(vuorot.map((x, kierros) => [x.nro, {
-    kierros, aika: x.aika, paiva: x.paiva, ...(x.alkuasema ? { alkuasema: x.alkuasema } : {})
-  }]));
+  return vuorot.sort((a, b) => a.avain[0] - b.avain[0] || a.avain[1] - b.avain[1] || a.avain[2] - b.avain[2]);
+}
+
+// Compak ryhmittäin, layoutin puhelin: layoutin ryhmät aikataulun järjestyksessä [{ ryhma, kierros, aika, paiva }], kierros =
+// layoutin järjestys ryhmän omissa vuoroissa (0 = ryhmän ensimmäinen layout), josta puhelin laskee aloitusjärjestyksen.
+export function layoutinRyhmat(aikataulut, layoutit, nro) {
+  const vuorot = aikataulunVuorot(aikataulut, layoutit);
+  return vuorot.filter((x) => x.nro === nro).map((x) => ({
+    ryhma: x.ryhma,
+    kierros: vuorot.filter((y) => y.ryhma === x.ryhma).indexOf(x),
+    aika: x.aika,
+    paiva: x.paiva
+  }));
+}
+
+// Ampujat ryhmittäin pääsivulta (kuten ryhmanAmpujat): Map(nro → { nimi, ryhma }) kaikista, joilla on ryhmä.
+export function ampujienRyhmat(rivit, ryhmaKoko = OLETUS_RYHMAKOKO) {
+  const otsikko = (rivit?.[0] || []).map(n);
+  const sarake = (nimi, oletus) => {
+    const i = otsikko.indexOf(nimi);
+    return i >= 0 ? i : oletus;
+  };
+  const nroS = sarake('NRO', 0);
+  const nimiS = sarake('NIMI', 2);
+  const ryhmaS = sarake('RYHMA', -1);
+  const koko = ryhmaKoko > 0 ? ryhmaKoko : OLETUS_RYHMAKOKO;
+  const tulos = new Map();
+  (rivit || []).slice(1).forEach((rivi) => {
+    if (!Array.isArray(rivi)) return;
+    const nro = Number.parseInt(rivi[nroS], 10);
+    if (!(nro > 0) || nro > MAKS_NRO || tulos.has(nro)) return;
+    const nimi = puhdasTeksti(rivi[nimiS], 80);
+    if (!nimi || nimi === String(nro)) return;
+    const taulukosta = ryhmaS >= 0 ? ryhmaLuku(rivi[ryhmaS]) : Number.NaN;
+    tulos.set(nro, { nimi, ryhma: taulukosta > 0 ? taulukosta : Math.ceil(nro / koko) });
+  });
+  return tulos;
 }
 
 // --- Kortit ---
@@ -244,6 +274,7 @@ export function lueRyhmaKorttiRivi(rivi, layout) {
     laite: String(rivi[4] ?? ''),
     aika: String(rivi[3] ?? ''),
     hyvaksytty: String(rivi[7] ?? '').trim(),
+    ryhma: ryhmaLuku(rivi[6]) || null,
     kuitatut: String(rivi[alku + layout.kohteita] ?? '').split(',').map((x) => x.trim()).filter(Boolean),
     tapahtumat: normalisoi(String(rivi[alku + layout.kohteita + 1] ?? ''))
   };

@@ -7,6 +7,10 @@
 // edellisen puhelimen lähettämättömät merkinnät täydentävät uuden puhelimen tyhjiä kiekkoja.
 // Ryhmä voi jatkaa paperikortilla (☰ › Siirry paperikortteihin tai kilpailutoimiston valikosta): puhelin pysäyttää
 // kirjauksen ja näyttää kesken jääneet kortit kopioitaviksi; jatkettaessa kirjaaja valitsee aseman valikosta.
+// Compak ryhmittäin (layoutkoodi, layoutNro): puhelin on radan, ei ryhmän. Se kirjaa layoutin ryhmät aikataulun
+// järjestyksessä (yksi ryhmä kerrallaan, kuten ryhmäkoodilla yksi layout) ja tarjoaa layoutin jälkeen seuraavaa vapaata
+// layoutia (onLayout), joten yhdellä radalla peräkkäin ammuttavat layoutit kirjaa sama puhelin. Haltija, PIN ja paperi
+// ovat layoutin (MOBIILI_LAITTEET), keskeyttäneet yhteisiä kisan layouteille tässä puhelimessa.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   aloitusAsema, aloitusLayout, ampujanVali, asemaJarjestys, compakLayout, onCompak, vaiheAmmuttu, vaiheet, vaiheenJarjestys, vaiheKiekolle, asemaKesken, asemaKuitattu, asemanSiirto, kierrata, kuittaaAsema, kohdanOsa, pisteet, pisteKiekolle, seuraavaAsema, korttiAvain, kuittaa, lahettamattomat,
@@ -47,25 +51,54 @@ const VAHVISTUSVIIVE_MS = 700;
 const KUITTAUS_MS = 6000;
 const KELLO_MS = 30000;
 
-const alkutila = (tallessa) => ({
+const alkutila = (tallessa, keskeyttaneet = null) => ({
   kortit: {}, historia: [], keskeyttaneet: [], avaus: null, haltija: null, korvattu: null, luovutettu: false,
   layout: null, asema: null, valittu: null, aanet: true, sovelletutTaydennykset: {}, taydennysIlmoitus: 0, hylattyIlmoitus: 0,
-  paperilla: '', paperiPaikallinen: false,
-  ...tallessa
+  paperilla: '', paperiPaikallinen: false, ryhma: null,
+  ...tallessa,
+  ...(keskeyttaneet ? { keskeyttaneet } : {})
 });
 
-export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi' }) {
+// Kirjauksen kohde teksteissä: ryhmäkoodilla ryhmä, Compak ryhmittäin -layoutkoodilla layout.
+const SANAT = {
+  ryhma: { Nom: 'Ryhmä', nom: 'ryhmä', gen: 'ryhmän', part: 'ryhmää', koodi: 'ryhmäkoodi', qr: 'ryhmän QR-koodin' },
+  layout: { Nom: 'Layout', nom: 'layout', gen: 'layoutin', part: 'layoutia', koodi: 'layoutkoodi', qr: 'layoutin QR-koodin' }
+};
+
+// Layoutin puhelimen keskeyttäneet kisaa kohden (localStorage), jotta ne siirtyvät layoutilta toiselle.
+const keskeyttaneetAvain = (sheetId) => `kirjaus-keskeyttaneet:${sheetId}`;
+function lueKeskeyttaneet(sheetId) {
+  try {
+    const arvo = JSON.parse(localStorage.getItem(keskeyttaneetAvain(sheetId)) || 'null');
+    return Array.isArray(arvo) ? arvo.filter(Number.isInteger) : null;
+  } catch {
+    return null;
+  }
+}
+function tallennaKeskeyttaneet(sheetId, nrot) {
+  try {
+    localStorage.setItem(keskeyttaneetAvain(sheetId), JSON.stringify(nrot));
+  } catch {
+    // Täysi tai estetty tallennustila: keskeyttäneet pysyvät silti layoutin omassa tilassa.
+  }
+}
+
+export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi', layoutNro = null, onLayout }) {
   // Häiriön ja varoituksen tekstit (i18n.js); muu kirjausnäkymä on vielä suomeksi.
   const txt = haeTekstit('kirjausTapahtumat', locale);
   const info = useMemo(() => lueKoodinSisalto(koodi), [koodi]);
-  // Tallennuksen avain: ryhmät erotetaan radoista r-etuliitteellä (varasto.js, palvelutyöntekijä).
-  const tunnus = `r${info.ryhma}`;
+  const layoutTila = layoutNro != null;
+  // Tallennuksen avain: ryhmät erotetaan radoista r-etuliitteellä, Compak ryhmittäin -layoutit g-etuliitteellä
+  // (varasto.js, palvelutyöntekijä).
+  const tunnus = layoutTila ? `g${layoutNro}` : `r${info.ryhma}`;
+  const kysely = layoutTila ? `&layout=${layoutNro}` : '';
+  const sana = layoutTila ? SANAT.layout : SANAT.ryhma;
   const laite = useMemo(() => laitteenTunnus(), []);
   const hereilla = useHereilla();
   const akku = useAkku();
   const asennus = useAsennus();
 
-  const [tila, setTila] = useState(() => alkutila(lueRata(info.sheetId, tunnus)));
+  const [tila, setTila] = useState(() => alkutila(lueRata(info.sheetId, tunnus), layoutTila ? lueKeskeyttaneet(info.sheetId) : null));
   const [lataus, setLataus] = useState({ tila: 'ladataan', viesti: '', pysyva: false });
   const [synk, setSynk] = useState({ virhe: '', viimeksi: null, katkesi: null });
   const [latausKierros, setLatausKierros] = useState(0);
@@ -105,7 +138,7 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi' }) {
       if (peruttu) return;
       if (kopio && (kopio.jarjestys || 0) > alkuJarjestys.current) {
         jarjestysRef.current = Math.max(jarjestysRef.current, kopio.jarjestys);
-        setTila(alkutila(kopio));
+        setTila(alkutila(kopio, layoutTila ? lueKeskeyttaneet(info.sheetId) : null));
       }
       setKopioLuettu(true);
     });
@@ -114,7 +147,13 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi' }) {
       if (!peruttu) setTallennus((t) => ({ ...t, pysyva }));
     });
     return () => { peruttu = true; };
-  }, [info, tunnus]);
+  }, [info, tunnus, layoutTila]);
+
+  // Layoutin puhelin: keskeyttäneet yhteisiä puhelimen kaikille layouteille (seuraavalla layoutilla keskeyttänyt jää pois).
+  const keskeyttaneetTalteen = tila.keskeyttaneet.join(',');
+  useEffect(() => {
+    if (layoutTila && kopioLuettu) tallennaKeskeyttaneet(info.sheetId, keskeyttaneetTalteen ? keskeyttaneetTalteen.split(',').map(Number) : []);
+  }, [layoutTila, kopioLuettu, info, keskeyttaneetTalteen]);
 
   useEffect(() => {
     tilaRef.current = tila;
@@ -125,11 +164,11 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi' }) {
       if (!paikallinen) setTallennus((t) => (t.ok ? { ...t, ok: false } : t));
       return;
     }
-    tallennaRataTietokantaan(info.sheetId, tunnus, { tila: tallennettava, koodi, laite, nimet: {} }).then((kopio) => {
+    tallennaRataTietokantaan(info.sheetId, tunnus, { tila: tallennettava, koodi, laite, nimet: {}, ...(layoutTila ? { layout: layoutNro } : {}) }).then((kopio) => {
       const ok = paikallinen || kopio;
       setTallennus((t) => (t.ok === ok ? t : { ...t, ok }));
     });
-  }, [tila, info, tunnus, koodi, laite, kopioLuettu]);
+  }, [tila, info, tunnus, koodi, laite, kopioLuettu, layoutTila, layoutNro]);
 
   // Korvattujen puhelinten merkinnät omiin tyhjiin kiekkoihin.
   const taydennettyna = (t, taydennykset, layoutit) => {
@@ -144,7 +183,7 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi' }) {
     let peruttu = false;
     const headers = { Authorization: `Bearer ${koodi}`, 'X-Kirjaus-Laite': laite };
     if (tilaRef.current.haltija) headers['X-Kirjaus-Haltija'] = tilaRef.current.haltija;
-    fetch('/api/kirjaus?toiminto=avaa', { headers, cache: 'no-store' })
+    fetch(`/api/kirjaus?toiminto=avaa${kysely}`, { headers, cache: 'no-store' })
       .then(async (res) => {
         const data = await res.json().catch(() => ({}));
         if (peruttu) return;
@@ -168,14 +207,14 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi' }) {
         if (!peruttu) setLataus({ tila: 'virhe', viesti: 'Ei yhteyttä', pysyva: false });
       });
     return () => { peruttu = true; };
-  }, [koodi, laite, latausKierros, kopioLuettu]);
+  }, [koodi, kysely, laite, latausKierros, kopioLuettu]);
 
   // Ottaa ryhmän tälle puhelimelle: vapaa suoraan, varattu kilpailutoimiston ryhmän PIN-koodilla.
   const otaRyhma = useCallback(async ({ pin = '' } = {}) => {
     if (otetaanRef.current) return { virhe: 'Odota hetki' };
     otetaanRef.current = true;
     try {
-      const res = await fetch('/api/kirjaus?toiminto=ota', {
+      const res = await fetch(`/api/kirjaus?toiminto=ota${kysely}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${koodi}` },
         body: JSON.stringify({ laite, nimi: laitteenNimi(laite), ...(pin ? { pin } : {}) })
@@ -193,7 +232,7 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi' }) {
     } finally {
       otetaanRef.current = false;
     }
-  }, [koodi, laite]);
+  }, [koodi, kysely, laite]);
 
   const laheta = useCallback(async () => {
     if (lahettaaRef.current) return;
@@ -209,7 +248,7 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi' }) {
     lahettaaRef.current = true;
     const paperiVersio = paperiVersioRef.current;
     try {
-      const res = await fetch('/api/kirjaus?toiminto=tallenna', {
+      const res = await fetch(`/api/kirjaus?toiminto=tallenna${kysely}`, {
         method: 'POST',
         keepalive: true,
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${koodi}` },
@@ -247,17 +286,51 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi' }) {
     } finally {
       lahettaaRef.current = false;
     }
-  }, [koodi, laite, otaRyhma]);
+  }, [koodi, kysely, laite, otaRyhma]);
 
-  const avaus = tila.avaus;
+  // Layoutin puhelimessa näkymä on valitun ryhmän: avaus ryhmän ampujilla ja layoutilla, jonka kierros on ryhmän oma
+  // (aloitusjärjestys). Valitsematta ensimmäinen ryhmä, jonka layout ei ole hyväksytty.
+  const avausData = tila.avaus;
+  const ryhmat = useMemo(() => (layoutTila ? avausData?.ryhmat || [] : []), [layoutTila, avausData]);
+  const ryhmaValmis = useCallback((r) => {
+    const l = avausData?.layoutit?.[0];
+    return Boolean(l) && layoutHyvaksytty(l, r.ampujat, tila.kortit, tila.keskeyttaneet);
+  }, [avausData, tila.kortit, tila.keskeyttaneet]);
+  const valittuRyhma = layoutTila
+    ? ryhmat.find((r) => r.ryhma === tila.ryhma) || ryhmat.find((r) => !ryhmaValmis(r)) || ryhmat[ryhmat.length - 1] || null
+    : null;
+  const avaus = useMemo(() => {
+    if (!layoutTila || !avausData) return avausData;
+    const l = avausData.layoutit?.[0];
+    const r = valittuRyhma;
+    return {
+      ...avausData, ryhma: r?.ryhma ?? null, ampujat: r?.ampujat || [],
+      layoutit: l ? [{ ...l, kierros: r?.kierros || 0, aika: r?.aika, paiva: r?.paiva }] : []
+    };
+  }, [layoutTila, avausData, valittuRyhma]);
   const ampujat = useMemo(() => avaus?.ampujat || [], [avaus]);
+  const kohdeNimi = layoutTila ? avausData?.layoutit?.[0]?.nimi || `Layout ${layoutNro}` : '';
+  // Valittu ryhmä pysyy, kunnes kirjaaja siirtyy seuraavaan (ei vaihdu itsestään, kun ryhmän layout hyväksytään).
+  useEffect(() => {
+    if (layoutTila && valittuRyhma && tila.ryhma !== valittuRyhma.ryhma) {
+      setTila((t) => ({ ...t, ryhma: valittuRyhma.ryhma, ...(t.ryhma != null ? { asema: null, valittu: null } : {}) }));
+    }
+  }, [layoutTila, valittuRyhma, tila.ryhma]);
   // Compak ryhmittäin: layoutiin ryhmän järjestys, josta kierrosten asemat lasketaan (ryhma.js compakLayout).
   // Merkityt kortit pitävät ampujan järjestyksessä, vaikka hänet siirrettäisiin ryhmästä kesken layoutin; avain muuttuu
   // vain, kun uusi kortti saa ensimmäisen merkintänsä.
-  const merkityt = Object.values(tila.kortit).filter((k) => /[XO]/.test(k.merkit || '')).map((k) => `${k.layout}:${k.nro}`).sort().join(',');
+  // Layoutin puhelimessa vain valitun ryhmän ampujat (muiden ryhmien kortit ovat samalla layoutilla).
+  const ryhmanNrot = layoutTila ? new Set(ampujat.map((a) => a.nro)) : null;
+  const merkityt = Object.values(tila.kortit).filter((k) => /[XO]/.test(k.merkit || '') && (!ryhmanNrot || ryhmanNrot.has(k.nro)))
+    .map((k) => `${k.layout}:${k.nro}`).sort().join(',');
   const keskeyttaneetAvain = tila.keskeyttaneet.join(',');
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const jarjestys = useMemo(() => layoutJarjestys(avaus?.layoutit).map((l) => compakLayout(l, avaus?.ampujat || [], tila.kortit, tila.keskeyttaneet)), [avaus, merkityt, keskeyttaneetAvain]);
+  const jarjestys = useMemo(() => {
+    const nrot = layoutTila ? new Set((avaus?.ampujat || []).map((a) => a.nro)) : null;
+    const kortit = nrot ? Object.fromEntries(Object.entries(tila.kortit).filter(([, k]) => nrot.has(k.nro))) : tila.kortit;
+    return layoutJarjestys(avaus?.layoutit).map((l) => compakLayout(l, avaus?.ampujat || [], kortit, tila.keskeyttaneet));
+    // Kortit ja keskeyttäneet avaimina (merkityt, keskeyttaneetAvain), ettei järjestys laskeudu jokaisella merkinnällä.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [avaus, layoutTila, merkityt, keskeyttaneetAvain]);
   const layout = jarjestys.find((l) => l.nro === tila.layout) || aloitusLayout(jarjestys, ampujat, tila.kortit, tila.keskeyttaneet);
   // Puhelimen asemat: taulukon asemat, FITASCissa ohjelman pisteet (ryhma.js pisteet).
   // Compakissa vaiheet ovat kierroksia, joilla kukin ampuja on omalla asemallaan (ryhma.js vaiheet, ampujanVali).
@@ -411,9 +484,15 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi' }) {
       const tuore = peru(t, avaus.layoutit);
       if (!tuore) return t;
       const tl = avaus.layoutit.find((x) => x.nro === tuore.kohta.layout);
+      // Layoutin puhelin: peruttu kiekko voi olla edellisen ryhmän; ryhmä vaihtuu, ja kierros lasketaan sen järjestyksellä.
+      const toinenRyhma = layoutTila && !ampujat.some((a) => a.nro === tuore.kohta.nro)
+        ? ryhmat.find((r) => r.ampujat.some((a) => a.nro === tuore.kohta.nro)) : null;
       return {
         ...t, kortit: tuore.kortit, historia: tuore.historia, layout: tuore.kohta.layout,
-        asema: tl ? vaiheKiekolle(jarjestys.find((x) => x.nro === tl.nro) || tl, tuore.kohta.nro, tuore.kohta.i) : t.asema, valittu: tuore.kohta.nro
+        ...(toinenRyhma ? { ryhma: toinenRyhma.ryhma, asema: null } : {
+          asema: tl ? vaiheKiekolle(jarjestys.find((x) => x.nro === tl.nro) || tl, tuore.kohta.nro, tuore.kohta.i) : t.asema
+        }),
+        valittu: tuore.kohta.nro
       };
     });
     setKuittaus(`Peruttu: ${kiekkoTeksti(l, p.kohta.nro, p.kohta.i)}.`);
@@ -505,7 +584,18 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi' }) {
     setTila((t) => ({ ...t, keskeyttaneet: keskeytetty ? t.keskeyttaneet.filter((n) => n !== nro) : [...t.keskeyttaneet, nro], valittu: null }));
   };
 
+  const valitseRyhma = (ryhma) => {
+    setTila((t) => ({ ...t, ryhma, layout: layoutNro, asema: null, valittu: null }));
+    setVahvistus(null);
+    setValikko(false);
+  };
+  const vaihdaLayout = (nro) => {
+    if (lahettamatta > 0 && !window.confirm(`${lahettamatta} korttia on vielä lähettämättä. Ne lähtevät, kun avaat tämän layoutin uudelleen. Vaihdetaanko layout?`)) return;
+    setValikko(false);
+    onLayout?.(nro);
+  };
   const valitseLayout = (nro) => {
+    if (layoutTila) return;
     const l = jarjestys.find((x) => x.nro === nro);
     setTila((t) => ({ ...t, layout: nro, asema: l ? aloitusAsema(l, ampujat, t.kortit, t.keskeyttaneet) : 0, valittu: null }));
     setVahvistus(null);
@@ -521,7 +611,20 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi' }) {
   const seuraavaKesken = layout ? seuraavaAsema(layout, asema, aktiiviset, tila.kortit) : null;
   // Asema ammuttu, mutta joku ei ole vielä hyväksynyt sen tulostaan.
   const kuittaamatta = Boolean(layout) && !kohta && aktiiviset.some((a) => !asemaKuitattu(tila.kortit, layout, a.nro, asema));
-  const seuraavaLayout = layout ? jarjestys.find((l) => l.nro !== layout.nro && !layoutHyvaksytty(l, ampujat, tila.kortit, tila.keskeyttaneet)) : null;
+  // Layoutin puhelimessa "seuraava layout" on layoutin seuraava ryhmä (sama layout, ryhma-kenttä).
+  const seuraavaRyhma = layoutTila && valittuRyhma
+    ? ryhmat.slice(ryhmat.indexOf(valittuRyhma) + 1).find((r) => !ryhmaValmis(r)) || ryhmat.find((r) => r !== valittuRyhma && !ryhmaValmis(r)) || null
+    : null;
+  const seuraavaLayout = layoutTila
+    ? (seuraavaRyhma && layout ? { ...layout, nimi: `Ryhmä ${seuraavaRyhma.ryhma}`, aika: seuraavaRyhma.aika, ryhma: seuraavaRyhma.ryhma } : null)
+    : layout ? jarjestys.find((l) => l.nro !== layout.nro && !layoutHyvaksytty(l, ampujat, tila.kortit, tila.keskeyttaneet)) : null;
+  // Layout valmis kaikille ryhmille: puhelin jatkaa seuraavalle vapaalle layoutille (sama rata, seuraava layout), ensin
+  // numerojärjestyksessä tämän jälkeen, sitten ennen tätä. Toisen puhelimen tai paperilla olevaa layoutia ei tarjota.
+  const muutLayoutit = layoutTila ? avausData?.muut || [] : [];
+  const jatkoLayout = layoutTila && !seuraavaRyhma
+    ? [...muutLayoutit.filter((m) => m.nro > layoutNro), ...muutLayoutit.filter((m) => m.nro < layoutNro)]
+      .find((m) => (m.vapaa || m.tamaLaite) && !m.paperilla) || null
+    : null;
   // Hyväksynnän vahvistuksen avain: aseman merkit ja keskeyttäneet, joten vahvistus raukeaa, jos tulokset muuttuvat.
   const vahvistusAvain = layout ? [layout.nro, asema, tila.keskeyttaneet.join(','),
     ...aktiiviset.map((a) => {
@@ -568,7 +671,8 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi' }) {
         return true;
       case 'layout':
         if (liianPian()) return false;
-        valitseLayout(seuraavaLayout.nro);
+        if (layoutTila) valitseRyhma(seuraavaLayout.ryhma);
+        else valitseLayout(seuraavaLayout.nro);
         aani('siirto');
         return true;
       default: return false;
@@ -578,18 +682,18 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi' }) {
 
   const lataaLoki = async () => {
     const rivit = await lueMerkinnat(info.sheetId, tunnus);
-    const tiedosto = new Blob([JSON.stringify({ kisa: avaus?.kisa, ryhma: info.ryhma, laite, merkinnat: rivit.map((r) => ({
+    const tiedosto = new Blob([JSON.stringify({ kisa: avaus?.kisa, ...(layoutTila ? { layout: layoutNro } : { ryhma: info.ryhma }), laite, merkinnat: rivit.map((r) => ({
       ...r, aika: new Date(r.aika).toISOString()
     })) }, null, 1)], { type: 'application/json' });
     const linkki = document.createElement('a');
     linkki.href = URL.createObjectURL(tiedosto);
-    linkki.download = `kirjaus-ryhma${info.ryhma}-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '')}.json`;
+    linkki.download = `kirjaus-${layoutTila ? `layout${layoutNro}` : `ryhma${info.ryhma}`}-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '')}.json`;
     linkki.click();
     setTimeout(() => URL.revokeObjectURL(linkki.href), 10000);
   };
 
   const kopioiKoodi = async () => {
-    const ohje = 'Ryhmäkoodi kopioitu. Liitä se asennetun sovelluksen aloitusnäkymään.';
+    const ohje = `${sana.koodi[0].toUpperCase()}${sana.koodi.slice(1)} kopioitu. Liitä se asennetun sovelluksen aloitusnäkymään.`;
     try {
       await navigator.clipboard.writeText(koodi);
       window.alert(ohje);
@@ -599,14 +703,14 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi' }) {
   };
 
   const vaihdaKoodi = () => {
-    if (lahettamatta > 0 && !window.confirm(`${lahettamatta} korttia on lähettämättä. Ne jäävät puhelimeen ja lähtevät, kun avaat ryhmän uudelleen. Vaihdetaanko koodi?`)) return;
+    if (lahettamatta > 0 && !window.confirm(`${lahettamatta} korttia on lähettämättä. Ne jäävät puhelimeen ja lähtevät, kun avaat ${sana.gen} uudelleen. Vaihdetaanko koodi?`)) return;
     onVaihda();
   };
 
   // Luovutus verkossa: kaikki lähetetään, sitten ryhmä vapautetaan toiselle puhelimelle.
   const luovuta = async () => {
     setValikko(false);
-    if (!window.confirm(`Luovutetaanko ryhmän ${avaus.ryhma} kirjaus toiselle puhelimelle? Tämä puhelin lopettaa kirjauksen. Toinen puhelin skannaa ryhmän QR-koodin ja jatkaa tästä.`)) return;
+    if (!window.confirm(`Luovutetaanko ${layoutTila ? `layoutin ${kohdeNimi}` : `ryhmän ${avaus.ryhma}`} kirjaus toiselle puhelimelle? Tämä puhelin lopettaa kirjauksen. Toinen puhelin skannaa ${sana.qr} ja jatkaa tästä.`)) return;
     for (let kierros = 0; kierros < 20; kierros++) {
       if (!lahettaaRef.current) await laheta();
       await new Promise((r) => { setTimeout(r, 250); });
@@ -617,7 +721,7 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi' }) {
       return;
     }
     try {
-      const res = await fetch('/api/kirjaus?toiminto=vapauta', {
+      const res = await fetch(`/api/kirjaus?toiminto=vapauta${kysely}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${koodi}` },
         body: JSON.stringify({ laite, haltija: tilaRef.current.haltija })
@@ -630,7 +734,7 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi' }) {
       if (!res.ok) throw new Error(data.error || `Virhe ${res.status}`);
       setTila((t) => ({ ...t, haltija: null, luovutettu: true }));
     } catch (error) {
-      window.alert(`Ryhmää ei saatu luovutettua (${error instanceof TypeError ? 'ei yhteyttä' : error.message}).`);
+      window.alert(`${sana.Nom}${layoutTila ? 'ia' : 'ää'} ei saatu luovutettua (${error instanceof TypeError ? 'ei yhteyttä' : error.message}).`);
     }
   };
 
@@ -638,18 +742,18 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi' }) {
   const ryhmanKorvaus = useCallback((haltija) => setTila((t) => ({ ...t, haltija: null, korvattu: korvausTieto(haltija, 0) })), []);
   const odottavatKortit = useCallback((t) => lahettamattomat(t.kortit), []);
   const { siirryPaperille: kysyPaperille, jatkaMobiilina } = usePaperi({
-    koodi, laite, tila, tilaRef, setTila, laheta, lahettaaRef, odottavat: odottavatKortit,
+    koodi, kysely, laite, tila, tilaRef, setTila, laheta, lahettaaRef, odottavat: odottavatKortit,
     versioRef: paperiVersioRef, synkViimeksi: synk.viimeksi, onKorvattu: ryhmanKorvaus, onJatkettu: paivitaRyhma
   });
   const siirryPaperille = () => {
     setValikko(false);
-    kysyPaperille(`Siirretäänkö ryhmä ${tila.avaus?.ryhma} paperikortille? Kirjaus pysähtyy tällä puhelimella, ja kesken jääneet kortit näytetään kopioitaviksi paperille.`);
+    kysyPaperille(`Siirretäänkö ${layoutTila ? `layout ${avausData?.layoutit?.[0]?.nimi || layoutNro}` : `ryhmä ${tila.avaus?.ryhma}`} paperikortille? Kirjaus pysähtyy tällä puhelimella, ja kesken jääneet kortit näytetään kopioitaviksi paperille.`);
   };
 
   if (!avaus) {
     return (
       <main className="mx-auto flex min-h-screen max-w-md flex-col justify-center gap-4 bg-white p-6 text-slate-900">
-        {lataus.tila === 'ladataan' && <p className="text-lg">Ladataan ryhmää…</p>}
+        {lataus.tila === 'ladataan' && <p className="text-lg">Ladataan {sana.part}…</p>}
         {lataus.tila === 'virhe' && (
           <>
             <p className="text-lg font-semibold text-red-700">{lataus.viesti}</p>
@@ -666,8 +770,17 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi' }) {
   const otsikko = (
     <header className="flex shrink-0 items-center gap-2 bg-[#1e3a5f] px-3 py-1 text-white sm:py-2">
       <div className="min-w-0 flex-1">
-        <div className="truncate font-bold sm:text-lg">Ryhmä {avaus.ryhma}</div>
-        <div className="truncate text-xs opacity-80">{layout ? `${layout.nimi} · ` : ''}{avaus.kisa}</div>
+        {layoutTila ? (
+          <>
+            <div className="truncate font-bold sm:text-lg">{kohdeNimi}{avaus.ryhma != null ? ` · Ryhmä ${avaus.ryhma}` : ''}</div>
+            <div className="truncate text-xs opacity-80">{valittuRyhma?.aika ? `${valittuRyhma.aika} · ` : ''}{avaus.kisa}</div>
+          </>
+        ) : (
+          <>
+            <div className="truncate font-bold sm:text-lg">Ryhmä {avaus.ryhma}</div>
+            <div className="truncate text-xs opacity-80">{layout ? `${layout.nimi} · ` : ''}{avaus.kisa}</div>
+          </>
+        )}
       </div>
       <SynkMerkki lahettamatta={lahettamatta} virhe={synk.virhe} katkesi={synk.katkesi} nyt={nyt} />
       <button type="button" aria-label="Lukitse näyttö" className="rounded px-2 py-1 text-xl" onClick={() => { setValikko(false); setVahvistus(null); setLukittu(true); }}>🔒</button>
@@ -677,7 +790,30 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi' }) {
 
   const valikkoNakyma = valikko && (
     <div className="flex flex-col gap-3 border-b border-slate-300 bg-white p-3 text-sm">
-      <div className="flex flex-col gap-1">
+      {layoutTila && (
+        <div className="flex flex-col gap-1">
+          <b>Ryhmät ({kohdeNimi})</b>
+          {ryhmat.length === 0 && <span className="text-slate-600">Aikataulusta ei löytynyt tämän layoutin ryhmiä. Tee aikataulu (Luo aikataulu) ja päivitä.</span>}
+          {ryhmat.map((r) => {
+            const l = avausData?.layoutit?.[0];
+            const t = l ? layoutinTila(l, r.ampujat, tila.kortit, tila.keskeyttaneet) : { valmiit: 0, ampujia: 0 };
+            return (
+              <button key={r.ryhma} type="button" className={`flex justify-between rounded border px-3 py-2 text-left ${r === valittuRyhma ? 'border-blue-800 bg-blue-50' : 'border-slate-300'}`} onClick={() => valitseRyhma(r.ryhma)}>
+                <span>Ryhmä {r.ryhma}{r.aika ? ` · ${r.aika}` : ''}{r.paiva && ryhmat.some((x) => x.paiva && x.paiva !== r.paiva) ? ` (${r.paiva})` : ''}</span>
+                <span className="text-slate-600">{ryhmaValmis(r) ? 'hyväksytty ✓' : `${t.valmiit}/${t.ampujia} valmis`}</span>
+              </button>
+            );
+          })}
+          <b className="mt-2">Layoutit</b>
+          {muutLayoutit.map((m) => (
+            <button key={m.nro} type="button" disabled={m.nro === layoutNro} className={`flex justify-between rounded border px-3 py-2 text-left ${m.nro === layoutNro ? 'border-blue-800 bg-blue-50' : 'border-slate-300'}`} onClick={() => vaihdaLayout(m.nro)}>
+              <span>{m.nimi}</span>
+              <span className="text-slate-600">{m.paperilla ? 'paperilla' : m.tamaLaite ? 'tämä puhelin' : m.vapaa ? 'vapaa' : m.laite || 'toinen puhelin'}</span>
+            </button>
+          ))}
+        </div>
+      )}
+      <div className={`flex flex-col gap-1 ${layoutTila ? 'hidden' : ''}`}>
         <b>Layout</b>
         {jarjestys.map((l) => {
           const t = layoutinTila(l, ampujat, tila.kortit, tila.keskeyttaneet);
@@ -699,17 +835,17 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi' }) {
       <NapitAsetus napit={napit} onNapit={setNapit} />
       <p className="text-slate-600">
         {hereilla ? 'Näyttö pysyy päällä.' : 'Näytön päälläpito ei ole käytössä tällä selaimella.'}
-        {lataus.tila === 'virhe' ? ` Ryhmän tietoja ei saatu päivitettyä (${lataus.viesti}).` : ''}
+        {lataus.tila === 'virhe' ? ` ${sana.Nom}${layoutTila ? 'in' : 'n'} tietoja ei saatu päivitettyä (${lataus.viesti}).` : ''}
         {synk.viimeksi ? ` Viimeksi lähetetty klo ${new Date(synk.viimeksi).toLocaleTimeString('fi-FI', { hour: '2-digit', minute: '2-digit' })}.` : ''}
         {' '}Merkinnät tallentuvat puhelimeen ja toimivat ilman verkkoa{tallennus.pysyva ? '' : ' (selain voi poistaa ne, jos levytila loppuu)'}.
       </p>
-      <Asennus asennus={asennus} onKopioiKoodi={kopioiKoodi} koodiTeksti="Kopioi ryhmäkoodi" />
+      <Asennus asennus={asennus} onKopioiKoodi={kopioiKoodi} koodiTeksti={`Kopioi ${sana.koodi}`} />
       <div className="flex flex-col gap-2 rounded border border-slate-300 p-2">
         <span><b>Puhelimen vaihto</b> · tämä puhelin: {laitteenNimi(laite)}</span>
         {tila.haltija
-          ? <button type="button" className="self-start rounded border border-slate-400 px-3 py-2" onClick={luovuta}>Luovuta ryhmä</button>
-          : <span className="text-slate-600">Ryhmä otetaan tälle puhelimelle, kun yhteys toimii.</span>}
-        <span className="text-slate-600">Toinen puhelin voi myös ottaa ryhmän skannaamalla ryhmän QR-koodin (esim. jos akku loppuu).</span>
+          ? <button type="button" className="self-start rounded border border-slate-400 px-3 py-2" onClick={luovuta}>Luovuta {sana.nom}</button>
+          : <span className="text-slate-600">{sana.Nom} otetaan tälle puhelimelle, kun yhteys toimii.</span>}
+        <span className="text-slate-600">Toinen puhelin voi myös ottaa {sana.gen} kirjauksen skannaamalla {sana.qr} (esim. jos akku loppuu).</span>
       </div>
       {!tila.paperilla && (
         <div className="flex flex-col gap-2 rounded border border-slate-300 p-2">
@@ -734,7 +870,8 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi' }) {
         {valikkoNakyma}
         <RyhmanHaltija
           tyyppi={tila.korvattu ? 'korvattu' : tila.luovutettu ? 'luovutettu' : 'varattu'}
-          kohde={`Ryhmä ${avaus.ryhma}`}
+          kohde={layoutTila ? kohdeNimi : `Ryhmä ${avaus.ryhma}`}
+          sana={sana}
           haltija={avattuHaltija}
           korvattu={tila.korvattu}
           lahettamatta={lahettamatta}
@@ -754,8 +891,8 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi' }) {
         {otsikko}
         <div className="max-h-[50dvh] shrink-0 overflow-y-auto">{valikkoNakyma}</div>
         <PaperiNakyma
-          ryhma
-          kohde={`Ryhmä ${avaus.ryhma}`}
+          ryhma={!layoutTila}
+          kohde={layoutTila ? kohdeNimi : `Ryhmä ${avaus.ryhma}`}
           aika={tila.paperilla}
           paikallinen={tila.paperiPaikallinen}
           lahettamatta={lahettamatta}
@@ -784,7 +921,9 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi' }) {
       <main className="flex min-h-screen flex-col bg-slate-100 text-slate-900">
         {otsikko}
         {valikkoNakyma}
-        <p className="m-4 rounded bg-white p-4">Kisan asetuksista ei löytynyt layouteja.</p>
+        <p className="m-4 rounded bg-white p-4">{layoutTila
+          ? 'Aikataulusta ei löytynyt tämän layoutin ryhmiä. Tee aikataulu (Luo aikataulu) ja päivitä, tai valitse toinen layout valikosta.'
+          : 'Kisan asetuksista ei löytynyt layouteja.'}</p>
       </main>
     );
   }
@@ -814,17 +953,17 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi' }) {
       )}
       {tila.hylattyIlmoitus > 0 && (
         <Ilmoitus onOk={() => setTila((t) => ({ ...t, hylattyIlmoitus: 0 }))}>
-          {tila.hylattyIlmoitus} korttia ei tallennettu: ampuja ei ole enää tässä ryhmässä tai layout on poistettu kisan asetuksista. Merkinnät ovat kilpailutoimiston lokissa.
+          {tila.hylattyIlmoitus} korttia ei tallennettu: {layoutTila ? 'ampujaa tai hänen ryhmäänsä ei löydy pääsivulta' : 'ampuja ei ole enää tässä ryhmässä'} tai layout on poistettu kisan asetuksista. Merkinnät ovat kilpailutoimiston lokissa.
         </Ilmoitus>
       )}
       {toinenLaite && (
         <Ilmoitus onOk={() => setToinenLaite(null)}>
-          Toinen puhelin kirjaa tätä ryhmää{toinenLaite.aika ? ` (${toinenLaite.aika})` : ''}: ampujan {toinenLaite.nro} kortti korvattiin sen tuloksilla.
+          Toinen puhelin kirjaa tätä {sana.part}{toinenLaite.aika ? ` (${toinenLaite.aika})` : ''}: ampujan {toinenLaite.nro} kortti korvattiin sen tuloksilla.
         </Ilmoitus>
       )}
       {akku.vahissa && (
         <div className="shrink-0 bg-red-100 px-3 py-2 text-sm text-red-900">
-          Akku {akku.taso} %: kytke laturi tai siirrä kirjaus toiselle puhelimelle (☰ › <b>Luovuta ryhmä</b>).
+          Akku {akku.taso} %: kytke laturi tai siirrä kirjaus toiselle puhelimelle (☰ › <b>Luovuta {sana.nom}</b>).
         </div>
       )}
       <div className="max-h-[60dvh] shrink-0 overflow-y-auto">{valikkoNakyma}</div>
@@ -920,7 +1059,7 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi' }) {
 
         {layoutValmis && !kuittaamatta && !korjaustila && (
           <div className="mt-2 flex flex-col gap-2 rounded-lg bg-white p-3">
-            <div className="font-semibold">{layout.nimi} ammuttu.</div>
+            <div className="font-semibold">{layoutTila ? `Ryhmä ${avaus.ryhma}: ${layout.nimi} ammuttu.` : `${layout.nimi} ammuttu.`}</div>
             {aktiiviset.map((a) => {
               const merkit = merkitOf(tila.kortit, layout, a.nro);
               const kortti = tila.kortit[korttiAvain(layout.nro, a.nro)];
@@ -938,9 +1077,16 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi' }) {
               );
             })}
             {seuraavaLayout && (
-              <button type="button" className="self-start rounded border border-slate-400 px-3 py-2" onClick={() => valitseLayout(seuraavaLayout.nro)}>
-                Seuraava layout: {seuraavaLayout.nimi}{seuraavaLayout.aika ? ` · ${seuraavaLayout.aika}` : ''}
+              <button type="button" className="self-start rounded border border-slate-400 px-3 py-2" onClick={() => (layoutTila ? valitseRyhma(seuraavaLayout.ryhma) : valitseLayout(seuraavaLayout.nro))}>
+                {layoutTila ? 'Seuraava ryhmä' : 'Seuraava layout'}: {seuraavaLayout.nimi}{seuraavaLayout.aika ? ` · ${seuraavaLayout.aika}` : ''}
               </button>
+            )}
+            {layoutTila && !seuraavaLayout && (
+              jatkoLayout ? (
+                <button type="button" className="self-start rounded bg-blue-800 px-3 py-2 font-semibold text-white" onClick={() => vaihdaLayout(jatkoLayout.nro)}>
+                  Kaikki ryhmät kirjattu. Jatka layoutille {jatkoLayout.nimi} ›
+                </button>
+              ) : <span className="text-sm text-slate-600">Kaikki ryhmät kirjattu. Muut layoutit ovat toisilla puhelimilla tai valmiita (☰).</span>
             )}
           </div>
         )}
@@ -1023,7 +1169,7 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi' }) {
                 {/* Vuorossa oleva näkyy korostettuna listassa; ampujan voi vaihtaa napauttamalla nimeä. */}
                 {kuittaus || (kohta
                   ? ''
-                  : kuittaamatta ? 'Hyväksykää aseman tulokset.' : seuraavaKesken !== null ? (compak ? 'Kierros valmis: siirtykää asema eteenpäin.' : 'Asema valmis.') : 'Layout valmis.')}
+                  : kuittaamatta ? 'Hyväksykää aseman tulokset.' : seuraavaKesken !== null ? (compak ? 'Kierros valmis: siirtykää asema eteenpäin.' : 'Asema valmis.') : layoutTila ? 'Ryhmä valmis.' : 'Layout valmis.')}
               </span>
               {/* Häiriö ja varoitus piilossa: tilarivin pyyhkäisy ylös tai kahva tuo isot napit (ei vahinkopainalluksia). */}
               {kohta && <VetoKahva auki={tapahtumaNapit} onClick={() => setTapahtumaNapit((v) => !v)} locale={locale} />}
@@ -1060,7 +1206,7 @@ function Ilmoitus({ children, onOk }) {
 }
 
 // tyyppi: 'varattu' (toinen puhelin kirjaa), 'korvattu' (ryhmä otettiin tältä) tai 'luovutettu' (tämä luovutti).
-function RyhmanHaltija({ tyyppi, kohde, haltija, korvattu, lahettamatta, onOta, onPaivita }) {
+function RyhmanHaltija({ tyyppi, kohde, sana = SANAT.ryhma, haltija, korvattu, lahettamatta, onOta, onPaivita }) {
   const [viesti, setViesti] = useState('');
   const [odottaa, setOdottaa] = useState(false);
   const toinen = haltija && !haltija.vapaa && !haltija.oma ? `${haltija.nimi || 'toinen puhelin'}${haltija.otettu ? `, otettu ${haltija.otettu}` : ''}` : '';
@@ -1076,17 +1222,17 @@ function RyhmanHaltija({ tyyppi, kohde, haltija, korvattu, lahettamatta, onOta, 
       <KohdeMerkki kohde={kohde} />
       {tyyppi === 'varattu' && (
         <>
-          <h2 className="text-lg font-bold text-amber-800">Ryhmää kirjaa toinen puhelin</h2>
-          <p>Ryhmän tuloksia kirjaa {toinen || 'toinen puhelin'}. Yksi puhelin kirjaa ryhmää kerrallaan.</p>
-          <p className="text-sm">Jos se puhelin on vielä käytössä, valitse siinä ☰ › <b>Luovuta ryhmä</b> ja paina tässä <b>Yritä uudelleen</b>.
-            Jos se on sammunut tai poissa, pyydä kilpailutoimistosta {kohde ? <>vaihto-PIN: <b>{kohde}</b>.</> : 'ryhmän vaihto-PIN.'} Toinen puhelin lopettaa kirjauksen, ja
+          <h2 className="text-lg font-bold text-amber-800">{sana.Nom}{sana === SANAT.layout ? 'ia' : 'ää'} kirjaa toinen puhelin</h2>
+          <p>{sana.Nom}{sana === SANAT.layout ? 'in' : 'n'} tuloksia kirjaa {toinen || 'toinen puhelin'}. Yksi puhelin kirjaa {sana.part} kerrallaan.</p>
+          <p className="text-sm">Jos se puhelin on vielä käytössä, valitse siinä ☰ › <b>Luovuta {sana.nom}</b> ja paina tässä <b>Yritä uudelleen</b>.
+            Jos se on sammunut tai poissa, pyydä kilpailutoimistosta {kohde ? <>vaihto-PIN: <b>{kohde}</b>.</> : `${sana.gen} vaihto-PIN.`} Toinen puhelin lopettaa kirjauksen, ja
             sen lähettämättömät merkinnät täydentävät tämän puhelimen kortteja.</p>
         </>
       )}
       {tyyppi === 'korvattu' && (
         <>
-          <h2 className="text-lg font-bold text-red-800">Ryhmää kirjataan toisella puhelimella</h2>
-          <p>{korvattu?.vapaa ? 'Ryhmän kirjaus on luovutettu.' : `Ryhmän otti ${korvattu?.nimi || 'toinen puhelin'}${korvattu?.otettu ? ` (${korvattu.otettu})` : ''}.`}
+          <h2 className="text-lg font-bold text-red-800">{sana.Nom}{sana === SANAT.layout ? 'ia' : 'ää'} kirjataan toisella puhelimella</h2>
+          <p>{korvattu?.vapaa ? `${sana.Nom}${sana === SANAT.layout ? 'in' : 'n'} kirjaus on luovutettu.` : `${sana.Nom}${sana === SANAT.layout ? 'in' : 'n'} otti ${korvattu?.nimi || 'toinen puhelin'}${korvattu?.otettu ? ` (${korvattu.otettu})` : ''}.`}
             {korvattu?.taydennetty > 0 ? ` Tämän puhelimen merkinnät välitettiin sille (${korvattu.taydennetty} korttia).` : ''}
             {korvattu?.kirjattu > 0 ? ` ${korvattu.kirjattu} poikkeavaa korttia kirjattiin kilpailutoimiston lokiin.` : ''}</p>
           {lahettamatta > 0 && <p className="text-sm">{lahettamatta} korttia jäi tähän puhelimeen.</p>}
@@ -1094,15 +1240,15 @@ function RyhmanHaltija({ tyyppi, kohde, haltija, korvattu, lahettamatta, onOta, 
       )}
       {tyyppi === 'luovutettu' && (
         <>
-          <h2 className="text-lg font-bold">Ryhmä luovutettu</h2>
-          <p>Kaikki merkinnät on lähetetty. Seuraava puhelin skannaa ryhmän QR-koodin ja jatkaa.</p>
+          <h2 className="text-lg font-bold">{sana.Nom} luovutettu</h2>
+          <p>Kaikki merkinnät on lähetetty. Seuraava puhelin skannaa {sana.qr} ja jatkaa.</p>
         </>
       )}
-      {toinen ? <PinLomake onOta={onOta} kohde={kohde} painike="Ota ryhmä PIN-koodilla" /> : (
+      {toinen ? <PinLomake onOta={onOta} kohde={kohde} painike={`Ota ${sana.nom} PIN-koodilla`} /> : (
         <>
           {viesti && <p className="text-sm text-red-700">{viesti}</p>}
           <button type="button" disabled={odottaa} className="rounded bg-blue-800 px-4 py-3 text-lg font-semibold text-white disabled:opacity-50" onClick={ota}>
-            {odottaa ? 'Otetaan…' : tyyppi === 'varattu' ? 'Ota kirjaus tälle puhelimelle' : 'Ota ryhmä takaisin tälle puhelimelle'}
+            {odottaa ? 'Otetaan…' : tyyppi === 'varattu' ? 'Ota kirjaus tälle puhelimelle' : `Ota ${sana.nom} takaisin tälle puhelimelle`}
           </button>
         </>
       )}

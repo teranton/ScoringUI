@@ -206,7 +206,9 @@ async function lahetaKaikki() {
     const kortit = lahetettavat(rivi);
     if (kortit.length === 0) continue;
     try {
-      const res = await fetch('/api/kirjaus?toiminto=tallenna', {
+      // Compak ryhmittäin -layoutin puhelin: layout kyselyssä (src/kirjaus/RyhmaKirjaus.jsx).
+      const layout = Number.isInteger(rivi.layout) ? `&layout=${rivi.layout}` : '';
+      const res = await fetch(`/api/kirjaus?toiminto=tallenna${layout}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${rivi.koodi}` },
         body: JSON.stringify({ laite: rivi.laite, haltija: rivi.tila.haltija, kortit })

@@ -88,7 +88,7 @@ export default function KirjausApp() {
 
   const sisalto = koodi ? lueKoodinSisalto(koodi) : null;
   // Sama rata tai ryhmä kirjaa vain yhdessä ikkunassa (selain ja asennettu sovellus, sovellus.js).
-  const kohde = sisalto ? `${sisalto.sheetId}:${sisalto.ryhma != null ? `r${sisalto.ryhma}` : sisalto.sarake}` : '';
+  const kohde = sisalto ? `${sisalto.sheetId}:${sisalto.ryhma != null ? `r${sisalto.ryhma}` : sisalto.ryhmittain ? `g${sisalto.sarake}` : sisalto.sarake}` : '';
   const ikkuna = useIkkunaVahti(kohde);
 
   if (!koodi) return <KoodiNakyma onKoodi={vaihdaKoodi} />;
@@ -97,7 +97,32 @@ export default function KirjausApp() {
   const avain = `${koodi}:${ikkuna.kierros}`;
   // Ryhmäkoodi (Sporting / FITASC / ESP): ryhmäpuhelin; ratakoodi: Compak-radan laite.
   if (sisalto?.ryhma != null) return <RyhmaNakyma key={avain} koodi={koodi} onVaihda={() => vaihdaKoodi('')} />;
+  // Compak ryhmittäin -layoutkoodi: layoutin puhelin, joka voi jatkaa kisan seuraavalle layoutille.
+  if (sisalto?.ryhmittain) return <LayoutPuhelin key={avain} koodi={koodi} sisalto={sisalto} onVaihda={() => vaihdaKoodi('')} />;
   return <RataNakyma key={avain} koodi={koodi} onVaihda={() => vaihdaKoodi('')} />;
+}
+
+// Compak ryhmittäin: kirjattava layout (aluksi koodin layout) talteen koodia kohden, jotta puhelin jatkaa samalta
+// layoutilta, kun sovellus avataan uudelleen.
+const layoutAvain = (koodi) => `kirjaus-layout:${koodi.slice(-16)}`;
+function LayoutPuhelin({ koodi, sisalto, onVaihda }) {
+  const [layout, setLayout] = useState(() => {
+    try {
+      const n = Number(localStorage.getItem(layoutAvain(koodi)));
+      return Number.isInteger(n) && n >= 1 ? n : sisalto.sarake;
+    } catch {
+      return sisalto.sarake;
+    }
+  });
+  const vaihda = (nro) => {
+    try {
+      localStorage.setItem(layoutAvain(koodi), String(nro));
+    } catch {
+      // Ilman tallennustilaa layout palaa koodin layoutiksi, kun sovellus avataan uudelleen.
+    }
+    setLayout(nro);
+  };
+  return <RyhmaNakyma key={layout} koodi={koodi} layoutNro={layout} onLayout={vaihda} onVaihda={onVaihda} />;
 }
 
 // Kirjaus jatkuu toisessa ikkunassa (yleensä Chromen "Vaihda sovellukseen" jätti välilehden auki): tämä ikkuna ei

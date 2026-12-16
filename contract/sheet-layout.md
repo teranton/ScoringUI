@@ -346,6 +346,13 @@ A squad code (payload `r` = squad number instead of `c`; ScoringLib lists them a
   the layout keeps his place if moved out of the squad mid-layout. Each round the line shoots one series at a time, stands 1 → 5,
   and every shooter confirms the stand they shot (`KUITATUT` holds stand ids 1–5). The card is `MOBIILI Layout N` with
   the layout's one result column; a direct result (`SUORAAN`) needs the whole card confirmed (`HYVÄKSYTTY`).
+  The phone belongs to the layout, not the squad: ScoringLib's layout code for such a sheet carries `g: 1`, and the
+  phone scores the layout's squads one after another in timetable order (each squad's own round on the layout gives its
+  starting order), then moves on to the next free layout (one range shot as several layouts in a row needs one phone).
+  The holder is the layout's row in `MOBIILI_LAITTEET` (same PIN and paper column as a Compak line device, `TÄYDENNYKSET`
+  keyed `"<layout>:<NRO>"`, no `MOBIILI Rata N` tab); its saves accept any main-tab shooter with a squad on its own
+  layout only (`EI RYHMÄÄ PÄÄSIVULLA` otherwise), with the shooter's squad in `RYHMÄ`. No `MOBIILI_RYHMAT` rows. The
+  public "Radat live" tab is not shown for such a sheet; station targets come from `MOBIILI Layout N`.
 - `Aikataulu*` (every tab whose name starts with `Aikataulu`, in tab order): the group timetable's header row with
   `Start` and layout names, then time rows with `Ryhmä N` cells, gives each layout's round and start time for the squad.
   The squad is the first number in the cell. With ScoringLib's `ALOITUSTAPA` = `ASEMILTA` (squads start on every stand)
