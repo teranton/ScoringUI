@@ -230,23 +230,17 @@ export class Simulaatio {
         await t.toimi(this);
       }
       // Korvattu laite palaa verkkoon (akku ladattu) ja lähettää vielä merkintänsä.
-      for (const p of (this.palaavat || []).filter((x) => x.aika <= Date.now())) {
-        this.palaavat = this.palaavat.filter((x) => x !== p);
-        p.laite.verkossa = true;
-        // Uudelleen käynnistetty sovellus (akku ladattu) avaa radan ensin; auki pysynyt sovellus lähettää heti ('online').
-        this.kirjaa(`${p.laite.tunnus} palasi verkkoon${p.uudelleenkaynnistys ? ' (sovellus käynnistettiin uudelleen)' : ''}`);
-        if (p.uudelleenkaynnistys) await p.laite.avaa();
-        await p.laite.laheta({ pakota: true });
-        if (!p.uudelleenkaynnistys) await p.laite.avaa();
-      }
+      for (const p of (this.palaavat || []).filter((x) => x.aika <= Date.now())) await this.palaa(p);
       kesken = false;
       for (const k of this.kirjaajat) kesken = this.kirjaajanAskel(k) || kesken;
       await Promise.all(this.kirjaajat.map((k) => this.lahetys(k)));
       mock.timers.tick(ASKEL_MS);
       if (Date.now() - alku > maksimiAika) throw new Error('Simulaatio ei päättynyt aikarajassa (linja jumissa?)');
     }
-    // Loppu: kaikki verkkoon ja lähetetään, kunnes mitään ei ole lähettämättä.
+    // Loppu: haltijat verkkoon, ja korvatut laitteet, joiden paluu olisi ollut viimeisen laukauksen jälkeen, palaavat nyt
+    // (niiden merkintöjen pitää tulla perille). Vain laitteet, jotka eivät palaa lainkaan, jäävät pois verkosta.
     for (const k of this.kirjaajat) k.laite.verkossa = true;
+    for (const p of [...(this.palaavat || [])]) await this.palaa(p);
     for (let kierros = 0; kierros < 10; kierros++) {
       for (const k of this.kirjaajat) {
         for (const laite of [k.laite, ...(k.vanhat || [])]) await laite.laheta({ pakota: true });
@@ -255,6 +249,16 @@ export class Simulaatio {
     }
     this.kesto = Date.now() - alku;
     return tarkistaKisa(this);
+  }
+
+  async palaa(p) {
+    this.palaavat = this.palaavat.filter((x) => x !== p);
+    p.laite.verkossa = true;
+    // Uudelleen käynnistetty sovellus (akku ladattu) avaa radan ensin; auki pysynyt sovellus lähettää heti ('online').
+    this.kirjaa(`${p.laite.tunnus} palasi verkkoon${p.uudelleenkaynnistys ? ' (sovellus käynnistettiin uudelleen)' : ''}`);
+    if (p.uudelleenkaynnistys) await p.laite.avaa();
+    await p.laite.laheta({ pakota: true });
+    if (!p.uudelleenkaynnistys) await p.laite.avaa();
   }
 
   // Käsikirjoituksen toimet.
@@ -334,6 +338,10 @@ export class Simulaatio {
     k.laite.keskeyta(nro);
     // Totuus: ammutut kiekot jäävät, loput tyhjiksi (kortti ei valmistu, pääsivulle ei tulosta).
     this.kisa.totuus[sarake][nro] = [...merkit].map((m, i) => (m === '-' ? '-' : this.kisa.totuus[sarake][nro][i])).join('');
+    // Huomaamatta jääneet virheet jäävät keskeyttäneen kortille (ihmisen virhe, ei järjestelmän).
+    for (const v of k.korjattavat.filter((x) => x.nro === nro)) {
+      this.tunnetutVirheet.push({ sarake, nro, i: v.i, merkki: v.oikea === 'X' ? 'O' : 'X' });
+    }
     k.korjattavat = k.korjattavat.filter((v) => v.nro !== nro);
   }
 
