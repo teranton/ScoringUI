@@ -1,10 +1,14 @@
 // Ampujan Compak-kortti: 5 asemaa × 5 kiekkoa, osumat / ammutut. Kirjauslaitteella (KirjausApp.jsx) kiekkoja ja
 // keskeytystä voi napauttaa korjaustilassa; julkisessa ratanäkymässä (src/LiveRadat.jsx) kortti on vain luettava.
+// paperilla: ampuja päätti radan paperikortilla (tulos pääsivulla), mobiilikortti jäi kesken.
 // Toimintahäiriö ja varoitus näkyvät kiekon kulman sävynä (tapahtumat.js), joten kortti ei kasva.
 import { ASEMAN_KOHTEET, KOHTEITA, osumat, taytetyt } from './kortit.js';
 import { jasennaTapahtumat, kiekonKorostus, kiekonSelite, korostusNimi, korostusTyyli } from './tapahtumat.js';
 
-export default function AmpujaRivi({ ampuja, merkit, tapahtumat = '', lahetetty, kohta, korostus, valmis, keskeyttanyt, onKeskeyta, onValitse, locale = 'fi' }) {
+export default function AmpujaRivi({
+  ampuja, merkit, tapahtumat = '', lahetetty, kohta, korostus, valmis, keskeyttanyt, paperilla, paperillaTeksti = 'Paperilla',
+  onKeskeyta, onValitse, locale = 'fi'
+}) {
   const aktiivinen = kohta !== null;
   // Tapahtumat jäsennetään kerran kortille, ei joka kiekolle.
   const lista = tapahtumat ? jasennaTapahtumat(tapahtumat) : [];
@@ -24,6 +28,9 @@ export default function AmpujaRivi({ ampuja, merkit, tapahtumat = '', lahetetty,
           </button>
         ) : keskeyttanyt && (
           <span className="shrink-0 rounded bg-slate-700 px-2 text-[11px] leading-5 text-white sm:text-xs">Keskeytti</span>
+        )}
+        {paperilla && !keskeyttanyt && (
+          <span className="shrink-0 rounded bg-amber-600 px-2 text-[11px] leading-5 text-white sm:text-xs">{paperillaTeksti}</span>
         )}
         <span className="shrink-0 text-lg leading-tight font-bold sm:text-xl">
           {osumat(merkit)}
