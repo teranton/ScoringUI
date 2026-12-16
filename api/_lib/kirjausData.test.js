@@ -1,8 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  VIIMEINEN_SARAKE, jasennaRataruudukko, korttiRivi, lueKorttiRivi, radanJono, sarakeKirjain, solu, speksiArvo, taydenna, tarkistaTallennus
+  KIEKKO_LEVEYS, KORTTI_OTSIKKO, VIIMEINEN_SARAKE, jasennaRataruudukko, kiekkoSarakkeidenLeveys, korttiRivi, lueKorttiRivi, radanJono, sarakeKirjain, solu, speksiArvo, taydenna, tarkistaTallennus
 } from './kirjausData.js';
+import { ryhmaKorttiOtsikko } from './kirjausRyhma.js';
 
 const MERKIT = 'XXXXO' + 'XOXXX' + '-'.repeat(15);
 
@@ -39,7 +40,7 @@ test('sarakekirjaimet', () => {
   assert.equal(sarakeKirjain(0), 'A');
   assert.equal(sarakeKirjain(25), 'Z');
   assert.equal(sarakeKirjain(26), 'AA');
-  assert.equal(VIIMEINEN_SARAKE, 'AE');
+  assert.equal(VIIMEINEN_SARAKE, 'AF');
 });
 
 test('rata-ruudukko: otsikko nimen yllä, tyhjät paikat ja tauot ohitetaan, tuomarimerkki pois', () => {
@@ -106,10 +107,18 @@ test('speksiArvo lukee vain avaimen oikean naapurin (kuten ScoringLibin Speksit)
 
 test('korttirivi menee ja tulee samana', () => {
   const rivi = korttiRivi({ nro: 12, nimi: 'A', merkit: MERKIT, versio: 5, laite: 'abcd', aika: 'nyt' });
-  assert.equal(rivi.length, 31);
+  assert.equal(rivi.length, 32);
   assert.equal(rivi[2], 8);
   assert.equal(rivi[6 + 24], '');
-  assert.deepEqual(lueKorttiRivi(rivi.map(String)), { nro: 12, merkit: MERKIT, versio: 5, laite: 'abcd', aika: String(rivi[3]) });
+  assert.deepEqual(rivi.slice(31), ['']);
+  assert.deepEqual(lueKorttiRivi(rivi.map(String)), { nro: 12, merkit: MERKIT, versio: 5, laite: 'abcd', aika: String(rivi[3]), tapahtumat: '' });
+  // Tapahtumat kiekkojen jälkeen; TULOS on yhä osumat.
+  const tap = korttiRivi({ nro: 12, nimi: 'A', merkit: MERKIT, versio: 5, laite: 'abcd', aika: 'nyt', tapahtumat: 'H3; V12 Myöhästyi' });
+  assert.deepEqual(tap.slice(31), ['H3; V12 Myöhästyi']);
+  assert.equal(tap[2], 8);
+  assert.equal(lueKorttiRivi(tap).tapahtumat, 'H3; V12 Myöhästyi');
+  // Rivi ennen TAPAHTUMAT-saraketta.
+  assert.equal(lueKorttiRivi(rivi.slice(0, 31)).tapahtumat, '');
   // Muotoilemattomat arvot (UNFORMATTED_VALUE): numerot lukuina.
   assert.equal(lueKorttiRivi([12, 'A', 8, 'nyt', 'abcd', 1760012345678, 'X']).versio, 1760012345678);
   assert.equal(lueKorttiRivi(['NRO', 'NIMI']), null);
@@ -118,7 +127,12 @@ test('korttirivi menee ja tulee samana', () => {
 
 test('tallennuksen tarkistus', () => {
   const ok = { laite: 'laite-1234', kortit: [{ nro: 1, merkit: MERKIT, versio: 1, ylim: 1 }] };
-  assert.deepEqual(tarkistaTallennus(ok), { laite: 'laite-1234', haltija: '', kortit: [{ nro: 1, nimi: '', merkit: MERKIT, versio: 1 }], linja: undefined });
+  assert.deepEqual(tarkistaTallennus(ok), { laite: 'laite-1234', haltija: '', kortit: [{ nro: 1, nimi: '', merkit: MERKIT, versio: 1, tapahtumat: undefined }], linja: undefined });
+  assert.equal(tarkistaTallennus({ ...ok, kortit: [{ ...ok.kortit[0], tapahtumat: '' }] }).kortit[0].tapahtumat, '', 'tyhjä poistaa');
+  assert.equal(tarkistaTallennus({ ...ok, kortit: [{ ...ok.kortit[0], tapahtumat: 'h5;  V7  Ase auki ' }] }).kortit[0].tapahtumat, 'H5; V7 Ase auki');
+  assert.ok(tarkistaTallennus({ ...ok, kortit: [{ ...ok.kortit[0], tapahtumat: 'H26' }] }).virhe, 'kiekko kortin ulkopuolella');
+  assert.ok(tarkistaTallennus({ ...ok, kortit: [{ ...ok.kortit[0], tapahtumat: 'Q1' }] }).virhe);
+  assert.ok(tarkistaTallennus({ ...ok, kortit: [{ ...ok.kortit[0], tapahtumat: 5 }] }).virhe);
   // Pelkkä linjan tila käy ilman kortteja.
   assert.deepEqual(tarkistaTallennus({ laite: 'laite-1234', haltija: 'h1.1.x', linja: {} }).kortit, []);
   const nimella = tarkistaTallennus({ ...ok, kortit: [{ ...ok.kortit[0], nimi: ' Aho\u0007 Antti ' }] });
@@ -137,4 +151,16 @@ test('tallennuksen tarkistus', () => {
 test('täydennys: vain ampumattomat kohteet, eri merkinnät lasketaan', () => {
   assert.deepEqual(taydenna('XO---', 'XXOO-'), { merkit: 'XOOO-', taytetty: 2, eri: 1 });
   assert.deepEqual(taydenna('XO', 'XO'), { merkit: 'XO', taytetty: 0, eri: 0 });
+});
+
+test('kiekkosarakkeet kavennetaan: Compak 1..25, ryhmäkortin asema/kiekko, muut sarakkeet ennallaan', () => {
+  const vali = (p) => [p.updateDimensionProperties.range.startIndex, p.updateDimensionProperties.range.endIndex];
+  const compak = kiekkoSarakkeidenLeveys(7, KORTTI_OTSIKKO);
+  assert.deepEqual(compak.map(vali), [[6, 31]]);
+  assert.equal(compak[0].updateDimensionProperties.range.sheetId, 7);
+  assert.equal(compak[0].updateDimensionProperties.properties.pixelSize, KIEKKO_LEVEYS);
+  const ryhma = ryhmaKorttiOtsikko({ asemat: [{ sarake: 1, kohteita: 8 }, { sarake: 2, kohteita: 6 }] });
+  // NRO..HYVÄKSYTTY (8), ASEMA 1, ASEMA 2, kiekot 1/1..2/6, KUITATUT, TAPAHTUMAT
+  assert.deepEqual(kiekkoSarakkeidenLeveys(1, ryhma).map(vali), [[10, 24]]);
+  assert.deepEqual(kiekkoSarakkeidenLeveys(1, ['AIKA', 'RATA', 'NRO']), []);
 });

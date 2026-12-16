@@ -3,6 +3,7 @@
 // Aikataulun jäsennys ja KISANSPEKSIT-arvot ovat src/utils/radanJono.js:ssä, koska julkinen ratanäkymä käyttää samoja.
 export { MAKS_NRO, jasennaRataruudukko, puhdasTeksti, radanJono, speksiArvo, tarkistaLinja } from '../../src/utils/radanJono.js';
 import { MAKS_NRO, puhdasTeksti } from '../../src/utils/radanJono.js';
+import { normalisoi, onkoTapahtumat } from '../../src/kirjaus/tapahtumat.js';
 
 export const KOHTEITA = 25;
 export const AIKATAULU_VALILEHDET = ['Aikataulu', 'Aikataulu La', 'Aikataulu Su'];
@@ -11,10 +12,37 @@ export const mobiiliValilehti = (sarake) => `MOBIILI Rata ${sarake}`;
 // Rivi = ampujan numero + 1 (rivi 1 on otsikko), joten jokaisella kortilla on kiinteä osoite (MAKS_NRO: radanJono.js).
 export const META_SARAKKEITA = 6;
 
+// Kiekkojen jälkeen TAPAHTUMAT (toimintahäiriöt ja varoitukset: src/kirjaus/tapahtumat.js). Ne eivät muuta tulosta:
+// TULOS on osumat (nollaksi merkitty kiekko on O).
+export const TAPAHTUMA_SARAKE = META_SARAKKEITA + KOHTEITA;
 export const KORTTI_OTSIKKO = ['NRO', 'NIMI', 'TULOS', 'PÄIVITETTY', 'LAITE', 'VERSIO',
-  ...Array.from({ length: KOHTEITA }, (_, i) => String(i + 1))];
+  ...Array.from({ length: KOHTEITA }, (_, i) => String(i + 1)), 'TAPAHTUMAT'];
 // HUOM: tyhjä tavalliselle tallennukselle; haltijan vaihdot ja korvatun laitteen hylätyt kortit (ristiriidat).
 export const LOKI_OTSIKKO = ['AIKA', 'RATA', 'NRO', 'LAITE', 'VERSIO', 'ENNEN', 'JÄLKEEN', 'HUOM'];
+
+// Kiekkosarakkeiden leveys pikseleinä: X/O ja otsikko "25" tai "6/10" mahtuvat, joten kortti näkyy taulukossa
+// kerralla (oletus 100 px). Kiekkosarake tunnistetaan otsikosta: Compakin "1".."25", ryhmäkortin "<asema>/<kiekko>".
+export const KIEKKO_LEVEYS = 30;
+const KIEKKO_OTSIKKO = /^\d+(\/\d+)?$/;
+
+// updateDimensionProperties-pyynnöt, jotka kaventavat välilehden kiekkosarakkeet (yksi per yhtenäinen sarakejakso).
+export function kiekkoSarakkeidenLeveys(sheetId, otsikko) {
+  const pyynnot = [];
+  let alku = -1;
+  otsikko.forEach((o, i) => {
+    const kiekko = KIEKKO_OTSIKKO.test(String(o));
+    if (kiekko && alku < 0) alku = i;
+    const loppu = kiekko && (i === otsikko.length - 1 || !KIEKKO_OTSIKKO.test(String(otsikko[i + 1])));
+    if (loppu) {
+      pyynnot.push({ updateDimensionProperties: {
+        range: { sheetId, dimension: 'COLUMNS', startIndex: alku, endIndex: i + 1 },
+        properties: { pixelSize: KIEKKO_LEVEYS }, fields: 'pixelSize'
+      } });
+      alku = -1;
+    }
+  });
+  return pyynnot;
+}
 
 // Merkit: X osuma, O ohi, - ampumatta. Aina KOHTEITA merkkiä.
 const MERKIT = new RegExp(`^[XO-]{${KOHTEITA}}$`);
@@ -33,7 +61,7 @@ export function sarakeKirjain(indeksi) {
   }
   return s;
 }
-export const VIIMEINEN_SARAKE = sarakeKirjain(META_SARAKKEITA + KOHTEITA - 1);
+export const VIIMEINEN_SARAKE = sarakeKirjain(KORTTI_OTSIKKO.length - 1);
 
 // Sheets API:n solu: luku numerona, tyhjä tyhjentää solun, muu tekstinä (ei kaavoja).
 export function solu(arvo) {
@@ -64,12 +92,13 @@ export function aikaleima(ms = Date.now()) {
   return new Date(ms).toLocaleString('fi-FI', { timeZone: 'Europe/Helsinki' });
 }
 
-export function korttiRivi({ nro, nimi, merkit, versio, laite, aika }) {
+export function korttiRivi({ nro, nimi, merkit, versio, laite, aika, tapahtumat }) {
   return [nro, nimi || '', laskeTulos(merkit), aika, laite, versio,
-    ...[...merkit].map((m) => (m === '-' ? '' : m))];
+    ...[...merkit].map((m) => (m === '-' ? '' : m)), tapahtumat || ''];
 }
 
-// MOBIILI-välilehden rivi → { nro, merkit, versio, laite, aika } tai null (tyhjä rivi).
+// MOBIILI-välilehden rivi → { nro, merkit, versio, laite, aika, tapahtumat } tai null (tyhjä rivi). Rivi ennen
+// TAPAHTUMAT-saraketta luetaan ilman tapahtumia.
 export function lueKorttiRivi(rivi) {
   if (!Array.isArray(rivi)) return null;
   const nro = Number.parseInt(rivi[0], 10);
@@ -79,7 +108,10 @@ export function lueKorttiRivi(rivi) {
     return m === 'X' || m === 'O' ? m : '-';
   }).join('');
   const versio = Number(rivi[5]);
-  return { nro, merkit, versio: Number.isFinite(versio) ? versio : 0, laite: String(rivi[4] ?? ''), aika: String(rivi[3] ?? '') };
+  return {
+    nro, merkit, versio: Number.isFinite(versio) ? versio : 0, laite: String(rivi[4] ?? ''), aika: String(rivi[3] ?? ''),
+    tapahtumat: normalisoi(String(rivi[TAPAHTUMA_SARAKE] ?? ''))
+  };
 }
 
 // Tarkistaa tallennuspyynnön rungon. Palauttaa { laite, haltija, kortit, linja } tai { virhe }.
@@ -104,13 +136,16 @@ export function tarkistaTallennus(runko) {
     if (!onkoMerkit(k.merkit)) return { virhe: 'Virheelliset merkinnät' };
     if (!Number.isSafeInteger(k.versio) || k.versio < 1) return { virhe: 'Virheellinen versio' };
     if (k.nimi !== undefined && typeof k.nimi !== 'string') return { virhe: 'Virheellinen nimi' };
+    if (!onkoTapahtumat(k.tapahtumat, KOHTEITA)) return { virhe: 'Virheelliset tapahtumat' };
   }
   // Nimi on vain näyttöä varten (laite tuntee sen aikataulusta).
   const nimi = (n) => puhdasTeksti(n, MAKS_NIMI);
   return {
     laite,
     haltija,
-    kortit: kortit.map((k) => ({ nro: k.nro, nimi: nimi(k.nimi), merkit: k.merkit, versio: k.versio })),
+    kortit: kortit.map((k) => ({ nro: k.nro, nimi: nimi(k.nimi), merkit: k.merkit, versio: k.versio, 
+      // Puuttuva kenttä (sovellus ennen tapahtumia) = taulukon tapahtumat ennallaan (api/kirjaus.js).
+      tapahtumat: k.tapahtumat === undefined ? undefined : normalisoi(k.tapahtumat) })),
     linja: runko?.linja
   };
 }

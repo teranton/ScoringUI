@@ -25,6 +25,10 @@ timetables for competitions run on Google Sheets. Deployed on Vercel.
   It works offline: every tap goes to an IndexedDB journal, the layout state is kept in localStorage and IndexedDB,
   and `public/kirjaus-sw.js` (scope `/kirjaus` only, so the public pages are never served from it) caches the app shell
   and sends unsent cards with Background Sync. Installable as a PWA (`public/kirjaus.webmanifest`).
+  On Android and desktop Chrome the installed app shares storage and device id with the browser, and Chrome's "Switch to app"
+  leaves the tab open, so a lane or squad scores in one window only (`useIkkunaVahti` in `src/kirjaus/sovellus.js`): the owner
+  window is in localStorage, a window that sees another owner (storage event, or on becoming visible) stops and says where scoring
+  continues. The app always takes over; a reloading tab first asks a running app (BroadcastChannel) and stops if it answers.
   One device holds a layout at a time (`api/_lib/kirjausHaltija.js`, tab `MOBIILI_LAITTEET`): it hands over from its menu
   (release, or a QR transfer link when offline, `src/kirjaus/haltija.js`), or a new device takes over with the office's
   one-time PIN from ScoringLib. A replaced device's marks are handed to the holder, which fills its empty targets (only the holder writes cards); differences are logged.
@@ -41,6 +45,8 @@ timetables for competitions run on Google Sheets. Deployed on Vercel.
   With `KISANSPEKSIT` `MOBIILI_TULOKSET` = `SUORAAN`, a save that completes a result (Compak card, or a squad station the
   shooter confirmed) also writes it into an empty result cell of `OSALLISTUJAT+TULOKSET` (`api/_lib/kirjausTulokset.js`);
   paper or formula cells are never changed. Default `TOIMISTO`: the office imports with ScoringLib's Tuo mobiilitulokset.
+  Malfunctions (Häiriö, limit `KISANSPEKSIT` `TOIMINTAHAIRIOT`, default 1 per card for Compak / FITASC, 2 per stand for ESP, 2 per card otherwise) and warnings (big buttons shown by swiping the status line above NOLLA/OSUMA up, `src/kirjaus/TapahtumaVeto.jsx`, texts in `src/i18n.js` `kirjausTapahtumat` like the public views; from the second warning on a card the phone asks to mark the target 0) are card
+  events (`src/kirjaus/tapahtumat.js`, column `TAPAHTUMAT`), shown as a shaded target corner; they never change a result by themselves (a zeroed target is an `O`).
 - Sign-ups: the registrations list (`src/Ilmoittautuneet.jsx`) merges the `Ilmoittautuneet` tab with sign-ups not yet on
   the main tab from `Suomisport Import`, `ILMOITTAUTUMISET` and a Google Form's `Lomakevastaukset 1` / `Form Responses 1`
   (`src/utils/ilmoittautumiset.js`; the API serves only their name, class, club and `SIIRRETTY` columns). With

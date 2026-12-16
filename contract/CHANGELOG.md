@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Mobile entry records malfunctions and warnings: a new column `TAPAHTUMAT` at the end of `MOBIILI Rata N` and
+  `MOBIILI Layout N` (existing tabs are widened on the next save) and a new optional `KISANSPEKSIT` key
+  `TOIMINTAHAIRIOT` (allowed malfunctions per card, per stand in English Sporting; default 1 for Compak and FITASC,
+  2 otherwise). Events don't change results: a malfunction over the limit or a repeated warning marks the target `O`.
+  Additive: cards without events read as before.
 - Paper fallback for mobile entry: new last column `PAPERILLA` (K) in `MOBIILI_LAITTEET` and `MOBIILI_RYHMAT` (the time a
   layout or squad switched to paper cards, written by the holder device or by ScoringLib's office menu), served to the live
   view. `LINJA` gains `paperiValmiit` (shooters who finished the layout on paper). Additive: old tabs are widened on the next

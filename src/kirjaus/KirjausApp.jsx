@@ -10,9 +10,11 @@
 // on jo pääsivulla paperilta (paperiValmiit).
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ASEMAN_KOHTEET, KOHTEITA, kuittaa, lahettamattomat, lueKoodi as lueKoodinSisalto, merkitOf, merkitse,
-  osumat, peru, taytetyt, yhdistaPalvelimelta
+  ASEMAN_KOHTEET, KOHTEITA, hairio, kuittaa, lahettamattomat, lueKoodi as lueKoodinSisalto, merkitOf, merkitse,
+  muutaTapahtumia, osumat, peru, tapahtumatOf, taytetyt, varoitus, yhdistaPalvelimelta
 } from './kortit.js';
+import { OLETUS_HAIRIORAJA, hairiot, kiekonSelite, kiekonTapahtumat, poista, taynna, taynnaViesti, tapahtumaMuutos, varoitukset } from './tapahtumat.js';
+import { haeTekstit, tayta } from '../i18n.js';
 import {
   ASEMIA, OHJELMAT, jasennaOhjelma, laskeVuorot, linjanJono, linjanTilanne, ohjelmaTekstiksi, seuraavatAmpujat, valmiitAmpujat
 } from './linja.js';
@@ -29,12 +31,15 @@ import { PaperiNakyma } from './Paperi.jsx';
 import { kysyPaperitulokset, paperiVastauksesta, usePaperi, usePaperiSeuranta } from './paperi.js';
 import { useHereilla } from './useHereilla.js';
 import { useAkku } from './useAkku.js';
-import { pyydaTaustalahetys, useAsennus, useTakaisinVahti } from './sovellus.js';
+import { useNapit } from './useNapit.js';
+import { pyydaTaustalahetys, useAsennus, toisaallaTeksti, useIkkunaVahti, useTakaisinVahti } from './sovellus.js';
 import Lukitus from './Lukitus.jsx';
 import AmpujaRivi from './AmpujaRivi.jsx';
+import { TapahtumaNapit, VetoKahva } from './TapahtumaVeto.jsx';
+import { useVeto } from './veto.js';
 import { NOLLA_AANET, OLETUS_NOLLA_AANI, soita } from './aanet.js';
 import RyhmaNakyma from './RyhmaKirjaus.jsx';
-import { Asennus, SynkMerkki } from './Yhteiset.jsx';
+import { Asennus, NapitAsetus, SynkMerkki } from './Yhteiset.jsx';
 
 const SYNKRONOINTI_VALI_MS = 15000;
 // Ilman lähetettävää haltija tarkistaa radan näin usein: korvattujen laitteiden täydennykset ja oma korvaus.
@@ -81,10 +86,41 @@ export default function KirjausApp() {
     setKoodi(uusi || '');
   };
 
+  const sisalto = koodi ? lueKoodinSisalto(koodi) : null;
+  // Sama rata tai ryhmä kirjaa vain yhdessä ikkunassa (selain ja asennettu sovellus, sovellus.js).
+  const kohde = sisalto ? `${sisalto.sheetId}:${sisalto.ryhma != null ? `r${sisalto.ryhma}` : sisalto.sarake}` : '';
+  const ikkuna = useIkkunaVahti(kohde);
+
   if (!koodi) return <KoodiNakyma onKoodi={vaihdaKoodi} />;
+  if (ikkuna.tila === 'avataan') return <main className="min-h-screen bg-white" />;
+  if (ikkuna.tila === 'toisaalla') return <ToisaallaNakyma toisaalla={ikkuna.toisaalla} sovellus={ikkuna.sovellus} onJatka={ikkuna.jatkaTassa} />;
+  const avain = `${koodi}:${ikkuna.kierros}`;
   // Ryhmäkoodi (Sporting / FITASC / ESP): ryhmäpuhelin; ratakoodi: Compak-radan laite.
-  if (lueKoodinSisalto(koodi)?.ryhma) return <RyhmaNakyma key={koodi} koodi={koodi} onVaihda={() => vaihdaKoodi('')} />;
-  return <RataNakyma key={koodi} koodi={koodi} onVaihda={() => vaihdaKoodi('')} />;
+  if (sisalto?.ryhma != null) return <RyhmaNakyma key={avain} koodi={koodi} onVaihda={() => vaihdaKoodi('')} />;
+  return <RataNakyma key={avain} koodi={koodi} onVaihda={() => vaihdaKoodi('')} />;
+}
+
+// Kirjaus jatkuu toisessa ikkunassa (yleensä Chromen "Vaihda sovellukseen" jätti välilehden auki): tämä ikkuna ei
+// tallenna eikä lähetä mitään. Sivu ei voi sulkea välilehteä itse, joten käyttäjä sulkee sen.
+function ToisaallaNakyma({ toisaalla, sovellus, onJatka }) {
+  const missa = toisaallaTeksti(sovellus, toisaalla.sovellus);
+  return (
+    <main className="mx-auto flex min-h-screen max-w-md flex-col justify-center gap-4 bg-white p-6 text-slate-900">
+      <h1 className="text-2xl font-bold">Kirjaus jatkuu {missa}</h1>
+      <p>
+        {sovellus
+          ? 'Tämä sovellusikkuna on pysäytetty, ettei kirjaus ole auki kahdessa paikassa.'
+          : 'Voit sulkea tämän välilehden. Se on pysäytetty, ettei kirjaus ole auki kahdessa paikassa.'}
+        {' '}Merkinnät ja lähettämättömät kortit ovat tallessa, ja kirjaus jatkuu siellä.
+      </p>
+      {toisaalla.sovellus && !sovellus && /Android/.test(navigator.userAgent) && (
+        <p className="text-slate-600">Avaa kirjaus jatkossa aloitusnäytön Kirjaus-kuvakkeesta.</p>
+      )}
+      <button type="button" className="rounded border border-slate-400 px-4 py-3" onClick={onJatka}>
+        {sovellus ? 'Jatka kirjausta tässä sovelluksessa' : 'Jatka kirjausta tässä selaimessa'}
+      </button>
+    </main>
+  );
 }
 
 function KoodiNakyma({ onKoodi }) {
@@ -122,7 +158,9 @@ function KoodiNakyma({ onKoodi }) {
   );
 }
 
-function RataNakyma({ koodi, onVaihda }) {
+function RataNakyma({ koodi, onVaihda, locale = 'fi' }) {
+  // Häiriön ja varoituksen tekstit (i18n.js); muu kirjausnäkymä on vielä suomeksi.
+  const txt = haeTekstit('kirjausTapahtumat', locale);
   const info = useMemo(() => lueKoodinSisalto(koodi), [koodi]);
   const laite = useMemo(() => laitteenTunnus(), []);
   const hereilla = useHereilla();
@@ -137,6 +175,11 @@ function RataNakyma({ koodi, onVaihda }) {
   const [tallennus, setTallennus] = useState({ ok: true, pysyva: false });
   const asennus = useAsennus();
   const [valinta, setValinta] = useState(null);
+  // Varoitus vuorossa olevaan kiekkoon (kirjausnäkymän ⚑-nappi): { nro, i } tai null.
+  const [tuomio, setTuomio] = useState(null);
+  // Häiriö- ja varoitusnapit näkyvissä (tilarivi pyyhkäisty ylös, TapahtumaVeto.jsx).
+  const [tapahtumaNapit, setTapahtumaNapit] = useState(false);
+  const veto = useVeto(() => setTapahtumaNapit(true), () => setTapahtumaNapit(false));
   const [naytetty, setNaytetty] = useState(null);
   // Korjauksen tai perumisen kuittaus hetken näytöllä: mitä muutettiin ja mistä jatketaan.
   const [kuittaus, setKuittaus] = useState(null);
@@ -541,7 +584,7 @@ function RataNakyma({ koodi, onVaihda }) {
   };
 
   const merkitseKohta = (merkki) => {
-    if (korjaustila || valinta || !tilanne || liianPian()) return;
+    if (korjaustila || valinta || !tilanne || liianPian()) return false;
     kirjaa('merkintä', tilanne.kohta, merkitOf(tila.kortit, tilanne.kohta.nro)[tilanne.kohta.i], merkki);
     setTila((t) => ({ ...t, ...merkitse(t, tilanne.kohta, merkki) }));
     const { nro, asema, alku, loppu } = tilanne.vuoro;
@@ -551,6 +594,7 @@ function RataNakyma({ koodi, onVaihda }) {
     const molemmatOhi = merkki === 'O' && tilanne.kohta.i > alku && merkitOf(tila.kortit, nro)[alku] === 'O';
     if (tila.aanet !== false) soita(merkki === 'X' ? 'osuma' : molemmatOhi ? 'nolla2' : 'nolla', tila.nollaAani);
     navigator.vibrate?.(merkki === 'O' ? [40, 60, 40] : 30);
+    return true;
   };
 
   // Korjaus vaihtaa jo merkityn kiekon osumasta nollaksi tai päinvastoin; ampumattomaan ei voi merkitä.
@@ -567,10 +611,11 @@ function RataNakyma({ koodi, onVaihda }) {
     navigator.vibrate?.(30);
   };
 
+  // Palauttaa false, jos mitään ei peruttu (ulkoisen napin hylkäysääni).
   const peruViimeisin = () => {
-    if (liianPian()) return;
+    if (liianPian()) return false;
     const p = peru(tila);
-    if (!p) return;
+    if (!p) return false;
     kirjaa('peru', p.kohta, merkitOf(tila.kortit, p.kohta.nro)[p.kohta.i], merkitOf(p.kortit, p.kohta.nro)[p.kohta.i]);
     // Peru lasketaan uudelleen tuoreimmasta tilasta, ettei välissä tullut kuittaus tai avaus katoa.
     setTila((t) => {
@@ -580,6 +625,54 @@ function RataNakyma({ koodi, onVaihda }) {
     setKuittaus(`Peruttu: ${kohdeTeksti(p.kohta)}.`);
     if (tila.aanet !== false) soita('peru');
     setValinta(null);
+    return true;
+  };
+
+  // Toimintahäiriö vuorossa olevaan kiekkoon: rajan sisällä kiekko uusitaan, rajan yli se on nolla (vahvistetaan).
+  const hairioRaja = Number.isInteger(avaus?.hairioRaja) ? avaus.hairioRaja : OLETUS_HAIRIORAJA;
+  const kirjaaHairio = () => {
+    if (korjaustila || valinta || !tilanne || liianPian()) return;
+    const { kohta: k } = tilanne;
+    if (taynna(tapahtumatOf(tila.kortit, k.nro))) return window.alert(taynnaViesti(locale));
+    const n = hairiot(tapahtumatOf(tila.kortit, k.nro)) + 1;
+    const yli = n > hairioRaja;
+    if (yli && !window.confirm(tayta(txt.hairioYliKierros, { n, raja: hairioRaja }))) return;
+    const ennen = merkitOf(tila.kortit, k.nro)[k.i];
+    kirjaa(yli ? 'häiriö, nolla' : 'häiriö', k, ennen, yli ? 'O' : ennen);
+    setTila((t) => ({ ...t, ...hairio(t, k, hairioRaja) }));
+    setKuittaus(tayta(yli ? txt.hairioNolla : txt.hairioUusitaan, { n, raja: hairioRaja, kiekko: kohdeTeksti(k) }));
+    if (tila.aanet !== false) soita(yli ? 'nolla' : 'korjaus', tila.nollaAani);
+    navigator.vibrate?.([30, 40, 30]);
+  };
+
+  // Varoitus tai kiekon tapahtumien poisto (tuomarin päätös). Syy kysytään (vapaaehtoinen); kortin toisesta varoituksesta
+  // alkaen kysytään, merkitäänkö kiekko nollaksi (yksi PERU peruu varoituksen ja nollan).
+  const kirjaaTuomio = (k, tyyppi) => {
+    if (!k || liianPian()) return;
+    const tap = tapahtumatOf(tila.kortit, k.nro);
+    let nolla = false;
+    if (tyyppi === 'poista') {
+      if (!window.confirm(tayta(txt.poistaKysymys, { selite: kiekonSelite(tap, k.i, locale) }))) return;
+      const uudet = poista(tap, k.i);
+      kirjaa('tapahtumat pois', k, tap, uudet);
+      setTila((t) => ({ ...t, ...muutaTapahtumia(t, k, uudet) }));
+    } else {
+      if (taynna(tap)) return window.alert(taynnaViesti(locale));
+      const aiemmat = varoitukset(tap);
+      const aiempiTeksti = aiemmat > 1 ? tayta(txt.aiemmatVaroitukset, { n: aiemmat }) : aiemmat ? txt.aiempiVaroitus : '';
+      const syy = window.prompt([tayta(txt.varoitusOtsikko, { ampuja: `${k.nro} ${nimi(k.nro)}` }), aiempiTeksti, txt.syyKysymys].filter(Boolean).join(' '), '');
+      if (syy === null) return;
+      // Toistuvasta varoituksesta kiekko merkitään yleensä nollaksi; tuomari päättää.
+      nolla = aiemmat > 0 && window.confirm(tayta(txt.varoitusNollaKysymys, { n: aiemmat + 1 }));
+      const ennen = merkitOf(tila.kortit, k.nro)[k.i];
+      kirjaa(nolla ? 'varoitus, nolla' : 'varoitus', k, ennen, nolla ? 'O' : ennen);
+      setTila((t) => ({ ...t, ...varoitus(t, k, syy, nolla) }));
+    }
+    korjattiinRef.current = true;
+    setKuittaus(tayta(tyyppi === 'poista' ? txt.poistettu : nolla ? txt.varoitusNollaKuittaus : txt.varoitusKuittaus, { kiekko: kohdeTeksti(k) }));
+    if (tila.aanet !== false) soita(nolla ? 'nolla' : 'korjaus', tila.nollaAani);
+    setValinta(null);
+    setTuomio(null);
   };
 
   useEffect(() => {
@@ -743,6 +836,20 @@ function RataNakyma({ koodi, onVaihda }) {
     linja: linjaTilasta(tila)
   });
 
+  // Rata ei ole tällä laitteella: korvattu, luovutettu tai toisen laitteen käytössä.
+  const haltijanTila = avaus?.haltija;
+  const varattu = !tila.haltija && !tila.siirtoAvain && haltijanTila && !haltijanTila.oma && !haltijanTila.vapaa && !haltijanTila.tamaLaite;
+
+  // Ulkoiset napit (tuomarin käsiohjain) kirjaavat vain kirjausnäkymässä: ei ohjelman muokkauksessa, siirrossa eikä
+  // kun rata ei ole tällä laitteella tai on paperilla. Lukitus ei estä: napin painallus on aina tarkoituksellinen. Muualla (myös valikon
+  // ollessa auki ja korjaustilassa) painallus hylätään äänellä, koska kirjaaja ei välttämättä katso näyttöä.
+  const kirjausNakyvissa = Boolean(avaus) && Boolean(ohjelma) && !muokkaaOhjelmaa
+    && !(siirto && tila.haltija) && !tila.korvattu && !tila.luovutettu && !varattu && !tila.paperilla;
+  const [napit, setNapit] = useNapit(Boolean(avaus), (toiminto) => {
+    if (!kirjausNakyvissa || valikko || korjaustila || valinta) return false;
+    return toiminto === 'PERU' ? peruViimeisin() : merkitseKohta(toiminto);
+  }, tila.aanet !== false);
+
   if (!avaus) {
     return (
       <main className="mx-auto flex min-h-screen max-w-md flex-col justify-center gap-4 bg-white p-6 text-slate-900">
@@ -808,12 +915,11 @@ function RataNakyma({ koodi, onVaihda }) {
       asennus={asennus}
       onKopioiKoodi={kopioiKoodi}
       onLataaLoki={lataaLoki}
+      napit={napit}
+      onNapit={setNapit}
     />
   );
 
-  // Rata ei ole tällä laitteella: korvattu, luovutettu tai toisen laitteen käytössä.
-  const haltijanTila = avaus.haltija;
-  const varattu = !tila.haltija && !tila.siirtoAvain && haltijanTila && !haltijanTila.oma && !haltijanTila.vapaa && !haltijanTila.tamaLaite;
   if (tila.korvattu || tila.luovutettu || varattu) {
     return (
       <main className="flex min-h-screen flex-col bg-slate-100 text-slate-900">
@@ -904,6 +1010,8 @@ function RataNakyma({ koodi, onVaihda }) {
       key={nro}
       ampuja={{ nro, nimi: nimi(nro) }}
       merkit={merkitOf(tila.kortit, nro)}
+      tapahtumat={tapahtumatOf(tila.kortit, nro)}
+      locale={locale}
       lahetetty={tila.kortit[nro]?.lahetetty !== false}
       kohta={kohta?.nro === nro ? kohta.i : null}
       korostus={korostus}
@@ -919,7 +1027,12 @@ function RataNakyma({ koodi, onVaihda }) {
   const viimeisinValmis = valmiit[0] ?? null;
   // Viimeisin merkintä PERU-napissa: näkee heti, mitä peruminen koskee.
   const viimeHistoria = tila.historia[tila.historia.length - 1];
-  const edellinen = viimeHistoria ? { nro: viimeHistoria.nro, merkki: merkitOf(tila.kortit, viimeHistoria.nro)[viimeHistoria.i] } : null;
+  const edellinen = viimeHistoria ? {
+    nro: viimeHistoria.nro,
+    merkki: merkitOf(tila.kortit, viimeHistoria.nro)[viimeHistoria.i],
+    tapahtuma: viimeHistoria.tapEnnen !== undefined ? tapahtumaMuutos(viimeHistoria.tapEnnen, tapahtumatOf(tila.kortit, viimeHistoria.nro), locale) : ''
+  } : null;
+  const vuorossaHairiot = vuorossa ? hairiot(tapahtumatOf(tila.kortit, vuorossa.nro)) : 0;
   const seuraava = tulevat[0];
   const sarja = vuorossa ? vuorossa.loppu - vuorossa.alku : 0;
 
@@ -1078,6 +1191,24 @@ function RataNakyma({ koodi, onVaihda }) {
                 <button type="button" className="h-14 rounded-lg bg-green-700 text-xl font-bold text-white active:bg-green-900 sm:h-20" onClick={korjaa}>Muuta OSUMAKSI</button>
               )}
             </div>
+            <TuomioNapit tapahtumat={tapahtumatOf(tila.kortit, valinta.nro)} i={valinta.i} onValitse={(tyyppi) => kirjaaTuomio(valinta, tyyppi)} locale={locale} />
+          </>
+        ) : tuomio ? (
+          <>
+            <div className="mb-1 text-center text-sm leading-tight">
+              <div className="truncate font-bold text-purple-900">{tayta(txt.tuomarinMerkinta, { kiekko: kohdeTeksti(tuomio) })}</div>
+              <div className="truncate text-xs text-slate-600">
+                {kiekonSelite(tapahtumatOf(tila.kortit, tuomio.nro), tuomio.i, locale)
+                  || (varoitukset(tapahtumatOf(tila.kortit, tuomio.nro)) ? txt.onJoVaroitus : txt.merkintaKulmassa)}
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <button type="button" className="h-14 rounded-lg border-2 border-slate-400 text-lg font-semibold active:bg-slate-200 sm:h-20" onClick={() => setTuomio(null)}>{txt.peruuta}</button>
+              <button type="button" className="h-14 rounded-lg bg-purple-700 text-lg font-bold text-white active:bg-purple-900 sm:h-20" onClick={() => kirjaaTuomio(tuomio, 'V')}>{txt.varoitus}</button>
+            </div>
+            {kiekonTapahtumat(tapahtumatOf(tila.kortit, tuomio.nro), tuomio.i).length > 0 && (
+              <button type="button" className="mt-1 w-full rounded border border-slate-400 py-1 text-sm" onClick={() => kirjaaTuomio(tuomio, 'poista')}>{txt.poistaKiekonMerkinnat}</button>
+            )}
           </>
         ) : korjaustila ? (
           <>
@@ -1092,20 +1223,28 @@ function RataNakyma({ koodi, onVaihda }) {
           </>
         ) : (
           <>
-            <div className={`mb-1 h-5 truncate text-center text-sm sm:mb-2 sm:h-6 ${kuittaus ? 'rounded bg-amber-100 text-amber-900' : ''}`}>
-              {kuittaus ? (
-                <>{kuittaus} {vuorossa ? <>Jatka: <b>{vuorossa.nro} {nimi(vuorossa.nro)}</b>, asema {vuorossa.asema + 1}</> : ''}</>
-              ) : vuorossa && (
-                <>
-                  Vuorossa <b>{vuorossa.nro} {nimi(vuorossa.nro)}</b> · asema {vuorossa.asema + 1} ·{' '}
-                  {sarja === 2 ? <b>tupla, kiekko {kohta.i - vuorossa.alku + 1}/2</b> : 'yksittäinen'}
-                </>
-              )}
+            {tapahtumaNapit && tilanne && (
+              <TapahtumaNapit hairioTeksti={vuorossaHairiot > 0 ? tayta(txt.hairioLaskuri, { n: vuorossaHairiot, raja: hairioRaja }) : txt.hairio} onHairio={kirjaaHairio}
+                onVaroitus={() => setTuomio(tilanne.kohta)} onSulje={() => setTapahtumaNapit(false)} locale={locale} />
+            )}
+            <div className="mb-1 flex h-6 touch-none items-center gap-1 sm:mb-2 sm:h-7" {...veto}>
+              <div className={`min-w-0 flex-1 truncate text-center text-sm ${kuittaus ? 'rounded bg-amber-100 text-amber-900' : ''}`}>
+                {kuittaus ? (
+                  <>{kuittaus} {vuorossa ? <>Jatka: <b>{vuorossa.nro} {nimi(vuorossa.nro)}</b>, asema {vuorossa.asema + 1}</> : ''}</>
+                ) : vuorossa && (
+                  <>
+                    Vuorossa <b>{vuorossa.nro} {nimi(vuorossa.nro)}</b> · asema {vuorossa.asema + 1} ·{' '}
+                    {sarja === 2 ? <b>tupla, kiekko {kohta.i - vuorossa.alku + 1}/2</b> : 'yksittäinen'}
+                  </>
+                )}
+              </div>
+              {/* Häiriö ja varoitus piilossa: tilarivin pyyhkäisy ylös tai kahva tuo isot napit (ei vahinkopainalluksia). */}
+              <VetoKahva auki={tapahtumaNapit && Boolean(tilanne)} disabled={!tilanne} onClick={() => setTapahtumaNapit((v) => !v)} locale={locale} />
             </div>
             <div className="grid grid-cols-[1fr_2fr_2fr] gap-2">
               <button type="button" className="flex h-14 flex-col items-center justify-center rounded-lg border-2 border-slate-400 font-semibold active:bg-slate-200 disabled:opacity-30 sm:h-20" disabled={!edellinen} onClick={peruViimeisin}>
                 <span className="text-lg leading-tight">PERU</span>
-                {edellinen && <span className="text-[11px] font-normal leading-tight text-slate-600">{edellinen.nro}: {edellinen.merkki === 'X' ? 'osuma' : edellinen.merkki === 'O' ? 'nolla' : 'tyhjä'}</span>}
+                {edellinen && <span className="text-[11px] font-normal leading-tight text-slate-600">{edellinen.nro}: {edellinen.tapahtuma || (edellinen.merkki === 'X' ? 'osuma' : edellinen.merkki === 'O' ? 'nolla' : 'tyhjä')}</span>}
               </button>
               <button type="button" className="h-14 rounded-lg bg-red-700 text-2xl font-bold text-white active:bg-red-900 disabled:opacity-30 sm:h-20" disabled={!tilanne} onClick={() => merkitseKohta('O')}>
                 NOLLA
@@ -1186,7 +1325,8 @@ function OhjelmaEditori({ alku, kisanArvo, kisanOhjelma, sarake, onTallenna, onP
 
 function Valikko({
   ohjelma, onMuokkaaOhjelmaa, onHaeNumero, onVaihdaRata, onKorjaa, aanet, onAanet, nollaAani, onNollaAani, onTyhjenna,
-  hereilla, lataus, viimeksi, tallennus, asennus, onKopioiKoodi, onLataaLoki, laitteenNimi: nimi, onLuovuta, onSiirra, onPaperille
+  hereilla, lataus, viimeksi, tallennus, asennus, onKopioiKoodi, onLataaLoki, laitteenNimi: nimi, onLuovuta, onSiirra,
+  napit, onNapit, onPaperille
 }) {
   const [nro, setNro] = useState('');
   return (
@@ -1226,6 +1366,7 @@ function Valikko({
           ))}
         </div>
       )}
+      <NapitAsetus napit={napit} onNapit={onNapit} />
       <div className="flex items-center justify-between gap-2">
         <span>Ohjelma: <b>{ohjelma || '–'}</b></span>
         <button type="button" className="rounded border border-slate-400 px-3 py-2" onClick={onMuokkaaOhjelmaa}>Muuta</button>
@@ -1268,6 +1409,18 @@ function Valikko({
           Tyhjennä rata laitteelta (testiversio)
         </button>
       )}
+    </div>
+  );
+}
+
+// Korjaustilan kiekkovalikon tuomarinapit: varoitus ja kiekon tapahtumien poisto.
+function TuomioNapit({ tapahtumat, i, onValitse, locale }) {
+  const txt = haeTekstit('kirjausTapahtumat', locale);
+  const omat = kiekonTapahtumat(tapahtumat, i);
+  return (
+    <div className="mt-1 grid grid-cols-2 gap-2 text-sm">
+      <button type="button" className="rounded bg-purple-700 py-1.5 font-semibold text-white active:bg-purple-900" onClick={() => onValitse('V')}>{txt.varoitus}</button>
+      <button type="button" className="rounded border border-slate-400 py-1.5 disabled:opacity-30" disabled={omat.length === 0} onClick={() => onValitse('poista')}>{txt.poistaMerkinnat}</button>
     </div>
   );
 }
