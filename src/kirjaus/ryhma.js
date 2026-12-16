@@ -120,9 +120,11 @@ function compakPisteet(layout) {
 // Ryhmän järjestys Compak-layoutiin: aloittaja siirtyy yhdellä per layoutin kierros (kuten muissa ryhmälajeissa).
 // Järjestykseen kuuluvat myös ne, joilla on jo merkintöjä tällä layoutilla (kortit), vaikka heidät on siirretty
 // ryhmästä kesken layoutin: muiden asemat eivät silloin vaihdu kesken kierron.
-export function compakLayout(layout, ampujat, kortit = {}) {
+// Keskeyttänyt (keskeyttaneet) jää pois layouteilta, joilla hänellä ei ole merkintöjä: myöhemmällä layoutilla ryhmä
+// kiertää ilman häntä, eikä hänen asemansa jää tyhjäksi. Kesken layoutin keskeyttänyt pitää paikkansa sillä layoutilla.
+export function compakLayout(layout, ampujat, kortit = {}, keskeyttaneet = []) {
   if (!layout?.compak) return layout;
-  const nrot = new Set(ampujat.map((a) => a.nro));
+  const nrot = new Set(ampujat.map((a) => a.nro).filter((nro) => !keskeyttaneet.includes(nro)));
   for (const k of Object.values(kortit || {})) {
     if (k?.layout === layout.nro && Number.isInteger(k.nro) && /[XO]/.test(k.merkit || '')) nrot.add(k.nro);
   }

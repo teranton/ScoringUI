@@ -97,3 +97,14 @@ test('kesken layoutin ryhmästä siirretty pitää paikkansa, jos hänellä on m
   assert.equal(compakAsema(l, 0, 4), 3);
   assert.equal(compakAsema(compakLayout(RATA, ilman), 0, 4), 2);
 });
+
+test('keskeyttänyt jää pois seuraavan layoutin kierrosta, mutta pitää paikkansa layoutilla, jolla hänellä on merkintöjä', () => {
+  let t = tila();
+  t = merkitse(t, RATA, { nro: 3, i: 10 }, 'X', 1);
+  const kesken = compakLayout(RATA, kuusi, t.kortit, [3]);
+  assert.equal(compakAsema(kesken, 0, 3), 2);
+  const seuraava = compakLayout({ ...RATA, nro: 3 }, kuusi, t.kortit, [3]);
+  assert.equal(compakAsema(seuraava, 0, 3), null);
+  assert.deepEqual([1, 2, 4, 5, 6].map((nro) => compakAsema(seuraava, 0, nro)), [0, 1, 2, 3, 4]);
+  assert.equal(vaiheet(seuraava).length, 6);
+});
