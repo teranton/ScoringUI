@@ -53,7 +53,12 @@ const TEKSTIT = jaadyta({
       lastScore: 'viimeisin merkintä',
       onPaper: 'Rata jatkuu paperikorteilla{aika}. Tulokset tulevat tulossivulle kilpailutoimiston kautta.',
       unfinishedOnMobile: 'Mobiilissa kesken jääneet kortit',
-      finishedOnPaper: 'Paperilla'
+      finishedOnPaper: 'Paperilla',
+      layout: 'Layout',
+      squad: 'Ryhmä',
+      finishedSquads: 'Ampuneet ryhmät',
+      allSquadsDone: 'Kaikki layoutin ryhmät ovat ampuneet.',
+      noSquads: 'Layoutin aikataulusta ei löytynyt ryhmiä.'
     },
     kisaStatus: {
       kaynnissa: 'Käynnissä',
@@ -418,7 +423,12 @@ const TEKSTIT = jaadyta({
       lastScore: 'last score',
       onPaper: 'This layout continues on paper cards{aika}. Results reach the results page through the office.',
       unfinishedOnMobile: 'Cards left unfinished on the mobile device',
-      finishedOnPaper: 'On paper'
+      finishedOnPaper: 'On paper',
+      layout: 'Layout',
+      squad: 'Squad',
+      finishedSquads: 'Finished squads',
+      allSquadsDone: 'Every squad has finished this layout.',
+      noSquads: 'No squads found in this layout’s timetable.'
     },
     kisaStatus: {
       kaynnissa: 'Ongoing',

@@ -355,7 +355,7 @@ A squad code (payload `r` = squad number instead of `c`; ScoringLib lists them a
   The holder is the layout's row in `MOBIILI_LAITTEET` (same PIN and paper column as a Compak line device, `TÄYDENNYKSET`
   keyed `"<layout>:<NRO>"`, no `MOBIILI Rata N` tab); its saves accept any main-tab shooter with a squad on its own
   layout only (`EI RYHMÄÄ PÄÄSIVULLA` otherwise), with the shooter's squad in `RYHMÄ`. No `MOBIILI_RYHMAT` rows. The
-  public "Radat live" tab is not shown for such a sheet; station targets come from `MOBIILI Layout N`.
+  public "Radat live" tab shows such a sheet by layout (see "Public live view"); station targets come from `MOBIILI Layout N`.
 - `Aikataulu*` (every tab whose name starts with `Aikataulu`, in tab order): the group timetable's header row with
   `Start` and layout names, then time rows with `Ryhmä N` cells, gives each layout's round and start time for the squad.
   The squad is the first number in the cell. With ScoringLib's `ALOITUSTAPA` = `ASEMILTA` (squads start on every stand)
@@ -409,6 +409,13 @@ the finished shooters). It reads with the reader account through `api/kisa.js`, 
 keeps Google reads at a few per minute per layout whatever the number of viewers; it is about 15–30 s behind the device.
 The signed entry link is never the public link.
 
+Compak by squads (`AIKATAULU_MALLI` = `GROUPS`, `src/LiveLayoutit.jsx`, `src/utils/layoutLive.js`): the tab polls every
+Compak layout's `MOBIILI Layout N` and `MOBIILI_LAITTEET` in one request and shows by default the layout with the latest
+`PÄIVITETTY`. Squads come in the layout's timetable order (as on the layout phone), shooters from the cards' `RYHMÄ`.
+The last squad with a marked card is shooting until all its cards are complete or `HYVÄKSYTTY`; earlier squads count as
+finished (a retired shooter's card stays incomplete). Then the next squad and its time from the timetable (only when the
+timetable is public), and the finished squads, newest first. `PAPERILLA` on the layout's row shows the paper notice.
+
 - The competition page's live request adds `MOBIILI_LAITTEET`; the tab polls `MOBIILI Rata N` + `MOBIILI_LAITTEET`
   every 15 s while visible. Both are served **only with these columns** (by header, others dropped in
   `api/_lib/sheetsData.js` `julkisetSarakkeet`, also in every cache and snapshot): `MOBIILI Rata N`: `NRO`, `NIMI`,
@@ -437,8 +444,8 @@ targets (hidden by default): from the squad phone's card (Sporting / FITASC / ES
   read when a shooter's card is opened, and only stations with targets on a card can be tapped.
 - When a shooter's card or a station is opened, the page reads `MOBIILI Layout 1`..`MOBIILI Layout 8` and/or
   `MOBIILI Rata 1`..`MOBIILI Rata N` (N = the competition's result columns, at most 24; 12 tabs per request, missing
-  tabs are skipped), again at most once a minute. Served columns: `NRO`, `NIMI`, `ASEMA <k>` and the targets `<k>/<i>`
-  (`LAITE`, `VERSIO`, `RYHMÄ`, `HYVÄKSYTTY`, `KUITATUT` are dropped), and for `MOBIILI Rata N` as in the live view.
+  tabs are skipped), again at most once a minute. Served columns: `NRO`, `NIMI`, `PÄIVITETTY`, `RYHMÄ`, `HYVÄKSYTTY`,
+  `ASEMA <k>` and the targets `<k>/<i>` (`LAITE`, `VERSIO`, `KUITATUT`, `TAPAHTUMAT` are dropped), and for `MOBIILI Rata N` as in the live view.
 - `Tulokset Y` has no shooter number, so the card is matched by name (trimmed, spaces collapsed, case and U+200B ignored);
   a name on two card numbers, or twice in `Tulokset Y`, is not shown. Station k is result column k. When the result differs from the card's hits, both
   are shown. An incomplete card with a result says the mobile card is unfinished and shows the result (e.g. from a paper card).

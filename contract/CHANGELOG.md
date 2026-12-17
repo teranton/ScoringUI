@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Radat live for Compak by squads: the public live tab now also shows a `GROUPS` Compak sheet by layout from
+  `MOBIILI Layout N` (squad shooting, next squad, finished squads). The API now also serves that tab's `PÄIVITETTY`,
+  `RYHMÄ` and `HYVÄKSYTTY` columns. No sheet change.
+
 - Compak by squads: in a Compak sheet `AIKATAULU_MALLI` = `GROUPS` (existing key) now means squads shoot each layout in
   squad rotation with a squad phone. The squad phone reads `RATAn_OHJELMA` as the Compak program in that case. Cards go to
   `MOBIILI Layout N` as for other squad types. No new key: the stand-5 wait (by the rule book the
