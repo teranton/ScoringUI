@@ -15,7 +15,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   aloitusAsema, aloitusLayout, ampujanVali, asemaJarjestys, compakLayout, onCompak, vaiheAmmuttu, vaiheet, vaiheenJarjestys, vaiheKiekolle, asemaKesken, asemaKuitattu, asemanSiirto, kierrata, kuittaaAsema, kohdanOsa, pisteet, pisteKiekolle, seuraavaAsema, korttiAvain, kuittaa, lahettamattomat,
   layoutHyvaksytty, layoutJarjestys, ryhmatKorteista, layoutinTila, napinToimenpide, merkitOf, merkitse, osumat, otaTaydennykset, peru, seuraavaKohta, sovitaPituudet, taytetyt,
-  hairio, hairioVali, muutaTapahtumia, tapahtumatOf, varoitus, yhdistaPalvelimelta
+  hairio, hairioVali, muunLayoutinLahetettavat, muunLayoutinVastaus, muutaTapahtumia, tapahtumatOf, varoitus, yhdistaPalvelimelta
 } from './ryhma.js';
 import {
   OLETUS_HAIRIORAJA, hairiot, jasennaTapahtumat, kiekonKorostus, kiekonSelite, kiekonTapahtumat, korostusNimi, korostusTyyli, poista, taynna, taynnaViesti, varoitukset
@@ -274,12 +274,48 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi', layoutNro 
     }
   }, [koodi, kysely, laite]);
 
+  // Layoutin puhelin: aiempien layoutien lähettämättömät kortit. Puhelin voi siirtyä seuraavalle layoutille ilman
+  // yhteyttä (vaihdaLayout kysyy, mutta kirjaaja jatkaa), eikä valmista layoutia yleensä avata uudelleen, joten sen viimeiset
+  // kortit lähtevät tästä. Kunkin layoutin tila luetaan ja kirjoitetaan varastoon (varasto.js, uudempi kopio voittaa).
+  const lahetaMuutLayoutit = useCallback(async () => {
+    for (const m of tilaRef.current.avaus?.muut || []) {
+      if (m.nro === layoutNro) continue;
+      const avain = `g${m.nro}`;
+      const paikallinen = lueRata(info.sheetId, avain);
+      const kopio = await lueRataTietokannasta(info.sheetId, avain);
+      const t = kopio && (kopio.jarjestys || 0) > (paikallinen.jarjestys || 0) ? kopio : paikallinen;
+      const lahetetyt = muunLayoutinLahetettavat(t);
+      if (lahetetyt.length === 0) continue;
+      const res = await fetch(`/api/kirjaus?toiminto=tallenna&layout=${m.nro}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${koodi}` },
+        body: JSON.stringify({ laite, haltija: t.haltija, kortit: lahetetyt })
+      });
+      const data = await res.json().catch(() => ({}));
+      const uusi = muunLayoutinVastaus(t, lahetetyt, res.status, data);
+      if (uusi === t) continue;
+      tallennaRata(info.sheetId, avain, uusi);
+      await tallennaRataTietokantaan(info.sheetId, avain, { tila: uusi, koodi, laite, nimet: {}, layout: m.nro });
+    }
+  }, [info, koodi, laite, layoutNro]);
+
   const laheta = useCallback(async () => {
     if (lahettaaRef.current) return;
     if (document.visibilityState === 'hidden' && taustaRef.current) return;
     const { avaus: avattu, haltija, korvattu, luovutettu } = tilaRef.current;
     if (korvattu || luovutettu || !avattu) return;
     const lahetetyt = lahettamattomat(tilaRef.current.kortit, 60, avattu.layoutit);
+    // Oman layoutin kortit ensin; kun niitä ei ole, aiempien layoutien jääneet (verkkovirhe näkyy seuraavassa lähetyksessä).
+    if (lahetetyt.length === 0 && layoutTila && haltija) {
+      lahettaaRef.current = true;
+      try {
+        await lahetaMuutLayoutit();
+      } catch {
+        // Ei yhteyttä: yritetään seuraavalla kierroksella.
+      } finally {
+        lahettaaRef.current = false;
+      }
+    }
     if (lahetetyt.length === 0 && (!haltija || Date.now() - tarkistettuRef.current < TARKISTUS_VALI_MS)) return;
     if (!haltija) {
       if (avattu.haltija?.vapaa) await otaRyhma();
@@ -326,7 +362,7 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi', layoutNro 
     } finally {
       lahettaaRef.current = false;
     }
-  }, [koodi, kysely, laite, otaRyhma]);
+  }, [koodi, kysely, laite, otaRyhma, layoutTila, lahetaMuutLayoutit]);
 
   // Layoutin puhelimessa näkymä on valitun ryhmän: avaus ryhmän ampujilla ja layoutilla, jonka kierros on ryhmän oma
   // (aloitusjärjestys). Valitsematta ensimmäinen ryhmä, jonka layout ei ole hyväksytty.

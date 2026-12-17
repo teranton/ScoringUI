@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   aloitusAsema, aloitusLayout, asemaJarjestys, asemanSiirto, asemanVali, asemaKuitattu, kuittaaAsema, kohdanOsa, pisteet, pisteKiekolle, seuraavaAsema, kierrata, korttiAvain, kuittaa, lahettamattomat,
-  layoutHyvaksytty, layoutJarjestys, napinToimenpide, layoutinTila, merkitOf, merkitse, otaTaydennykset, peru, seuraavaAmpuja, seuraavaKohta, sovitaPituudet, yhdistaPalvelimelta
+  layoutHyvaksytty, layoutJarjestys, napinToimenpide, layoutinTila, merkitOf, merkitse, muunLayoutinLahetettavat, muunLayoutinVastaus, otaTaydennykset, peru, seuraavaAmpuja, seuraavaKohta, sovitaPituudet, yhdistaPalvelimelta
 } from './ryhma.js';
 
 const L1 = { nro: 1, nimi: 'Metsä', asemat: [{ sarake: 1, id: '1', kohteita: 2 }, { sarake: 2, id: '2', kohteita: 3 }], kohteita: 5 };
@@ -251,4 +251,24 @@ test('ulkoisen napin tulkinta: lyhyt OSUMA merkitsee, pitkä hyväksyy', () => {
   assert.equal(t({ toiminto: 'HYVAKSY', seuraavaAsema: 0 }), 'asema');
   assert.equal(t({ toiminto: 'HYVAKSY', seuraavaLayout: { nro: 2 }, layoutKuitattu: false }), null, 'hyväksymätön asema jää: ei seuraavaa layoutia');
   assert.equal(t({ toiminto: 'HYVAKSY', seuraavaLayout: { nro: 2 }, layoutKuitattu: true }), 'layout');
+});
+
+test('muunLayoutinLahetettavat ja muunLayoutinVastaus: aiemman layoutin jääneet kortit', () => {
+  const layout = { nro: 1, kohteita: 25, asemat: [{ sarake: 1, id: '1', kohteita: 25 }], compak: { sarjat: [1, 1, 1, 2] } };
+  const kortti = { layout: 1, nro: 7, merkit: 'X'.repeat(25), versio: 5, lahetetty: false, kuitatut: ['1', '2', '3', '4', '5'], hyvaksytty: 4 };
+  const t = { haltija: 'h1', avaus: { layoutit: [layout] }, kortit: { '1:7': kortti }, jarjestys: 3 };
+  const lahetetyt = muunLayoutinLahetettavat(t);
+  assert.equal(lahetetyt.length, 1);
+  assert.equal(lahetetyt[0].jako, '25');
+  // Ei haltijaa, korvattu tai paperilla: ei lähetetä (lähtevät, kun layout avataan).
+  assert.deepEqual(muunLayoutinLahetettavat({ ...t, haltija: null }), []);
+  assert.deepEqual(muunLayoutinLahetettavat({ ...t, korvattu: { nimi: 'x' } }), []);
+  assert.deepEqual(muunLayoutinLahetettavat({ ...t, paperilla: 'aika' }), []);
+  const ok = muunLayoutinVastaus(t, lahetetyt, 200, { tallennetut: [{ layout: 1, nro: 7 }] });
+  assert.equal(ok.kortit['1:7'].lahetetty, true);
+  assert.equal(ok.jarjestys, 4);
+  const korvattu = muunLayoutinVastaus(t, lahetetyt, 409, { korvattu: true, haltija: { nimi: 'Puhelin 2' } });
+  assert.equal(korvattu.haltija, null);
+  assert.equal(korvattu.korvattu.nimi, 'Puhelin 2');
+  assert.equal(muunLayoutinVastaus(t, lahetetyt, 502, {}), t);
 });

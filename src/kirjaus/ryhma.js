@@ -567,3 +567,27 @@ export function ryhmatKorteista(ryhmat, kortit, korttiRyhmat, layoutNro) {
   });
   return muuttui ? tulos : ryhmat;
 }
+
+// Layoutin puhelin: toisen (aiemman) layoutin tallessa oleva tila, jonka kortit jäivät lähettämättä, kun puhelin siirtyi
+// seuraavalle layoutille ilman yhteyttä. Auki oleva layout lähettää ne (RyhmaKirjaus.jsx lahetaMuutLayoutit), koska
+// kirjaaja ei yleensä avaa valmista layoutia uudelleen. Palauttaa lähetettävät kortit tai [] (ei haltija, korvattu,
+// luovutettu tai paperilla: niiden kortit lähtevät vasta, kun layout avataan).
+export function muunLayoutinLahetettavat(t) {
+  if (!t?.haltija || t.korvattu || t.luovutettu || t.paperilla || !t.avaus || !t.kortit) return [];
+  return lahettamattomat(t.kortit, 60, t.avaus.layoutit || []);
+}
+
+// Toisen layoutin tallennuksen vastaus sen tilaan: lähetetyt lähetetyiksi (kuittaa), korvattu (toinen puhelin otti
+// layoutin PIN-koodilla) haltijatta. Muu virhe ei muuta tilaa (yritetään myöhemmin). jarjestys kasvaa, jotta
+// varasto.js:n uudempi kopio voittaa.
+export function muunLayoutinVastaus(t, lahetetyt, status, data = {}) {
+  if (status === 409 && data.korvattu) {
+    const h = data.haltija || {};
+    return {
+      ...t, haltija: null, jarjestys: (t.jarjestys || 0) + 1,
+      korvattu: { nimi: h.nimi || '', otettu: h.otettu || '', vapaa: Boolean(h.vapaa), kirjattu: data.kirjattu || 0, taydennetty: data.taydennetty || 0 }
+    };
+  }
+  if (status !== 200) return t;
+  return { ...t, kortit: kuittaa(t.kortit, lahetetyt, data), jarjestys: (t.jarjestys || 0) + 1 };
+}

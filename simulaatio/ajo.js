@@ -25,6 +25,8 @@ export const SALAISUUS = 'simulaatio-salaisuus-joka-on-riittavan-pitka';
 export const SHEET_ID = '1simulaatioKisaAbcdefghijklmnopqrstuvwxyz01';
 
 let nykyinen = null;
+// Ajossa oleva simulaatio (googleAuth-korvike lukee siitä taulukon ja kirjuritilien määrän).
+export const asetaNykyinen = (sim) => { nykyinen = sim; };
 let ymparisto = null;
 
 // Moduulien korvaus (Google ja rekisteri) ja palvelinilmentymät. Kutsutaan kerran prosessissa ennen ajoja.
@@ -76,7 +78,7 @@ export async function valmisteleYmparisto({ instansseja = 3 } = {}) {
   return ymparisto;
 }
 
-function kutsuKasittelijaa(kasittelija, { method, toiminto, koodi, headers = {}, body }) {
+export function kutsuKasittelijaa(kasittelija, { method, toiminto, koodi, headers = {}, body, kysely = {} }) {
   const res = {
     statusCode: 0, body: null,
     setHeader() {},
@@ -85,7 +87,7 @@ function kutsuKasittelijaa(kasittelija, { method, toiminto, koodi, headers = {},
     end() { return this; }
   };
   // JSON-kierros: laite lähettää tekstinä, palvelin vastaa tekstinä.
-  const req = { method, query: { toiminto }, headers: { authorization: `Bearer ${koodi}`, ...headers }, body: body === undefined ? undefined : JSON.parse(JSON.stringify(body)) };
+  const req = { method, query: { toiminto, ...kysely }, headers: { authorization: `Bearer ${koodi}`, ...headers }, body: body === undefined ? undefined : JSON.parse(JSON.stringify(body)) };
   return kasittelija(req, res).then(() => ({ status: res.statusCode, data: JSON.parse(JSON.stringify(res.body)) }));
 }
 

@@ -142,9 +142,9 @@ export class MuistiTaulukko {
     const valueRanges = u.searchParams.getAll('ranges').map((alue) => {
       const { tab, alku, loppu, sarake, alkuSarake, loppuSarake } = alueenTiedot(alue);
       const t = this.valilehdet[tab];
-      // Kuten Sheets API: puuttuva välilehti kaataa koko luvun, samoin alue yli ruudukon.
+      // Kuten Sheets API: puuttuva välilehti kaataa koko luvun. Luku yli ruudukon leveyden ei ole virhe (Google palauttaa
+      // olemassa olevat solut: joulukisan 36 sarakkeen MOBIILI Layout 1 luettiin alueella A:JZ), kirjoitus on.
       if (!t) throw googleVirhe(400, `Unable to parse range: ${tab}`);
-      if (t.sarakkeita && loppuSarake !== null && loppuSarake >= t.sarakkeita) throw googleVirhe(400, `Range ('${tab}'!...) exceeds grid limits. Max rows: 1000, max columns: ${t.sarakkeita}`);
       const rivit = t.rivit.slice(alku - 1, loppu ?? undefined);
       if (sarake !== null) {
         const v = muotoile(rivit[0]?.[sarake]);

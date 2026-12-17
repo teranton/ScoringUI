@@ -2,17 +2,19 @@
 // PIN-vaihdot, luovutukset, QR-siirrot, paperi, keskeytykset, Googlen virheet, kadonneet vastaukset, kellojen erot).
 // Virheellinen ajo tulostaa siemenen, jolla sen voi toistaa.
 //   npm run simuloi -- --siemenet 1-50 [--radat 2] [--ampujia 24] [--kierroksia 1] [--kirjureita 1] [--raportti]
+// --joulukisa: NoSA:n joulukisa (Compak ryhmittäin, layoutin puhelin, simulaatio/joulukisa.js ja ryhmittain.js).
 import { mock } from 'node:test';
 import { Simulaatio, valmisteleYmparisto } from './ajo.js';
+import { RyhmittainSimulaatio } from './ryhmittain.js';
 import { satunnainen } from './kisa.js';
 
 const MIN = 60 * 1000;
 
 function argumentit(argv) {
-  const a = { siemenet: '1-20', radat: 2, ampujia: 24, kierroksia: 1, kirjureita: 1, raportti: false };
+  const a = { siemenet: '1-20', radat: 2, ampujia: 24, kierroksia: 1, kirjureita: 1, raportti: false, joulukisa: false };
   for (let i = 0; i < argv.length; i++) {
     const nimi = argv[i].replace(/^--/, '');
-    if (nimi === 'raportti') a.raportti = true;
+    if (nimi === 'raportti' || nimi === 'joulukisa') a[nimi] = true;
     else a[nimi] = /^\d+$/.test(argv[i + 1]) ? Number(argv[++i]) : argv[++i];
   }
   const [alku, loppu] = String(a.siemenet).split('-').map(Number);
@@ -78,9 +80,54 @@ export function satunnainenKasikirjoitus(siemen, radat, kesto = 70 * MIN) {
   return { kasikirjoitus, kuvaukset, asetukset };
 }
 
+// Joulukisan häiriöt (kellonajat kisan minuutteina, 18.00–21.45): 0–3 tapahtumaa, eivät päällekkäin.
+export function satunnainenJoulukisa(siemen) {
+  const rnd = satunnainen(siemen * 15485863 + 11);
+  const valitse = (lista) => lista[Math.floor(rnd() * lista.length)];
+  const kello = (min) => `${Math.floor(min / 60)}.${String(Math.floor(min % 60)).padStart(2, '0')}`;
+  const kasikirjoitus = [];
+  const kuvaukset = [];
+  let aika = 18 * 60 + Math.floor(rnd() * 60);
+  const maara = Math.floor(rnd() * 4);
+  for (let n = 0; n < maara && aika < 21 * 60 + 40; n++) {
+    const tyyppi = valitse(['verkko', 'verkko', 'pin', 'pin-vaarin', 'luovutus', 'keskeytys']);
+    const t = aika;
+    if (tyyppi === 'verkko') {
+      const pituus = 2 + Math.floor(rnd() * 30);
+      kasikirjoitus.push({ aika: t, kuvaus: 'ilman verkkoa', toimi: async (sim) => sim.verkko(false) });
+      kasikirjoitus.push({ aika: t + pituus, kuvaus: 'verkko palaa', toimi: async (sim) => sim.verkko(true) });
+      aika += pituus;
+    } else if (tyyppi === 'pin' || tyyppi === 'pin-vaarin') {
+      const palaa = rnd() < 0.7 ? Math.floor((1 + rnd() * 30) * MIN) : null;
+      const uudelleenkaynnistys = rnd() < 0.5;
+      kasikirjoitus.push({ aika: t, kuvaus: 'puhelin ilman verkkoa (hajoaa)', toimi: async (sim) => sim.verkko(false) });
+      if (tyyppi === 'pin-vaarin') kasikirjoitus.push({ aika: t + 0.1, kuvaus: 'väärä merkintä', toimi: async (sim) => sim.vaaraMerkinta() });
+      kasikirjoitus.push({ aika: t + 1, kuvaus: 'PIN-vaihto', toimi: async (sim) => sim.vaihdaPinilla({ palaaMs: palaa, uudelleenkaynnistys }) });
+      aika += 2;
+    } else if (tyyppi === 'luovutus') {
+      kasikirjoitus.push({ aika: t, kuvaus: 'luovutus', toimi: async (sim) => sim.luovuta() });
+    } else {
+      kasikirjoitus.push({
+        aika: t, kuvaus: 'ampuja keskeyttää',
+        toimi: async (sim) => {
+          const n = sim.k.puhelin.nakyma();
+          if (n.kohta && n.kirjausNakyvissa) sim.keskeyta(n.kohta.nro);
+        }
+      });
+    }
+    kuvaukset.push(`${kello(t)} ${tyyppi}`);
+    aika += 5 + Math.floor(rnd() * 40);
+  }
+  const asetukset = {
+    googleVirheet: rnd() < 0.5 ? { kiintio: rnd() * 0.03, palvelin: rnd() * 0.03 } : {},
+    kadonneetVastaukset: rnd() < 0.5 ? rnd() * 0.05 : 0
+  };
+  return { kasikirjoitus, kuvaukset, asetukset };
+}
+
 async function main() {
   const a = argumentit(process.argv.slice(2));
-  mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-19T07:00:00Z') });
+  mock.timers.enable({ apis: ['Date'], now: Date.parse(a.joulukisa ? '2026-12-22T15:50:00Z' : '2026-12-19T07:00:00Z') });
   await valmisteleYmparisto();
   // Palvelimen omat lokirivit (Googlen virheet, kirjuritilit) pois tulosteesta.
   const virhe = console.error;
@@ -88,8 +135,10 @@ async function main() {
   const varoitus = console.warn;
   let epaonnistuneet = 0;
   for (const siemen of a.siemenLista) {
-    const { kasikirjoitus, kuvaukset, asetukset } = satunnainenKasikirjoitus(siemen, a.radat * a.kierroksia);
-    const sim = new Simulaatio({ siemen, radat: a.radat, ampujia: a.ampujia, kierroksia: a.kierroksia, kirjureita: a.kirjureita, ...asetukset });
+    const { kasikirjoitus, kuvaukset, asetukset } = a.joulukisa ? satunnainenJoulukisa(siemen) : satunnainenKasikirjoitus(siemen, a.radat * a.kierroksia);
+    const sim = a.joulukisa
+      ? new RyhmittainSimulaatio({ siemen, kirjureita: a.kirjureita, ...asetukset })
+      : new Simulaatio({ siemen, radat: a.radat, ampujia: a.ampujia, kierroksia: a.kierroksia, kirjureita: a.kirjureita, ...asetukset });
     console.error = () => {};
     console.info = () => {};
     console.warn = () => {};

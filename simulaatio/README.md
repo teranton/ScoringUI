@@ -15,11 +15,26 @@ kortit ja pääsivun tulokset vastaavat todellisia kiekkoja.
 - `tarkistus.js`: kortit, pääsivun tulokset (`SUORAAN`), lähettämättömät, linjan tila, `MOBIILI_LOKI` ja kiintiö.
   Ihmisen virheet ja suunnitellusti lokiin menevät ristiriidat erotetaan järjestelmän virheistä.
 
+Compak ryhmittäin (layoutin puhelin), NoSA:n joulukisa 22.12.2026:
+
+- `joulukisa.js`: kisan `KISANSPEKSIT`, `Aikataulu` ja pääsivu kuten taulukossa 17.12.2026 (nimet keksittyjä, tulokset
+  tyhjinä): 7 ryhmää, vapaat paikat 33 ja 36, RATA 1 klo 18.00 ja RATA 2 klo 20.05 samalla radalla.
+- `layoutPuhelin.js`: layoutin puhelin (`RyhmaKirjaus.jsx` layoutNro:lla). Komponentin johdetut arvot ja efektit on
+  kirjoitettu `ryhma.js`:n funktioilla (`nakyma`, `vakiinnuta`); pidä ne samoina kuin komponentissa. Jokaisen layoutin
+  tila on erikseen kuten puhelimen varastossa, ja vain auki oleva layout on näkyvissä.
+- `ryhmittain.js`: kirjaaja (ryhmä aloittaa aikataulun ajassa, virheet ja korjaukset, keskeyttänyt merkitään uudelleen
+  uudessa puhelimessa, ryhmä valmis → seuraava ryhmä → seuraava layout), häiriöt (verkko, PIN-vaihto, luovutus,
+  keskeytys) ja lopputarkistus (kortit, hyväksyntä, kortin ryhmä, pääsivun tulokset, vapaat paikat, lähettämättömät
+  kortit kaikilla layouteilla, loki).
+
 Ajo:
 
-- `npm test` ajaa skenaariot (`simulaatio.test.js`).
+- `npm test` ajaa skenaariot (`simulaatio.test.js`, `joulukisa.test.js`).
 - `npm run simuloi -- --siemenet 1-200 [--radat 4] [--ampujia 40] [--kierroksia 2] [--kirjureita 2] [--raportti]` ajaa
-  satunnaisia kisoja; virheellinen kertoo siemenen, jolla sen voi toistaa.
+  satunnaisia kisoja; virheellinen kertoo siemenen, jolla sen voi toistaa. `--joulukisa` ajaa joulukisaa satunnaisin
+  häiriöin.
 
-Ei vielä mukana: ryhmäpuhelin (Sporting / FITASC / ESP), ScoringLibin Tuo mobiilitulokset, julkinen Radat live -näkymä,
-selaimen palvelutyöntekijä ja taustalähetys, ja kahden radan peräkkäinen käyttö samalla puhelimella.
+Ei vielä mukana: ryhmäkoodin puhelin (Sporting / FITASC / ESP), layoutin puhelimen paperitila ja ryhmän kierron valinta
+(SUORAAN), ScoringLibin Tuo mobiilitulokset, julkinen Radat live -näkymä, selaimen palvelutyöntekijä ja taustalähetys.
+Simulaattori ei tiedä, missä ampuja oikeasti seisoo: se tarkistaa, että jokainen kiekko kirjataan oikealle ampujalle ja
+kiekolle, ei sitä, että puhelimen kierto vastaa radan kiertoa.
