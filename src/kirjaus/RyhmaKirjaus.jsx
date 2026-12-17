@@ -1132,7 +1132,7 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi', layoutNro 
                 </span>
               </div>
               {(() => {
-                // Compakissa koko kortti (5 asemaa × 5 kiekkoa): ammutut kiekot näkyvät, oma asema leveämpänä ja korostettuna.
+                // Compakissa koko kortti (5 asemaa × 5 kiekkoa): ammutut kiekot näkyvät, oma asema leveämpänä ja korostettuna, muut himmeinä.
                 // Muissa lajeissa aseman kiekot kuten ennen.
                 const ryhmat = compak
                   ? pisteet(layout).map((p) => ({ alku: p.alku, loppu: p.loppu, oma: Boolean(vali) && p.alku === vali.alku }))
@@ -1163,7 +1163,7 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi', layoutNro 
                   <div className={compak ? 'mt-1 flex gap-1' : 'mt-1 flex flex-wrap gap-1'}>
                     {ryhmat.map((g) => (
                       <div key={g.alku} style={compak ? { flex: g.oma ? 2 : 1 } : undefined}
-                        className={compak ? `flex min-w-0 gap-px rounded p-px ${g.oma ? 'bg-blue-100 ring-1 ring-blue-700' : 'bg-slate-50'}` : 'contents'}>
+                        className={compak ? `flex min-w-0 gap-px rounded p-px ${g.oma ? 'bg-blue-100 ring-1 ring-blue-700' : 'bg-slate-50 opacity-35 grayscale-[60%]'}` : 'contents'}>
                         {Array.from({ length: g.loppu - g.alku }, (_, k) => kiekko(g.alku + k, k, g.oma))}
                       </div>
                     ))}
