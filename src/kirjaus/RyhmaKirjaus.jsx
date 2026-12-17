@@ -1193,17 +1193,11 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi', layoutNro 
                 </div>
               );
             })}
-            {seuraavaLayout && (
-              <button type="button" className="self-start rounded border border-slate-400 px-3 py-2" onClick={() => (layoutTila ? valitseRyhma(seuraavaLayout.ryhma) : valitseLayout(seuraavaLayout.nro))}>
-                {layoutTila ? 'Seuraava ryhmä' : 'Seuraava layout'}: {seuraavaLayout.nimi}{seuraavaLayout.aika ? ` · ${seuraavaLayout.aika}` : ''}
+            {/* Layoutin puhelimessa seuraava ryhmä ja layout alapalkin isolla napilla. */}
+            {seuraavaLayout && !layoutTila && (
+              <button type="button" className="self-start rounded border border-slate-400 px-3 py-2" onClick={() => valitseLayout(seuraavaLayout.nro)}>
+                Seuraava layout: {seuraavaLayout.nimi}{seuraavaLayout.aika ? ` · ${seuraavaLayout.aika}` : ''}
               </button>
-            )}
-            {layoutTila && !seuraavaLayout && (
-              jatkoLayout ? (
-                <button type="button" className="self-start rounded bg-blue-800 px-3 py-2 font-semibold text-white" onClick={() => vaihdaLayout(jatkoLayout.nro)}>
-                  Kaikki ryhmät kirjattu. Jatka layoutille {jatkoLayout.nimi} ›
-                </button>
-              ) : <span className="text-sm text-slate-600">Kaikki ryhmät kirjattu. Muut layoutit ovat toisilla puhelimilla tai valmiita (☰).</span>
             )}
           </div>
         )}
