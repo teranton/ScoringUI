@@ -124,6 +124,10 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi', layoutNro 
   const [kopioLuettu, setKopioLuettu] = useState(false);
   const [tallennus, setTallennus] = useState({ ok: true, pysyva: false });
   const [valikko, setValikko] = useState(false);
+  // Layoutin puhelin: paluu koodin omalle layoutille, jos valittua layoutia ei enää ole (avauksen 409).
+  const paluuRef = useRef(null);
+  paluuRef.current = layoutTila && Number.isInteger(info.sarake) && layoutNro !== info.sarake && onLayout
+    ? () => onLayout(info.sarake) : null;
   const [suoraan, setSuoraan] = useState(() => (layoutTila ? lueSuoraan(info.sheetId) : []));
   const [lukittu, setLukittu] = useState(false);
   const [korjaustila, setKorjaustila] = useState(false);
@@ -208,16 +212,29 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi', layoutNro 
         const data = await res.json().catch(() => ({}));
         if (peruttu) return;
         if (!res.ok) {
+          // Puhelimen valitsemaa layoutia ei enää ole (layouteja vähennetty): takaisin koodin omalle layoutille.
+          if (res.status === 409 && paluuRef.current) {
+            paluuRef.current();
+            return;
+          }
           setLataus({ tila: 'virhe', viesti: data.error || `Virhe ${res.status}`, pysyva: res.status === 401 });
           return;
         }
         const korvattu = Boolean(tilaRef.current.haltija) && !data.haltija?.oma && !data.haltija?.tamaLaite;
         setTila((t) => {
           const kortit = sovitaPituudet(yhdistaPalvelimelta(t.kortit, data.kortit, { kaikki: true }), data.layoutit || [], t.avaus?.layoutit || []);
+          // Layoutin puhelin: taulukon kortin ryhmä, jos tällä puhelimella ei ole omaa (puhelin vaihtui kesken layoutin).
+          let korttiRyhmat = t.korttiRyhmat || {};
+          if (layoutTila) {
+            for (const k of data.kortit || []) {
+              const avain = korttiAvain(k.layout, k.nro);
+              if (Number.isInteger(k.ryhma) && /[XO]/.test(k.merkit || '') && korttiRyhmat[avain] == null) korttiRyhmat = { ...korttiRyhmat, [avain]: k.ryhma };
+            }
+          }
           // Taulukon paperitila, paitsi kun tämän puhelimen oma siirto paperille odottaa yhteyttä.
           const paperi = t.paperiPaikallinen ? {} : { paperilla: data.paperilla || '' };
           return {
-            ...taydennettyna({ ...t, avaus: data, kortit, ...paperi }, data.haltija?.oma ? data.taydennykset : null, data.layoutit),
+            ...taydennettyna({ ...t, avaus: data, kortit, korttiRyhmat, ...paperi }, data.haltija?.oma ? data.taydennykset : null, data.layoutit),
             ...(korvattu && lahettamattomat(t.kortit).length === 0 ? { haltija: null, korvattu: korvausTieto(data.haltija, 0) } : {})
           };
         });
@@ -227,7 +244,7 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi', layoutNro 
         if (!peruttu) setLataus({ tila: 'virhe', viesti: 'Ei yhteyttä', pysyva: false });
       });
     return () => { peruttu = true; };
-  }, [koodi, kysely, laite, latausKierros, kopioLuettu]);
+  }, [koodi, kysely, laite, latausKierros, kopioLuettu, layoutTila]);
 
   // Ottaa ryhmän tälle puhelimelle: vapaa suoraan, varattu kilpailutoimiston ryhmän PIN-koodilla.
   const otaRyhma = useCallback(async ({ pin = '' } = {}) => {
@@ -940,7 +957,9 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi', layoutNro 
 
   // Ryhmä jatkuu paperilla: kirjaus pysähtyy, kesken jääneet layoutit näytetään kopioitaviksi. Lähetys jatkuu taustalla.
   if (tila.paperilla) {
-    const kesken = jarjestys.flatMap((l) => ampujat.map((a) => ({ l, a, merkit: merkitOf(tila.kortit, l, a.nro) })))
+    // Layoutin puhelimessa kaikkien ryhmien kortit (ei vain valitun ryhmän).
+    const paperinAmpujat = layoutTila ? [...new Map(ryhmat.flatMap((r) => r.ampujat).map((a) => [a.nro, a])).values()] : ampujat;
+    const kesken = jarjestys.flatMap((l) => paperinAmpujat.map((a) => ({ l, a, merkit: merkitOf(tila.kortit, l, a.nro) })))
       .filter(({ merkit, a }) => !tila.keskeyttaneet.includes(a.nro) && taytetyt(merkit) > 0 && merkit.includes('-'));
     return (
       <main className="flex h-screen supports-[height:100dvh]:h-[100dvh] flex-col overflow-hidden bg-slate-100 text-slate-900">

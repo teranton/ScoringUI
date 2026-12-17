@@ -639,6 +639,12 @@ test('layoutin puhelin: ottaa layoutin, tallentaa kaikkien ryhmien kortit MOBIIL
   const avattu = await layoutKutsu({ laite: 'puhelin-1', haltija: h });
   assert.equal(avattu.body.haltija.oma, true);
   assert.deepEqual(avattu.body.kortit.map((k) => [k.nro, k.ryhma]), [[1, 1], [4, 2]]);
+  // Merkitty kortti pitää taulukon ryhmänsä, vaikka ampuja siirrettäisiin toiseen ryhmään kesken layoutin.
+  tab[4][6] = 1;
+  const siirto = await layoutKutsu({ method: 'POST', toiminto: 'tallenna', body: { laite: 'puhelin-1', haltija: h, kortit: [
+    { layout: 1, nro: 4, merkit: KOMPAK_MERKIT, versio: VERSIO + 1 }] } });
+  assert.equal(siirto.statusCode, 200, JSON.stringify(siirto.body));
+  assert.equal(taulukko['MOBIILI Layout 1'].rivit[4][6], 1);
 
   // Sama puhelin jatkaa layoutille 2 (vapaa): sama rivi kuin radalla, oma haltija-avain.
   const h2 = await otaLayout('puhelin-1', {}, 2);

@@ -723,7 +723,9 @@ async function tallennaRyhmakortit(request, sheetId, kohde, jasenyys, { laite, h
     const hyvaksytty = hyvaksynta(kortti.hyvaksytty, vanha);
     const jasen = ryhmassa.get(kortti.nro);
     requests.push(solut(tab, kortti.nro, 0, ryhmaKorttiRivi(layout, {
-      ...kortti, nimi: jasen.nimi, laite, aika, ryhma: jasen.ryhma, hyvaksytty
+      // Layoutin puhelin: merkitty kortti pitää ryhmänsä (kesken layoutin siirretty ampuja pysyy aloitusryhmänsä kierrossa).
+      ...kortti, nimi: jasen.nimi, laite, aika, hyvaksytty,
+      ryhma: kohde.layoutRyhmat && vanha?.ryhma && /[XO]/.test(vanha.merkit || '') ? vanha.ryhma : jasen.ryhma
     })));
     kirjattavat.push({ kortti, layout, vanha, hyvaksytty });
     tallennetut.push({ layout: layout.nro, nro: kortti.nro });
