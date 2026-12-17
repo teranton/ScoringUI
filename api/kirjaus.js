@@ -1023,6 +1023,23 @@ const kirjuriValitsin = () => {
 
 const TOIMINNOT = { avaa: 'GET', tallenna: 'POST', ota: 'POST', vapauta: 'POST', paperi: 'POST' };
 
+// Compak ryhmittäin: koodin layout vaihtuu vain saman radan layoutiksi (layoutienRadat), joten yhden radan koodilla ei kirjata
+// toisen radan layouteja. Radat muistetaan hetken kisaa kohden, ettei jokainen tallennus lue asetuksia.
+const RADAT_TTL_MS = 60 * 1000;
+const radatMuisti = new Map();
+async function samallaRadalla(request, sheetId, koodinLayout, layout) {
+  let tieto = radatMuisti.get(sheetId);
+  if (!tieto || Date.now() - tieto.aika > RADAT_TTL_MS) {
+    const perus = perusValilehdet(await metatiedot(request, sheetId));
+    if (!perus.speksit) return false;
+    const [speksit] = await batchGet(request, sheetId, [valilehtiAlue(perus.speksit)], 'FORMATTED_VALUE');
+    const { layoutit } = lueLayoutit(speksit);
+    tieto = { aika: Date.now(), radat: layoutienRadat(layoutit?.length || 0, speksiArvo(speksit, 'LAYOUT/PÄIVÄ'), speksiArvo(speksit, 'RATOJA_RINNAKKAIN')) };
+    radatMuisti.set(sheetId, tieto);
+  }
+  return tieto.radat[layout] !== undefined && tieto.radat[layout] === tieto.radat[koodinLayout];
+}
+
 export default async function handler(req, res) {
   const toiminto = String(req.query?.toiminto || '');
   if (!Object.hasOwn(TOIMINNOT, toiminto)) return laheta(res, 400, { error: 'Tuntematon toiminto' });
@@ -1039,6 +1056,9 @@ export default async function handler(req, res) {
     if (avain.ryhmittain && req.query?.layout !== undefined) {
       const layout = Number(req.query.layout);
       if (!Number.isInteger(layout) || layout < 1 || layout > MAKS_SARAKE) return laheta(res, 400, { error: 'Virheellinen layout' });
+      if (layout !== avain.sarake && !(await samallaRadalla(kirjuriValitsin()(avain.sheetId, avain.sarake), avain.sheetId, avain.sarake, layout))) {
+        return laheta(res, 403, { error: 'Layout on toisella radalla: skannaa sen radan koodi' });
+      }
       avain.sarake = layout;
     }
     // Rata tai ryhmä käyttää aina samaa kirjuritiliä, jotta kisan laitteet jakautuvat tilien kiintiöille.
@@ -1061,4 +1081,5 @@ export default async function handler(req, res) {
 // Testejä varten.
 export function tyhjennaKirjausMuisti() {
   metaMuisti.clear();
+  radatMuisti.clear();
 }

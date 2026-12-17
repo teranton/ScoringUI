@@ -564,7 +564,7 @@ function alustaCompakRyhmat() {
   taulukko = {
     KISANSPEKSIT: { id: 1, rivit: [
       ['KILPAILUTYYPPI', 'COMPAK'], ['AIKATAULU_MALLI', 'GROUPS'], ['RATA1_NIMI', 'Rata A'], ['RATA1_OHJELMA', 'SDD'], ['RATA2_NIMI', 'Rata B'],
-      ['LAYOUT/KISA', 2], ['AIKATAULURYHMAKOKO', 6],
+      ['LAYOUT/KISA', 2], ['AIKATAULURYHMAKOKO', 6], ['RATOJA_RINNAKKAIN', 1],
       ['', '', '', 'Asema', 'Maks'], ['', '', '', '1', 25], ['', '', '', '2', 25]
     ] },
     'OSALLISTUJAT+TULOKSET': { id: 2, rivit: [
@@ -602,14 +602,22 @@ test('layoutin puhelin: avaus antaa layoutin ryhmät aikataulun järjestyksessä
   ]);
   assert.deepEqual(res.body.layoutit.map((l) => [l.nro, l.compak.sarjat]), [[1, [1, 2, 2]]]);
   assert.deepEqual(res.body.muut.map((m) => [m.nro, m.vapaa]), [[1, true], [2, true]]);
-  // Ilman RATOJA_RINNAKKAIN layoutit ovat rinnakkain, kukin omalla radallaan.
-  assert.deepEqual(res.body.muut.map((m) => m.rata), [0, 1]);
+  // RATOJA_RINNAKKAIN 1: molemmat layoutit samalla radalla.
+  assert.deepEqual(res.body.muut.map((m) => m.rata), [0, 0]);
   assert.equal(res.body.haltija.vapaa, true);
 
   const toinen = await layoutKutsu({ laite: 'puhelin-1', layout: 2 });
   assert.equal(toinen.body.layoutNro, 2);
   assert.deepEqual(toinen.body.ryhmat.map((r) => [r.ryhma, r.kierros]), [[2, 0], [1, 1]]);
   assert.equal((await layoutKutsu({ laite: 'puhelin-1', layout: 0 })).statusCode, 400);
+  // Toisen radan layoutia ei avata tämän radan koodilla.
+  const p = taulukko.KISANSPEKSIT.rivit.findIndex((r) => r[0] === 'RATOJA_RINNAKKAIN');
+  taulukko.KISANSPEKSIT.rivit[p] = ['RATOJA_RINNAKKAIN', ''];
+  tyhjennaKirjausMuisti();
+  const toisenRadan = await layoutKutsu({ laite: 'puhelin-1', layout: 2 });
+  assert.equal(toisenRadan.statusCode, 403);
+  assert.match(toisenRadan.body.error, /toisella radalla/);
+  assert.equal((await layoutKutsu({ laite: 'puhelin-1' })).statusCode, 200, 'koodin oma layout aukeaa');
 });
 
 test('layoutin puhelin: ottaa layoutin, tallentaa kaikkien ryhmien kortit MOBIILI Layout N -välilehdelle, jatkaa seuraavalle', async () => {

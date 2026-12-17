@@ -691,12 +691,14 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi', layoutNro 
     : layout ? jarjestys.find((l) => l.nro !== layout.nro && !layoutHyvaksytty(l, ampujat, tila.kortit, tila.keskeyttaneet)) : null;
   // Layout valmis kaikille ryhmille: puhelin jatkaa seuraavalle vapaalle layoutille (sama rata, seuraava layout), ensin
   // numerojärjestyksessä tämän jälkeen, sitten ennen tätä. Toisen puhelimen tai paperilla olevaa layoutia ei tarjota.
-  const muutLayoutit = layoutTila ? avausData?.muut || [] : [];
+  // Vain oman radan layoutit (palvelin ei anna kirjata toisen radan layouteja tämän radan koodilla).
+  const kaikkiLayoutit = layoutTila ? avausData?.muut || [] : [];
+  const omanRata = kaikkiLayoutit.find((m) => m.nro === layoutNro)?.rata;
+  const muutLayoutit = kaikkiLayoutit.filter((m) => omanRata == null || m.rata == null || m.rata === omanRata);
   // Seuraava vapaa layout samalla radalla (RATOJA_RINNAKKAIN: toisen radan layoutit kuuluvat sen puhelimelle).
-  const omaRata = muutLayoutit.find((m) => m.nro === layoutNro)?.rata;
   const jatkoLayout = layoutTila && !seuraavaRyhma
     ? [...muutLayoutit.filter((m) => m.nro > layoutNro), ...muutLayoutit.filter((m) => m.nro < layoutNro)]
-      .find((m) => (m.vapaa || m.tamaLaite) && !m.paperilla && (omaRata == null || m.rata == null || m.rata === omaRata)) || null
+      .find((m) => (m.vapaa || m.tamaLaite) && !m.paperilla) || null
     : null;
   // Hyväksynnän vahvistuksen avain: aseman merkit ja keskeyttäneet, joten vahvistus raukeaa, jos tulokset muuttuvat.
   const vahvistusAvain = layout ? [layout.nro, asema, tila.keskeyttaneet.join(','),

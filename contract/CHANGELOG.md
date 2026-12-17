@@ -10,7 +10,7 @@
   the next free layout. It holds the layout's `MOBIILI_LAITTEET` row (layout PINs and paper fallback as for Compak lines)
   and writes `MOBIILI Layout N`; no `MOBIILI_RYHMAT` or `MOBIILI Rata N`. Such a sheet has no Radat live tab.
   The phone continues only on its own range: the UI now also reads `RATOJA_RINNAKKAIN` (with `LAYOUT/PÄIVÄ`) for this,
-  and ScoringLib shows one layout code per range.
+  and ScoringLib shows one layout code per range. A range's code opens only that range's layouts (403 otherwise).
 
 - Mobile entry records malfunctions and warnings: a new column `TAPAHTUMAT` at the end of `MOBIILI Rata N` and
   `MOBIILI Layout N` (existing tabs are widened on the next save) and a new optional `KISANSPEKSIT` key
