@@ -17,12 +17,16 @@ const kokonaisluku = (arvo) => {
   return Number.isInteger(n) && n > 0 ? n : null;
 };
 
-// "28.10.2026 klo 10.05.07" tai "28.10.2026 10.05" → vertailtava luku ja kellonaika "10.05", muuten null.
+// "28.10.2026 klo 10.05.07" tai "28.10.2026 10.05" → vertailtava luku, kellonaika "10.05" ja ms (seinäkello UTC:nä,
+// erotuksia varten), muuten null.
 export function lueAika(teksti) {
   const m = String(teksti || '').match(/(\d{1,2})\.(\d{1,2})\.(\d{4})\D+(\d{1,2})[.:](\d{2})(?:[.:](\d{2}))?/);
   if (!m) return null;
   const [, pv, kk, vuosi, h, min, s] = m.map(Number);
-  return { arvo: (((vuosi * 100 + kk) * 100 + pv) * 100 + h) * 10000 + min * 100 + (s || 0), kello: `${h}.${String(min).padStart(2, '0')}` };
+  return {
+    arvo: (((vuosi * 100 + kk) * 100 + pv) * 100 + h) * 10000 + min * 100 + (s || 0), kello: `${h}.${String(min).padStart(2, '0')}`,
+    ms: Date.UTC(vuosi, kk - 1, pv, h, min, s || 0)
+  };
 }
 
 // MOBIILI_LAITTEET → [{ sarake, linja, paivitetty, paperilla }] radan mukaan. Rivi on radalla, jolla on ollut laite.

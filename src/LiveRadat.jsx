@@ -3,76 +3,15 @@
 // välilehdet api/kisa.js:n kautta lukijatilillä, joten CDN:n välimuisti (käynnissä 15 s) pitää Google-haut vähäisinä
 // katsojien määrästä riippumatta. Näkymä on noin 15–30 s laitetta jäljessä. Kirjauksen allekirjoitettu linkki ei
 // ole koskaan tämä julkinen näkymä.
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
+import useLiveData from './hooks/useLiveData';
 import AmpujaRivi from './kirjaus/AmpujaRivi.jsx';
 import { merkitOf } from './kirjaus/kortit.js';
 import { parseCsvRows } from './utils/csv';
 import { LAITTEET_VALILEHTI, lueAika, lueRadanKortit, lueRadanLaitteet, mobiiliValilehti, radanLiveTila } from './utils/mobiiliLive';
 import { haeTekstit } from './i18n';
 
-const PAIVITYS_VALI_MS = 15 * 1000;
 const VALMIITA_ALUKSI = 5;
-
-function liveUrl(sheetId, sarake) {
-  const params = new URLSearchParams();
-  params.append('sheetId', sheetId);
-  params.append('sheetNames', mobiiliValilehti(sarake));
-  params.append('sheetNames', LAITTEET_VALILEHTI);
-  return `/api/kisa?${params.toString()}`;
-}
-
-// Radan kortit ja linjan tila 15 s välein, kun sivu on näkyvissä. Palauttaa { data, virhe, haettu }.
-function useRadanData(sheetId, sarake) {
-  const [tila, setTila] = useState({ avain: null, data: null, virhe: false, haettu: null });
-  const avain = `${sheetId}|${sarake}`;
-
-  useEffect(() => {
-    if (!sheetId || !sarake) return undefined;
-    let peruttu = false;
-    let ajastin = null;
-    // Yksi haku kerrallaan: näkyviin palaaminen kesken haun ei aloita toista päivityskierrosta.
-    let kesken = false;
-    const hae = async () => {
-      clearTimeout(ajastin);
-      if (kesken) return;
-      kesken = true;
-      try {
-        const res = await fetch(liveUrl(sheetId, sarake));
-        if (!res.ok) throw new Error(`Status ${res.status}`);
-        const json = await res.json();
-        // Puuttuvaksi kerrottu välilehti pidetään entisellään (palvelimen vanha välilehtilista, ks. sheetsData.js).
-        if (!peruttu) {
-          setTila((t) => ({
-            avain,
-            data: { ...(t.avain === avain ? t.data : {}), ...(json.csvByName || {}) },
-            virhe: false,
-            haettu: new Date()
-          }));
-        }
-      } catch (error) {
-        console.error('[LIVE] Radan haku epäonnistui:', error?.message);
-        // Toisen radan vanhaa dataa ja hakuaikaa ei näytetä tämän radan tietoina.
-        if (!peruttu) setTila((t) => (t.avain === avain ? { ...t, virhe: true } : { avain, data: null, virhe: true, haettu: null }));
-      }
-      kesken = false;
-      clearTimeout(ajastin);
-      if (!peruttu && document.visibilityState === 'visible') ajastin = setTimeout(hae, PAIVITYS_VALI_MS);
-    };
-    const nakyvyys = () => {
-      if (document.visibilityState === 'visible') hae();
-      else clearTimeout(ajastin);
-    };
-    hae();
-    document.addEventListener('visibilitychange', nakyvyys);
-    return () => {
-      peruttu = true;
-      clearTimeout(ajastin);
-      document.removeEventListener('visibilitychange', nakyvyys);
-    };
-  }, [sheetId, sarake, avain]);
-
-  return tila.avain === avain ? tila : { data: null, virhe: false, haettu: null };
-}
 
 const kello = (aika) => aika.toLocaleTimeString('fi-FI', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 
@@ -89,7 +28,8 @@ export default function LiveRadat({ sheetId, speksitRivit, aikataulut, laitteetC
   const sarake = radat.includes(valittu) ? valittu : radat[0] ?? null;
   const [kaikkiValmiit, setKaikkiValmiit] = useState(false);
 
-  const { data, virhe, haettu } = useRadanData(sheetId, sarake);
+  const nimet = useMemo(() => (sarake ? [mobiiliValilehti(sarake), LAITTEET_VALILEHTI] : []), [sarake]);
+  const { data, virhe, haettu } = useLiveData(sheetId, nimet);
   const kortitCsv = data?.[mobiiliValilehti(sarake)] || '';
   const laitteetLive = data?.[LAITTEET_VALILEHTI] ?? laitteetCsv;
   const radanKortit = useMemo(() => lueRadanKortit(kortitCsv), [kortitCsv]);

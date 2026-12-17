@@ -243,7 +243,9 @@ test('julkisetSarakkeet jättää laitteen tunnukset, PIN-virheet ja täydennyks
     ['NRO', 'NIMI', 'TULOS', 'PÄIVITETTY', 'LAITE', 'VERSIO', 'RYHMÄ', 'HYVÄKSYTTY', 'ASEMA 3', '3/1', '3/2', 'KUITATUT'],
     [5, 'Matti', 1, 'x', 'laite-abc', 7, 2, '', 1, 'X', 'O', '3']
   ];
-  assert.deepEqual(julkisetSarakkeet('MOBIILI Layout 2', ryhmaKortit), [['NRO', 'NIMI', 'ASEMA 3', '3/1', '3/2'], [5, 'Matti', 1, 'X', 'O']]);
+  assert.deepEqual(julkisetSarakkeet('MOBIILI Layout 2', ryhmaKortit), [
+    ['NRO', 'NIMI', 'PÄIVITETTY', 'RYHMÄ', 'HYVÄKSYTTY', 'ASEMA 3', '3/1', '3/2'], [5, 'Matti', 'x', 2, '', 1, 'X', 'O']
+  ]);
   assert.deepEqual(julkisetSarakkeet('MOBIILI_RYHMAT', [['RYHMÄ', 'SUKUPOLVI', 'LAITE'], [1, 2, 'salainen']]), [['RYHMÄ'], [1]]);
   const muu = [['a', 'b']];
   assert.equal(julkisetSarakkeet('Tulokset Y', muu), muu);
