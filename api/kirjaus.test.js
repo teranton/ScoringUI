@@ -121,7 +121,7 @@ const { vaihtoPin } = await import('./_lib/kirjausHaltija.js');
 
 const avain = (sarake = 2, sheetId = ID) => luoAvain({ sheetId, sarake, voimassaAsti: Math.floor(Date.now() / 1000) + 3600 }, process.env.KIRJAUS_SALAISUUS);
 
-function kutsu({ method = 'GET', toiminto = 'avaa', token = avain(), body, laite, haltija, paperi } = {}) {
+function kutsu({ method = 'GET', toiminto = 'avaa', token = avain(), body, laite, haltija, paperi, layout } = {}) {
   const res = {
     statusCode: 0, body: null, headers: {},
     setHeader(k, v) { this.headers[k] = v; },
@@ -135,7 +135,7 @@ function kutsu({ method = 'GET', toiminto = 'avaa', token = avain(), body, laite
     ...(haltija ? { 'x-kirjaus-haltija': haltija } : {}),
     ...(paperi ? { 'x-kirjaus-paperi': '1' } : {})
   };
-  const req = { method, query: { toiminto }, headers, body };
+  const req = { method, query: { toiminto, ...(layout !== undefined ? { layout: String(layout) } : {}) }, headers, body };
   return handler(req, res).then(() => res);
 }
 
@@ -553,6 +553,144 @@ test('ryhmä: toinen puhelin ottaa ryhmän PIN-koodilla, korvatun merkinnät tä
   assert.equal((await ryhmaKutsu({ method: 'POST', toiminto: 'vapauta', body: { laite: 'puhelin-2', haltija: h1 } })).statusCode, 409);
   assert.equal((await ryhmaKutsu({ method: 'POST', toiminto: 'vapauta', body: { laite: 'puhelin-2', haltija: h2 } })).statusCode, 200);
   assert.equal(taulukko.MOBIILI_RYHMAT.rivit[2][2], '');
+});
+
+// --- Compak ryhmittäin: layoutin puhelin (layoutkoodi g) ---
+
+const layoutAvain = (sarake = 1) => luoAvain({ sheetId: ID, sarake, ryhmittain: true, voimassaAsti: Math.floor(Date.now() / 1000) + 3600 }, process.env.KIRJAUS_SALAISUUS);
+
+function alustaCompakRyhmat() {
+  alusta();
+  taulukko = {
+    KISANSPEKSIT: { id: 1, rivit: [
+      ['KILPAILUTYYPPI', 'COMPAK'], ['AIKATAULU_MALLI', 'GROUPS'], ['RATA1_NIMI', 'Rata A'], ['RATA1_OHJELMA', 'SDD'], ['RATA2_NIMI', 'Rata B'],
+      ['LAYOUT/KISA', 2], ['AIKATAULURYHMAKOKO', 6], ['RATOJA_RINNAKKAIN', 1],
+      ['', '', '', 'Asema', 'Maks'], ['', '', '', '1', 25], ['', '', '', '2', 25]
+    ] },
+    'OSALLISTUJAT+TULOKSET': { id: 2, rivit: [
+      ['NRO', 'Ryhmä', 'NIMI'], [1, 1, 'Aalto A'], [2, 1, 'Berg B'], [3, 2, 'Ek E'], [4, 2, 'Dahl D'], [5, '', '5']
+    ] },
+    Aikataulu: { id: 3, rivit: [['Lauantai'], ['Start', 'Rata A', 'Rata B'], ['09:00', 'Ryhmä 1', 'Ryhmä 2'], ['09:25', 'Ryhmä 2', 'Ryhmä 1']] }
+  };
+}
+const layoutKutsu = (opts) => kutsu({ token: layoutAvain(), ...opts });
+async function otaLayout(laite = 'puhelin-1', lisa = {}, layout) {
+  const res = await layoutKutsu({ method: 'POST', toiminto: 'ota', layout, body: { laite, nimi: `Testi ${laite}`, ...lisa } });
+  return res.statusCode === 200 ? res.body.haltija : res;
+}
+const KOMPAK_MERKIT = 'X'.repeat(10) + '-'.repeat(15);
+
+test('layoutkoodi: koodissa g = 1, tavallinen ratakoodi ja ryhmäkoodi ennallaan', async () => {
+  const { tarkistaAvain } = await import('./_lib/kirjausAvain.js');
+  const s = process.env.KIRJAUS_SALAISUUS;
+  assert.deepEqual(tarkistaAvain(layoutAvain(2), s), { sheetId: ID, sarake: 2, ryhmittain: true, voimassaAsti: tarkistaAvain(layoutAvain(2), s).voimassaAsti });
+  assert.equal(tarkistaAvain(avain(2), s).ryhmittain, undefined);
+  assert.equal(tarkistaAvain(ryhmaAvain(2), s).ryhma, 2);
+  const payload = JSON.parse(Buffer.from(layoutAvain(2).split('.')[1], 'base64url').toString());
+  assert.deepEqual(Object.keys(payload), ['s', 'c', 'g', 'e']);
+});
+
+test('layoutin puhelin: avaus antaa layoutin ryhmät aikataulun järjestyksessä ja muiden layoutien tilan', async () => {
+  alustaCompakRyhmat();
+  const res = await layoutKutsu({ laite: 'puhelin-1' });
+  assert.equal(res.statusCode, 200, JSON.stringify(res.body));
+  assert.equal(res.body.layoutPuhelin, true);
+  assert.equal(res.body.layoutNro, 1);
+  assert.deepEqual(res.body.ryhmat, [
+    { ryhma: 1, kierros: 0, aika: '09:00', paiva: 'Aikataulu', ampujat: [{ nro: 1, nimi: 'Aalto A' }, { nro: 2, nimi: 'Berg B' }] },
+    { ryhma: 2, kierros: 1, aika: '09:25', paiva: 'Aikataulu', ampujat: [{ nro: 3, nimi: 'Ek E' }, { nro: 4, nimi: 'Dahl D' }] }
+  ]);
+  assert.deepEqual(res.body.layoutit.map((l) => [l.nro, l.compak.sarjat]), [[1, [1, 2, 2]]]);
+  assert.deepEqual(res.body.muut.map((m) => [m.nro, m.vapaa]), [[1, true], [2, true]]);
+  // RATOJA_RINNAKKAIN 1: molemmat layoutit samalla radalla.
+  assert.deepEqual(res.body.muut.map((m) => m.rata), [0, 0]);
+  assert.equal(res.body.haltija.vapaa, true);
+
+  const toinen = await layoutKutsu({ laite: 'puhelin-1', layout: 2 });
+  assert.equal(toinen.body.layoutNro, 2);
+  assert.deepEqual(toinen.body.ryhmat.map((r) => [r.ryhma, r.kierros]), [[2, 0], [1, 1]]);
+  assert.equal((await layoutKutsu({ laite: 'puhelin-1', layout: 0 })).statusCode, 400);
+  // Toisen radan layoutia ei avata tämän radan koodilla.
+  const p = taulukko.KISANSPEKSIT.rivit.findIndex((r) => r[0] === 'RATOJA_RINNAKKAIN');
+  taulukko.KISANSPEKSIT.rivit[p] = ['RATOJA_RINNAKKAIN', ''];
+  tyhjennaKirjausMuisti();
+  const toisenRadan = await layoutKutsu({ laite: 'puhelin-1', layout: 2 });
+  assert.equal(toisenRadan.statusCode, 403);
+  assert.match(toisenRadan.body.error, /toisella radalla/);
+  assert.equal((await layoutKutsu({ laite: 'puhelin-1' })).statusCode, 200, 'koodin oma layout aukeaa');
+});
+
+test('layoutin puhelin: ottaa layoutin, tallentaa kaikkien ryhmien kortit MOBIILI Layout N -välilehdelle, jatkaa seuraavalle', async () => {
+  alustaCompakRyhmat();
+  const h = await otaLayout();
+  assert.match(h, /^h1\.1\./);
+  assert.equal(taulukko.MOBIILI_LAITTEET.rivit[1][2], 'puhelin-1');
+  assert.match(taulukko.MOBIILI_LOKI.rivit.at(-1)[7], /LAYOUT OTETTU: vapaa layout/);
+  assert.equal(taulukko.MOBIILI_LOKI.rivit.at(-1)[1], 'Layout 1');
+
+  const res = await layoutKutsu({ method: 'POST', toiminto: 'tallenna', body: { laite: 'puhelin-1', haltija: h, kortit: [
+    { layout: 1, nro: 1, merkit: KOMPAK_MERKIT, versio: VERSIO },
+    { layout: 1, nro: 4, merkit: KOMPAK_MERKIT, versio: VERSIO, kuitatut: ['1'] },
+    { layout: 2, nro: 2, merkit: KOMPAK_MERKIT, versio: VERSIO },
+    { layout: 1, nro: 5, merkit: KOMPAK_MERKIT, versio: VERSIO }
+  ] } });
+  assert.equal(res.statusCode, 200, JSON.stringify(res.body));
+  assert.deepEqual(res.body.tallennetut, [{ layout: 1, nro: 1 }, { layout: 1, nro: 4 }]);
+  assert.deepEqual(res.body.hylatyt, [{ layout: 2, nro: 2, syy: 'layout' }, { layout: 1, nro: 5, syy: 'ryhma' }]);
+  const tab = taulukko['MOBIILI Layout 1'].rivit;
+  assert.deepEqual([tab[1][1], tab[1][6]], ['Aalto A', 1]);
+  assert.deepEqual([tab[4][1], tab[4][6]], ['Dahl D', 2], 'kortin RYHMÄ on ampujan ryhmä');
+  assert.equal(taulukko['MOBIILI Layout 2'], undefined, 'toisen layoutin välilehteä ei luoda');
+  assert.equal(taulukko['MOBIILI Rata 1'], undefined, 'ei Compak-linjan välilehteä');
+  assert.ok(taulukko.MOBIILI_LOKI.rivit.some((r) => r[2] === 5 && /EI RYHMÄÄ PÄÄSIVULLA/.test(r[7])));
+
+  const avattu = await layoutKutsu({ laite: 'puhelin-1', haltija: h });
+  assert.equal(avattu.body.haltija.oma, true);
+  assert.deepEqual(avattu.body.kortit.map((k) => [k.nro, k.ryhma]), [[1, 1], [4, 2]]);
+  // Merkitty kortti pitää taulukon ryhmänsä, vaikka ampuja siirrettäisiin toiseen ryhmään kesken layoutin.
+  tab[4][6] = 1;
+  const siirto = await layoutKutsu({ method: 'POST', toiminto: 'tallenna', body: { laite: 'puhelin-1', haltija: h, kortit: [
+    { layout: 1, nro: 4, merkit: KOMPAK_MERKIT, versio: VERSIO + 1 }] } });
+  assert.equal(siirto.statusCode, 200, JSON.stringify(siirto.body));
+  assert.equal(taulukko['MOBIILI Layout 1'].rivit[4][6], 1);
+
+  // Sama puhelin jatkaa layoutille 2 (vapaa): sama rivi kuin radalla, oma haltija-avain.
+  const h2 = await otaLayout('puhelin-1', {}, 2);
+  assert.match(h2, /^h1\.1\./);
+  assert.notEqual(h2, h);
+  assert.equal(taulukko.MOBIILI_LAITTEET.rivit[2][2], 'puhelin-1');
+  const kakkonen = await layoutKutsu({ laite: 'puhelin-1', layout: 2 });
+  assert.deepEqual(kakkonen.body.muut.map((m) => [m.nro, m.tamaLaite]), [[1, true], [2, true]]);
+  // Layoutin 1 avain ei kelpaa layoutille 2.
+  const vaara = await layoutKutsu({ method: 'POST', toiminto: 'tallenna', layout: 2, body: { laite: 'puhelin-1', haltija: h, kortit: [
+    { layout: 2, nro: 2, merkit: KOMPAK_MERKIT, versio: VERSIO }] } });
+  assert.equal(vaara.statusCode, 409);
+  assert.equal(vaara.body.korvattu, true);
+});
+
+test('layoutin puhelin: toinen puhelin ottaa layoutin radan PIN-koodilla, paperi ja luovutus layoutin rivillä', async () => {
+  alustaCompakRyhmat();
+  const h1 = await otaLayout('puhelin-1');
+  const varattu = await otaLayout('puhelin-2');
+  assert.equal(varattu.statusCode, 409);
+  assert.match(varattu.body.error, /Layoutia kirjaa toinen puhelin/);
+  const pin = vaihtoPin({ sheetId: ID, sarake: 1, sukupolvi: 1 }, process.env.KIRJAUS_SALAISUUS);
+  const h2 = await otaLayout('puhelin-2', { pin });
+  assert.match(h2, /^h1\.2\./);
+
+  const vanha = await layoutKutsu({ method: 'POST', toiminto: 'tallenna', body: { laite: 'puhelin-1', haltija: h1, kortit: [
+    { layout: 1, nro: 1, merkit: KOMPAK_MERKIT, versio: VERSIO }] } });
+  assert.equal(vanha.statusCode, 409);
+  assert.match(vanha.body.error, /Layoutia kirjaa nyt toinen puhelin/);
+  assert.deepEqual(JSON.parse(taulukko.MOBIILI_LAITTEET.rivit[1][9]), { '1:1': KOMPAK_MERKIT });
+
+  const paperilla = await layoutKutsu({ method: 'POST', toiminto: 'paperi', body: { laite: 'puhelin-2', haltija: h2, paalle: true } });
+  assert.equal(paperilla.statusCode, 200);
+  assert.ok(taulukko.MOBIILI_LAITTEET.rivit[1][10]);
+  assert.match(taulukko.MOBIILI_LOKI.rivit.at(-1)[7], /LAYOUT JATKUU PAPERILLA/);
+  assert.equal((await layoutKutsu({ method: 'POST', toiminto: 'vapauta', body: { laite: 'puhelin-2', haltija: h2 } })).statusCode, 200);
+  assert.equal(taulukko.MOBIILI_LAITTEET.rivit[1][2], '');
+  assert.equal(taulukko['MOBIILI Rata 1'], undefined);
 });
 
 // --- Suora tulos (MOBIILI_TULOKSET = SUORAAN) ---

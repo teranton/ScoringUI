@@ -171,7 +171,7 @@ The master template groups the keys into sections by function (heading rows in t
 | Kilpailun rakenne | `KILPAILUTYYPPI`, `OSALLISTUJAT`, `LAYOUT/KISA`, `Asemien määrä`, `Päivätuloksia kpl` | `LAYOUT/KISA` UI and Lib, `KILPAILUTYYPPI` Lib and the squad phone (default `TOIMINTAHAIRIOT`), others Lib |
 | Radat ja asemat | `RATAn_NIMI`, `RATAn_OHJELMA`, the station table (columns F:I) | UI and Lib |
 | Ilmoittautuminen ja saapuminen | `ILMOITTAUTUMISTAPA`, `ILMOITTAUTUMINEN_PAATTYY`, `ILMOITTAUTUMISEN_SARJAT`, `ILMOITTAUTUMISEN_MAKSIMI`, `ILMOITTAUTUMISEN_VARASIJAT`; `MAKSU_KISAPAIKALLA`, `OSALLISTUMISMAKSU` | sign-up keys UI and Lib, payment keys Lib |
-| Aikataulu ja ryhmät | `ALOITUS_AIKA`, `AMPUJAN_AIKA`, `LAYOUT/PÄIVÄ`, `AIKATAULU_MALLI`, `AIKATAULURYHMAKOKO`, `ALKUPAIVA`, `RYHMAVALI`, `ISTUNTOTAUKO`, `ALOITUSTAPA` | `LAYOUT/PÄIVÄ`, `AIKATAULU_MALLI`, `AIKATAULURYHMAKOKO` UI, all Lib |
+| Aikataulu ja ryhmät | `ALOITUS_AIKA`, `AMPUJAN_AIKA`, `LAYOUT/PÄIVÄ`, `AIKATAULU_MALLI`, `AIKATAULURYHMAKOKO`, `ALKUPAIVA`, `RYHMAVALI`, `ISTUNTOTAUKO`, `ALOITUSTAPA`, `RATOJA_RINNAKKAIN` | `LAYOUT/PÄIVÄ`, `AIKATAULU_MALLI`, `AIKATAULURYHMAKOKO`, `RATOJA_RINNAKKAIN` UI, all Lib |
 | Tuomarointi ja korostukset | `Ei tuomaroivat:`, `Bib tuomaroivat`, `Korostukset päällä`, `Syötössä korostukset`, `Isäntäseura`, `Järjestävät seurat:` | `Ei tuomaroivat:` UI (squad editor), all Lib or sheet formulas |
 | Mobiilikirjaus ja tuloskortit | `MOBIILI_TULOKSET`, `TOIMINTAHAIRIOT`, `Tyhjän ruudun symboli` | `MOBIILI_TULOKSET` UI and Lib, `TOIMINTAHAIRIOT` UI, the symbol Lib |
 | Tulokset ja palkintojako | `RATKO_PALKINTO_SIJA`, `OPEN_SARJA`, `HIGH_GUN`, `HIGH_GUN_POIS_SARJOISTA` | UI and Lib (`RATKO_PALKINTO_SIJA` UI only) |
@@ -336,6 +336,26 @@ A squad code (payload `r` = squad number instead of `c`; ScoringLib lists them a
   `RATAn_OHJELMA` on a one-station layout (FITASC): the pegs, comma separated, each `aS+bD` (`4S+2D, 4S+1D, 5S+1D`; a
   double is 2 targets). Used only when the targets add up to the layout's; the phone then shows the pegs as stands
   (singles first, then doubles with the order moved one place). Cards are still stored per sheet station.
+- Compak by squads (`KILPAILUTYYPPI` = `COMPAK` with `AIKATAULU_MALLI` = `GROUPS`, ScoringLib's Luo aikataulu makes the
+  group timetable): each 25-target layout is shot as 5 stands of 5 targets in squad rotation. `RATAn_OHJELMA` is the
+  Compak program (`SSSD`, `SDD`, `SSSSS`; missing or unknown = `SSSD`, and the phone says so). In round r the p-th
+  shooter (squad order, the first moving one place per layout round) is on place (p + r) mod max(5, shooters); places
+  0–4 are stands 1–5, a 6th shooter waits behind stand 1. By default (the rule book) there are always at least 6 places,
+  so in a smaller squad the shooter leaving stand 5 waits a round before stand 1 (needed with acoustic release); a squad
+  under 6 can choose on the phone, before its first target on the layout, to go straight from stand 5 to stand 1
+  (m = max(5, shooters)). The choice is kept on the phone per squad, not in the sheet. Each round the line shoots one series at a time, stands 1 → 5,
+  and the phone confirms each stand by itself when the round is complete, with no approval step (`KUITATUT` holds stand ids 1–5). The card is `MOBIILI Layout N` with
+  the layout's one result column; a direct result (`SUORAAN`) needs the whole card confirmed (`HYVÄKSYTTY`).
+  The phone belongs to the layout, not the squad: ScoringLib's layout code for such a sheet carries `g: 1`, and the
+  phone scores the layout's squads one after another in timetable order (each squad's own round on the layout gives its
+  starting order), then moves on to the next free layout on the same range (one range shot as several layouts in a row
+  needs one phone). The range follows ScoringLib's Luo aikataulu: `LAYOUT/PÄIVÄ` k (1 ≤ k < layouts) splits the layouts
+  over two days, and `RATOJA_RINNAKKAIN` m runs a day's layouts in batches of m, so the day's p-th layout (from 0) is on
+  range p mod m (empty or 0: every layout of the day on its own range). ScoringLib shows one layout code per range.
+  The holder is the layout's row in `MOBIILI_LAITTEET` (same PIN and paper column as a Compak line device, `TÄYDENNYKSET`
+  keyed `"<layout>:<NRO>"`, no `MOBIILI Rata N` tab); its saves accept any main-tab shooter with a squad on its own
+  layout only (`EI RYHMÄÄ PÄÄSIVULLA` otherwise), with the shooter's squad in `RYHMÄ`. No `MOBIILI_RYHMAT` rows. The
+  public "Radat live" tab is not shown for such a sheet; station targets come from `MOBIILI Layout N`.
 - `Aikataulu*` (every tab whose name starts with `Aikataulu`, in tab order): the group timetable's header row with
   `Start` and layout names, then time rows with `Ryhmä N` cells, gives each layout's round and start time for the squad.
   The squad is the first number in the cell. With ScoringLib's `ALOITUSTAPA` = `ASEMILTA` (squads start on every stand)

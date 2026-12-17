@@ -124,9 +124,12 @@ const rataTunnus = (sheetId, sarake) => `${sheetId}:${sarake}`;
 
 // Radan tila koodeineen (palvelutyöntekijä tarvitsee koodin, laitteen ja lähettämättömien korttien nimet
 // lähettääkseen). Palauttaa true/false.
-export async function tallennaRataTietokantaan(sheetId, sarake, { tila, koodi, laite, nimet }) {
+// layout: Compak ryhmittäin -layoutin puhelimen layout (palvelutyöntekijä lähettää sen kyselyssä, public/kirjaus-sw.js).
+export async function tallennaRataTietokantaan(sheetId, sarake, { tila, koodi, laite, nimet, layout }) {
   try {
-    await transaktio(RADAT, 'readwrite', (s) => s.put({ tila, koodi, laite, nimet, aika: Date.now() }, rataTunnus(sheetId, sarake)));
+    await transaktio(RADAT, 'readwrite', (s) => s.put({
+      tila, koodi, laite, nimet, ...(Number.isInteger(layout) ? { layout } : {}), aika: Date.now()
+    }, rataTunnus(sheetId, sarake)));
     return true;
   } catch {
     return false;

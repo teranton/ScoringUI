@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   asemaRivit, asemienTulokset, fitascOhjelma, lueLayoutit, lueRyhmaKorttiRivi, onkoRyhmaMerkit, ryhmaKoko, ryhmaKorttiOtsikko,
-  ryhmaKorttiRivi, ryhmanAmpujat, ryhmanVuorot, tarkistaRyhmaTallennus
+  ryhmaKorttiRivi, ryhmanAmpujat, ryhmanVuorot, tarkistaRyhmaTallennus, layoutinRyhmat, layoutienRadat
 } from './kirjausRyhma.js';
 
 const SPEKSIT = [
@@ -84,6 +84,19 @@ test('ryhmän vuorot ryhmäaikataulusta: kierros, aika ja päivä', () => {
   const valilla = [{ nimi: 'Aikataulu', rivit: [['Start', 'Metsä'], ['8.30', 'Ryhmä 1 · asema P 3 ']] }];
   assert.equal(ryhmanVuorot(valilla, layoutit, 1)[1].alkuasema, 'P 3', 'aseman tunnus sellaisenaan');
   assert.deepEqual(ryhmanVuorot([], layoutit, 1), {});
+  // Päivän istunnot vierekkäin samoilla riveillä (ScoringLib ryhmaAikataulunRivit): aamupäivän myöhempi rivi ennen
+  // iltapäivän ensimmäistä.
+  const vierekkain = [{ nimi: 'Aikataulu', rivit: [
+    ['Start', 'Järvi', '', 'Start', 'Metsä'],
+    ['09:00', 'Ryhmä 1', '', '13:00', 'Ryhmä 2'],
+    ['09:25', 'Ryhmä 2', '', '13:25', 'Ryhmä 1']
+  ] }];
+  assert.deepEqual(ryhmanVuorot(vierekkain, layoutit, 2), {
+    2: { kierros: 0, aika: '09:25', paiva: 'Aikataulu' }, 1: { kierros: 1, aika: '13:00', paiva: 'Aikataulu' }
+  });
+  assert.deepEqual(layoutinRyhmat(vierekkain, layoutit, 1), [
+    { ryhma: 2, kierros: 1, aika: '13:00', paiva: 'Aikataulu' }, { ryhma: 1, kierros: 1, aika: '13:25', paiva: 'Aikataulu' }
+  ]);
 });
 
 test('korttirivi: asemien tulokset, kiekot ja luku takaisin', () => {
@@ -101,7 +114,7 @@ test('korttirivi: asemien tulokset, kiekot ja luku takaisin', () => {
   // Ennen KUITATUT-saraketta kirjoitettu rivi luetaan ilman asemahyväksyntöjä.
   assert.deepEqual(lueRyhmaKorttiRivi(rivi.slice(0, 35), layout).kuitatut, []);
   assert.deepEqual(rivi.slice(0, 11), [4, 'Dahl D', 9, 'nyt', 'l', 5, 2, '', 8, 1, 'X']);
-  assert.deepEqual(lueRyhmaKorttiRivi(rivi, layout), { nro: 4, merkit, versio: 5, laite: 'l', aika: 'nyt', hyvaksytty: '', kuitatut: ['1'], tapahtumat: '' });
+  assert.deepEqual(lueRyhmaKorttiRivi(rivi, layout), { nro: 4, merkit, versio: 5, laite: 'l', aika: 'nyt', hyvaksytty: '', ryhma: 2, kuitatut: ['1'], tapahtumat: '' });
   const tap = ryhmaKorttiRivi(layout, { nro: 4, nimi: 'Dahl D', merkit, versio: 5, laite: 'l', aika: 'nyt', ryhma: 2, kuitatut: ['1'], tapahtumat: 'N3; V11' });
   assert.deepEqual(tap.slice(36), ['N3; V11']);
   assert.equal(tap[2], 9, 'TULOS on osumat');
@@ -126,4 +139,31 @@ test('tallennuksen tarkistus', () => {
   assert.ok(tarkistaRyhmaTallennus({ laite: 'laite-1', kortit: [{ ...kortti, merkit: 'XA' }] }, laite).virhe);
   assert.ok(tarkistaRyhmaTallennus({ laite: 'laite-1', kortit: [{ ...kortti, hyvaksytty: 5 }] }, laite).virhe);
   assert.equal(tarkistaRyhmaTallennus({ laite: 'laite-1', kortit: [{ ...kortti, hyvaksytty: 1800000000000 }] }, laite).kortit[0].hyvaksytty, 1800000000000);
+});
+
+test('Compak ryhmittäin: radan sarjat RATAn_OHJELMA-avaimesta, puuttuva = SSSD', () => {
+  const speksit = [
+    ['KILPAILUTYYPPI', 'COMPAK'], ['RATA1_NIMI', 'A'], ['RATA2_NIMI', 'B'], ['LAYOUT/KISA', '2'],
+    ['RATA1_OHJELMA', 'SDD'], ['', '', '', 'Asema', 'Maks'], ['', '', '', '1', '25'], ['', '', '', '2', '25']
+  ];
+  const { layoutit } = lueLayoutit(speksit);
+  assert.deepEqual(layoutit[0].compak, { sarjat: [1, 2, 2] });
+  assert.deepEqual(layoutit[1].compak, { sarjat: [1, 1, 1, 2], ohjelmaPuuttuu: true });
+  // Kierto (odotus asemalta 5) on ryhmän valinta puhelimessa: vanha COMPAK_KIERTO-avain ei vaikuta.
+  assert.equal(lueLayoutit([...speksit, ['COMPAK_KIERTO', 'suoraan']]).layoutit[0].compak.odotus, undefined);
+  // Muu laji: ei Compak-kiertoa
+  assert.equal(lueLayoutit(speksit.slice(1)).layoutit[0].compak, undefined);
+});
+
+test('layoutienRadat: RATOJA_RINNAKKAIN ja LAYOUT/PÄIVÄ kuten ScoringLibin Luo aikataulu', () => {
+  // Yksi rata, kaksi layoutia peräkkäin
+  assert.deepEqual(layoutienRadat(2, '', '1'), { 1: 0, 2: 0 });
+  // Tyhjä: kaikki rinnakkain
+  assert.deepEqual(layoutienRadat(2, '', ''), { 1: 0, 2: 1 });
+  // 4 layoutia kahdella radalla: 1 ja 3 radalla 1, 2 ja 4 radalla 2
+  assert.deepEqual(layoutienRadat(4, '', 2), { 1: 0, 2: 1, 3: 0, 4: 1 });
+  // Kaksi päivää (LAYOUT/PÄIVÄ 2), yksi rata
+  assert.deepEqual(layoutienRadat(4, '2', '1'), { 1: 0, 2: 0, 3: 0, 4: 0 });
+  // Kaksi päivää rinnakkain: päivän radat alkavat alusta
+  assert.deepEqual(layoutienRadat(4, 2, ''), { 1: 0, 2: 1, 3: 0, 4: 1 });
 });
