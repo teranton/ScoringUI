@@ -1116,11 +1116,17 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi', layoutNro 
                   <span className="text-xs text-slate-500">{vali ? ' as.' : ''} · yht. {osumat(merkit)}/{taytetyt(merkit)}{kortti && kortti.lahetetty === false ? ' •' : ''}</span>
                 </span>
               </div>
-              <div className="mt-1 flex flex-wrap gap-1">
-                {[...asemalla].map((m, k) => {
-                  const i = alku + k;
+              {(() => {
+                // Compakissa koko kortti (5 asemaa × 5 kiekkoa): ammutut kiekot näkyvät, oma asema leveämpänä ja korostettuna.
+                // Muissa lajeissa aseman kiekot kuten ennen.
+                const ryhmat = compak
+                  ? pisteet(layout).map((p) => ({ alku: p.alku, loppu: p.loppu, oma: Boolean(vali) && p.alku === vali.alku }))
+                  : [{ alku, loppu: alku + asemalla.length, oma: true }];
+                const kiekko = (i, k, iso) => {
+                  const m = merkit[i] || '-';
+                  const koko = compak ? `min-w-0 flex-1 ${iso ? 'text-xs' : 'text-[10px]'}` : 'w-7 text-xs';
                   const vari = m === 'X' ? 'bg-green-700 text-white' : m === 'O' ? 'bg-red-700 text-white' : 'bg-slate-100 text-slate-400';
-                  const luokat = `flex h-7 w-7 items-center justify-center rounded-sm text-xs font-bold ${vari} ${aktiivinen && kohta.i === i ? 'ring-2 ring-blue-700 ring-offset-1' : ''}`;
+                  const luokat = `flex h-7 items-center justify-center rounded-sm font-bold ${koko} ${vari} ${aktiivinen && kohta.i === i ? 'ring-2 ring-blue-700 ring-offset-1' : ''}`;
                   // Häiriö ja varoitus kiekon kulman sävynä (tapahtumat.js).
                   const korostus = tap.length ? kiekonKorostus(tap, i) : null;
                   const selite = korostus ? kiekonSelite(tap, i, locale) || korostusNimi(korostus, locale) : '';
@@ -1137,8 +1143,18 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi', layoutNro 
                   ) : (
                     <div key={i} title={selite || undefined} aria-label={selite || undefined} style={tyyli} className={luokat}>{m === 'X' ? 'X' : m === 'O' ? '0' : ''}</div>
                   );
-                })}
-              </div>
+                };
+                return (
+                  <div className={compak ? 'mt-1 flex gap-1' : 'mt-1 flex flex-wrap gap-1'}>
+                    {ryhmat.map((g) => (
+                      <div key={g.alku} style={compak ? { flex: g.oma ? 2 : 1 } : undefined}
+                        className={compak ? `flex min-w-0 gap-px rounded p-px ${g.oma ? 'bg-blue-100 ring-1 ring-blue-700' : 'bg-slate-50'}` : 'contents'}>
+                        {Array.from({ length: g.loppu - g.alku }, (_, k) => kiekko(g.alku + k, k, g.oma))}
+                      </div>
+                    ))}
+                  </div>
+                );
+              })()}
             </div>
           );
         })}
