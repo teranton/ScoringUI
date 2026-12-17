@@ -344,7 +344,7 @@ A squad code (payload `r` = squad number instead of `c`; ScoringLib lists them a
   so in a smaller squad the shooter leaving stand 5 waits a round before stand 1 (needed with acoustic release); a squad
   under 6 can choose on the phone, before its first target on the layout, to go straight from stand 5 to stand 1
   (m = max(5, shooters)). The choice is kept on the phone per squad, not in the sheet. Each round the line shoots one series at a time, stands 1 → 5,
-  and every shooter confirms the stand they shot (`KUITATUT` holds stand ids 1–5). The card is `MOBIILI Layout N` with
+  and the phone confirms each stand by itself when the round is complete, with no approval step (`KUITATUT` holds stand ids 1–5). The card is `MOBIILI Layout N` with
   the layout's one result column; a direct result (`SUORAAN`) needs the whole card confirmed (`HYVÄKSYTTY`).
   The phone belongs to the layout, not the squad: ScoringLib's layout code for such a sheet carries `g: 1`, and the
   phone scores the layout's squads one after another in timetable order (each squad's own round on the layout gives its

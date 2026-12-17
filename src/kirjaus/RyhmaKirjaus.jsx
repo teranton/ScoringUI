@@ -682,6 +682,19 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi', layoutNro 
   const seuraavaKesken = layout ? seuraavaAsema(layout, asema, aktiiviset, tila.kortit) : null;
   // Asema ammuttu, mutta joku ei ole vielä hyväksynyt sen tulostaan.
   const kuittaamatta = Boolean(layout) && !kohta && aktiiviset.some((a) => !asemaKuitattu(tila.kortit, layout, a.nro, asema));
+  // Compak: kierroksen hyväksyntää ei kysytä (paperikortissakaan ei kuitata viiden kiekon välein). Ammuttu kierros
+  // hyväksytään itsestään ja puhelin siirtyy seuraavalle kierrokselle; virhe korjataan Korjaa-tilassa.
+  const automaattinenKuittaus = compak && kuittaamatta && !korjaustila && !tuomio;
+  useEffect(() => {
+    if (!automaattinenKuittaus || !layout) return;
+    setVahvistus(null);
+    setTila((t) => {
+      const mukana = ampujat.filter((a) => !t.keskeyttaneet.includes(a.nro));
+      const kortit = mukana.reduce((k, a) => kuittaaAsema(k, layout, a.nro, asema), t.kortit);
+      const seuraavaA = asemaKesken(layout, asema, mukana, kortit) ? null : seuraavaAsema(layout, asema, mukana, kortit);
+      return { ...t, kortit, layout: layout.nro, asema: seuraavaA ?? asema, valittu: null };
+    });
+  }, [automaattinenKuittaus, layout, asema, ampujat]);
   // Layoutin puhelimessa "seuraava layout" on layoutin seuraava ryhmä (sama layout, ryhma-kenttä).
   const seuraavaRyhma = layoutTila && valittuRyhma
     ? ryhmat.slice(ryhmat.indexOf(valittuRyhma) + 1).find((r) => !ryhmaValmis(r)) || ryhmat.find((r) => r !== valittuRyhma && !ryhmaValmis(r)) || null
@@ -1226,6 +1239,23 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi', layoutNro 
             </div>
             <button type="button" className="h-14 w-full rounded-lg bg-blue-800 text-lg font-bold text-white" onClick={() => { setKorjaustila(false); setTuomaritila(false); }}>Lopeta korjaus</button>
           </>
+        ) : layoutTila && layoutValmis && !kuittaamatta ? (
+          // Ryhmä valmis: isolla napilla seuraava ryhmä tai seuraava layout (käsiohjaimen OSUMA tekee saman).
+          <div className="flex flex-col gap-2">
+            <div className="text-sm font-semibold">Ryhmä {avaus.ryhma} valmis{layout ? ` (${layout.nimi})` : ''}.</div>
+            {seuraavaLayout ? (
+              <button type="button" className="h-14 w-full rounded-lg bg-blue-800 text-lg font-bold text-white active:bg-blue-900 sm:h-20" onClick={() => valitseRyhma(seuraavaLayout.ryhma)}>
+                Aloita {seuraavaLayout.nimi.toLowerCase()}{seuraavaLayout.aika ? ` · ${seuraavaLayout.aika}` : ''} ›
+              </button>
+            ) : jatkoLayout ? (
+              <button type="button" className="h-14 w-full rounded-lg bg-blue-800 text-lg font-bold text-white active:bg-blue-900 sm:h-20" onClick={() => vaihdaLayout(jatkoLayout.nro)}>
+                Kaikki ryhmät kirjattu · jatka: {jatkoLayout.nimi} ›
+              </button>
+            ) : (
+              <div className="rounded-lg bg-green-50 p-3 text-sm text-green-900">Kaikki ryhmät kirjattu. Muut layoutit ovat toisilla puhelimilla tai valmiita (☰).</div>
+            )}
+            <button type="button" className="self-start text-sm text-slate-600 underline" onClick={() => { setKorjaustila(true); setVahvistus(null); }}>Korjaa merkintöjä</button>
+          </div>
         ) : kuittaamatta ? (
           <>
             <div className="mb-1 min-h-10 text-sm">
