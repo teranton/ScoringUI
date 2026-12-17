@@ -20,7 +20,7 @@ export function compakLayoutit(speksitRivit) {
   return (layoutit || []).filter((l) => l.compak);
 }
 
-// MOBIILI Layout N → { kortit: { nro: { merkit, ryhma, hyvaksytty } }, nimet: { nro: nimi }, viimeisin: { arvo, kello } | null }.
+// MOBIILI Layout N → { kortit: { nro: { merkit, ryhma, hyvaksytty, aika (ms tai 0) } }, nimet: { nro: nimi }, viimeisin: { arvo, kello } | null }.
 // Kiekot sarakkeista <tulossarake>/<kiekko> layoutin asemien järjestyksessä: X osuma, O ohi, muu ampumatta (-).
 export function lueLayoutKortit(csv, layout) {
   const rivit = parseCsvRows(csv || '');
@@ -43,10 +43,10 @@ export function lueLayoutKortit(csv, layout) {
       return m === 'X' || m === 'O' ? m : '-';
     }).join('');
     const ryhma = iRyhma === -1 ? null : ryhmaLuku(rivi[iRyhma]) || null;
-    kortit[nro] = { merkit, ryhma, hyvaksytty: iHyv !== -1 && String(rivi[iHyv] ?? '').trim() !== '' };
+    const aika = iAika === -1 ? null : lueAika(rivi[iAika]);
+    kortit[nro] = { merkit, ryhma, hyvaksytty: iHyv !== -1 && String(rivi[iHyv] ?? '').trim() !== '', aika: aika?.ms || 0 };
     const nimi = iNimi === -1 ? '' : String(rivi[iNimi] || '').trim();
     if (nimi) nimet[nro] = nimi;
-    const aika = iAika === -1 ? null : lueAika(rivi[iAika]);
     if (aika && (!viimeisin || aika.arvo > viimeisin.arvo)) viimeisin = aika;
   });
   return { kortit, nimet, viimeisin };
@@ -55,10 +55,22 @@ export function lueLayoutKortit(csv, layout) {
 const merkitty = (merkit) => /[XO]/.test(merkit || '');
 export const korttiValmis = (kortti) => Boolean(kortti?.hyvaksytty) || (Boolean(kortti?.merkit) && !kortti.merkit.includes('-'));
 
+// Ryhmä on ampunut, kun sen jokainen kortti on valmis, tai kun ainakin yksi on valmis ja keskeneräisen kortin viimeinen
+// tallennus on yli KESKEYTYS_MS vanhempi kuin ryhmän viimeinen valmis kortti (keskeyttänyt ampuja: puhelin pitää
+// keskeytykset omanaan, joten keskeyttäneen kortti jää kesken eikä enää muutu). Marginaali, koska kierrossa toisen kortti
+// valmistuu, kun muilla on vielä kiekkoja, ja niiden edellinen tallennus on hetken vanhempi.
+export const KESKEYTYS_MS = 3 * 60 * 1000;
+function ryhmaAmpunut(nrot, kortit) {
+  const valmiit = nrot.filter((nro) => korttiValmis(kortit[nro]));
+  if (valmiit.length === 0) return false;
+  const viimeisinValmis = Math.max(...valmiit.map((nro) => kortit[nro].aika || 0));
+  return nrot.every((nro) => korttiValmis(kortit[nro]) || (kortit[nro].aika || 0) < viimeisinValmis - KESKEYTYS_MS);
+}
+
 // Layoutin tilanne: ryhmät aikataulun järjestyksessä (aikataulusta puuttuva korttien ryhmä numerojärjestyksessä perään),
-// kunkin ampujat (korttien numerot) ja tila. Viimeisin aloitettu ryhmä on vuorossa, kunnes sen kaikki kortit ovat valmiita
-// (hyväksytty tai kaikki kiekot merkitty); sitä aiemmat ryhmät ovat ampuneet, vaikka kortti olisi jäänyt kesken
-// (keskeyttänyt ampuja: puhelin pitää keskeytykset omanaan).
+// kunkin ampujat (korttien numerot) ja tila. Vuorossa on ryhmä, jonka kortissa on viimeisin merkintä, kunnes se on ampunut
+// (ryhmaAmpunut); muut ryhmät, joilla on merkintöjä, ovat ampuneet (myöhässä aikataulusta ampunut ryhmä sotkee vain
+// järjestyksen), ja ryhmät ilman merkintöjä ovat tulevia aikataulun järjestyksessä.
 // Palauttaa { ryhmat: [{ ryhma, aika, paiva, ampujat: [nro], tila: 'ampunut' | 'vuorossa' | 'tuleva' }], vuorossa, seuraava,
 // ampuneet (uusin ensin), kaikkiAmmuttu }.
 export function layoutLiveTila({ speksitRivit = [], aikataulut = [], layout, kortit = {} }) {
@@ -71,13 +83,15 @@ export function layoutLiveTila({ speksitRivit = [], aikataulut = [], layout, kor
     .filter((r) => r && !tunnetut.has(r)).sort((a, b) => a - b);
   const ryhmat = [...aikataulusta.map(({ ryhma, aika, paiva }) => ({ ryhma, aika, paiva })), ...lisat.map((ryhma) => ({ ryhma, aika: '', paiva: '' }))]
     .map((r) => ({ ...r, ampujat: ampujat(r.ryhma) }));
-  let viimeinen = -1;
-  ryhmat.forEach((r, i) => {
-    if (r.ampujat.length > 0) viimeinen = i;
+  const viimeisin = (r) => Math.max(0, ...r.ampujat.map((nro) => kortit[nro].aika || 0));
+  // Uusin ryhmä: viimeisin tallennus; tasatilanteessa (ei aikoja) myöhempi aikataulussa.
+  let uusin = null;
+  ryhmat.forEach((r) => {
+    if (r.ampujat.length > 0 && (!uusin || viimeisin(r) >= viimeisin(uusin))) uusin = r;
   });
-  const valmis = (r) => r.ampujat.length > 0 && r.ampujat.every((nro) => korttiValmis(kortit[nro]));
-  ryhmat.forEach((r, i) => {
-    r.tila = i < viimeinen || (i === viimeinen && valmis(r)) ? 'ampunut' : i === viimeinen ? 'vuorossa' : 'tuleva';
+  ryhmat.forEach((r) => {
+    if (r.ampujat.length === 0) r.tila = 'tuleva';
+    else r.tila = r === uusin && !ryhmaAmpunut(r.ampujat, kortit) ? 'vuorossa' : 'ampunut';
   });
   const vuorossa = ryhmat.find((r) => r.tila === 'vuorossa') || null;
   const seuraava = ryhmat.find((r) => r.tila === 'tuleva') || null;
@@ -85,17 +99,31 @@ export function layoutLiveTila({ speksitRivit = [], aikataulut = [], layout, kor
     ryhmat,
     vuorossa,
     seuraava,
-    ampuneet: ryhmat.filter((r) => r.tila === 'ampunut' && r.ampujat.length > 0).reverse(),
+    ampuneet: ryhmat.filter((r) => r.tila === 'ampunut').sort((a, b) => viimeisin(b) - viimeisin(a)),
     kaikkiAmmuttu: ryhmat.length > 0 && !vuorossa && !seuraava
   };
 }
 
-// Oletuksena näytettävä layout: se, jolla on viimeisin merkintä (yhden radan kisa jatkuu layoutilta toiselle), muuten ensimmäinen.
-export function aktiivinenLayout(layoutit, korttiTiedot) {
+// Oletuksena näytettävä layout: nykyinen niin kauan kuin sillä on ryhmä vuorossa (rinnakkaiset layoutit eivät vaihda
+// näkymää joka tallennuksella), muuten se, jolla on viimeisin merkintä (yhden radan kisa jatkuu layoutilta toiselle),
+// muuten ensimmäinen. kesken(nro): layoutilla on ryhmä vuorossa.
+export function aktiivinenLayout(layoutit, korttiTiedot, nykyinen = null, kesken = () => false) {
+  if (nykyinen !== null && layoutit.some((l) => l.nro === nykyinen) && kesken(nykyinen)) return nykyinen;
   let paras = null;
   layoutit.forEach((l) => {
     const v = korttiTiedot[l.nro]?.viimeisin;
     if (v && (!paras || v.arvo > paras.arvo)) paras = { nro: l.nro, arvo: v.arvo };
   });
-  return paras ? paras.nro : layoutit[0]?.nro ?? null;
+  return paras ? paras.nro : nykyinen ?? layoutit[0]?.nro ?? null;
+}
+
+// Live-haun välilehdet: layoutit, joilla on rivi MOBIILI_LAITTEET-välilehdellä (puhelin on ottanut layoutin, joten kortteja
+// voi olla), ja valittu layout, enintään maks (api/kisa.js MAKS_VALILEHDET = 16, yksi MOBIILI_LAITTEET-välilehdelle).
+// Ilman riviä olevaa layoutia ei pyydetä: puuttuva MOBIILI-välilehti saa palvelimen hakemaan välilehtilistan uudelleen.
+export const MAKS_LIVE_LAYOUTIT = 15;
+export function haettavatLayoutit(layoutit, laiteRadat, valittu = null, maks = MAKS_LIVE_LAYOUTIT) {
+  const rivilla = new Set(laiteRadat);
+  const haettavat = layoutit.filter((l) => l.nro === valittu || rivilla.has(l.nro));
+  const valitut = haettavat.filter((l) => l.nro === valittu);
+  return [...valitut, ...haettavat.filter((l) => l.nro !== valittu)].slice(0, maks).sort((a, b) => a.nro - b.nro);
 }

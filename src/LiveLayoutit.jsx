@@ -1,13 +1,16 @@
 // Julkinen ratanäkymä Compak ryhmittäin (AIKATAULU_MALLI = GROUPS): layoutin puhelimen tilanne ryhmäkorteista
-// (MOBIILI Layout N): vuorossa olevan ryhmän kortit, seuraava ryhmä ja ampuneet ryhmät. Lukee kaikkien Compak-layoutien
-// välilehdet ja MOBIILI_LAITTEET (paperitila) yhdellä api/kisa.js-haulla lukijatilillä; oletuksena näkyy layout, jolla on
-// viimeisin merkintä (yhden radan kisa jatkuu layoutilta toiselle). Laitteen tunnuksia ei näytetä (api julkisetSarakkeet).
+// (MOBIILI Layout N): vuorossa olevan ryhmän kortit, seuraava ryhmä ja ampuneet ryhmät. Lukee puhelimen ottamien layoutien
+// (MOBIILI_LAITTEET-rivi) ja valitun layoutin välilehdet sekä MOBIILI_LAITTEET (paperitila) yhdellä api/kisa.js-haulla
+// lukijatilillä; oletuksena näkyy layout, jolla on ryhmä vuorossa tai viimeisin merkintä (yhden radan kisa jatkuu layoutilta
+// toiselle). Laitteen tunnuksia ei näytetä (api julkisetSarakkeet).
 import { useMemo, useState } from 'react';
 import useLiveData from './hooks/useLiveData';
 import AmpujaRivi from './kirjaus/AmpujaRivi.jsx';
 import { parseCsvRows } from './utils/csv';
 import { LAITTEET_VALILEHTI, lueAika, lueRadanLaitteet } from './utils/mobiiliLive';
-import { aktiivinenLayout, compakLayoutit, korttiValmis, layoutLiveTila, layoutValilehti, lueLayoutKortit } from './utils/layoutLive';
+import {
+  aktiivinenLayout, compakLayoutit, haettavatLayoutit, korttiValmis, layoutLiveTila, layoutValilehti, lueLayoutKortit
+} from './utils/layoutLive';
 import { haeTekstit } from './i18n';
 
 const kello = (aika) => aika.toLocaleTimeString('fi-FI', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
@@ -20,17 +23,30 @@ export default function LiveLayoutit({ sheetId, speksitRivit, aikataulut, laitte
     [aikataulut]
   );
   const layoutit = useMemo(() => compakLayoutit(speksitRivit), [speksitRivit]);
-  const nimet = useMemo(() => (layoutit.length > 0 ? [...layoutit.map((l) => layoutValilehti(l.nro)), LAITTEET_VALILEHTI] : []), [layoutit]);
-  const { data, virhe, haettu } = useLiveData(sheetId, nimet);
-  const korttiTiedot = useMemo(() => Object.fromEntries(layoutit.map((l) => [l.nro, lueLayoutKortit(data?.[layoutValilehti(l.nro)] || '', l)])),
-    [layoutit, data]);
   const [valittu, setValittu] = useState(null);
+  const [auto, setAuto] = useState(null);
   const [kaikkiAmpuneet, setKaikkiAmpuneet] = useState(false);
-  const nro = layoutit.some((l) => l.nro === valittu) ? valittu : aktiivinenLayout(layoutit, korttiTiedot);
+  // Haettavat layoutit kisasivun MOBIILI_LAITTEET-tiedosta (päivittyy kisasivun mukana), ei tämän haun omasta: muuten
+  // nimilista vaihtuisi haun tuloksesta ja haku alkaisi alusta.
+  const laiteRadat = useMemo(() => lueRadanLaitteet(laitteetCsv).map((r) => r.sarake), [laitteetCsv]);
+  const haettavat = useMemo(() => haettavatLayoutit(layoutit, laiteRadat, valittu), [layoutit, laiteRadat, valittu]);
+  const nimet = useMemo(() => (haettavat.length > 0 ? [...haettavat.map((l) => layoutValilehti(l.nro)), LAITTEET_VALILEHTI] : []), [haettavat]);
+  const { data, virhe, haettu } = useLiveData(sheetId, nimet);
+  const korttiTiedot = useMemo(() => Object.fromEntries(haettavat.map((l) => [l.nro, lueLayoutKortit(data?.[layoutValilehti(l.nro)] || '', l)])),
+    [haettavat, data]);
+  const tilat = useMemo(() => Object.fromEntries(haettavat.map((l) => [l.nro,
+    layoutLiveTila({ speksitRivit, aikataulut: aikatauluRivit, layout: l, kortit: korttiTiedot[l.nro].kortit })])),
+  [haettavat, speksitRivit, aikatauluRivit, korttiTiedot]);
+  // Ilman valintaa näkymä seuraa layoutia, jolla on ryhmä vuorossa, eikä hypi rinnakkaisten layoutien välillä.
+  const autoNro = aktiivinenLayout(haettavat.length > 0 ? haettavat : layoutit, korttiTiedot, auto, (n) => Boolean(tilat[n]?.vuorossa));
+  if (valittu === null && data && autoNro !== auto) {
+    setAuto(autoNro);
+    setKaikkiAmpuneet(false);
+  }
+  const nro = layoutit.some((l) => l.nro === valittu) ? valittu : autoNro;
   const layout = layoutit.find((l) => l.nro === nro) || null;
   const tiedot = korttiTiedot[nro] || { kortit: {}, nimet: {}, viimeisin: null };
-  const tila = useMemo(() => (layout ? layoutLiveTila({ speksitRivit, aikataulut: aikatauluRivit, layout, kortit: tiedot.kortit }) : null),
-    [speksitRivit, aikatauluRivit, layout, tiedot.kortit]);
+  const tila = tilat[nro] || (layout ? layoutLiveTila({ speksitRivit, aikataulut: aikatauluRivit, layout, kortit: {} }) : null);
   const laitteetLive = data?.[LAITTEET_VALILEHTI] ?? laitteetCsv;
   const paperilla = useMemo(() => lueRadanLaitteet(laitteetLive).find((r) => r.sarake === nro)?.paperilla || '', [laitteetLive, nro]);
 

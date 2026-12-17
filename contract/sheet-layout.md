@@ -409,12 +409,14 @@ the finished shooters). It reads with the reader account through `api/kisa.js`, 
 keeps Google reads at a few per minute per layout whatever the number of viewers; it is about 15–30 s behind the device.
 The signed entry link is never the public link.
 
-Compak by squads (`AIKATAULU_MALLI` = `GROUPS`, `src/LiveLayoutit.jsx`, `src/utils/layoutLive.js`): the tab polls every
-Compak layout's `MOBIILI Layout N` and `MOBIILI_LAITTEET` in one request and shows by default the layout with the latest
-`PÄIVITETTY`. Squads come in the layout's timetable order (as on the layout phone), shooters from the cards' `RYHMÄ`.
-The last squad with a marked card is shooting until all its cards are complete or `HYVÄKSYTTY`; earlier squads count as
-finished (a retired shooter's card stays incomplete). Then the next squad and its time from the timetable (only when the
-timetable is public), and the finished squads, newest first. `PAPERILLA` on the layout's row shows the paper notice.
+Compak by squads (`AIKATAULU_MALLI` = `GROUPS`, `src/LiveLayoutit.jsx`, `src/utils/layoutLive.js`): the tab polls, in one
+request, `MOBIILI_LAITTEET` and the `MOBIILI Layout N` of every layout that has a `MOBIILI_LAITTEET` row, plus the layout the
+viewer picked (at most 15). By default it follows a layout with a squad shooting, else the one with the latest `PÄIVITETTY`.
+Squads come from the cards' `RYHMÄ`. The squad with the latest save is shooting until all its cards are complete or
+`HYVÄKSYTTY`, or its incomplete cards were last saved over 3 minutes before its latest complete card (a retired shooter:
+the phone keeps retirements to itself). Other squads with marks have finished. Squads without marks are upcoming, in the
+layout's timetable order (as on the layout phone); the next one is shown with its time only when the timetable is public.
+Finished squads are listed newest first. `PAPERILLA` on the layout's row shows the paper notice.
 
 - The competition page's live request adds `MOBIILI_LAITTEET`; the tab polls `MOBIILI Rata N` + `MOBIILI_LAITTEET`
   every 15 s while visible. Both are served **only with these columns** (by header, others dropped in
