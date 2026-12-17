@@ -147,9 +147,10 @@ test('Compak ryhmittäin: radan sarjat RATAn_OHJELMA-avaimesta, puuttuva = SSSD'
     ['RATA1_OHJELMA', 'SDD'], ['', '', '', 'Asema', 'Maks'], ['', '', '', '1', '25'], ['', '', '', '2', '25']
   ];
   const { layoutit } = lueLayoutit(speksit);
-  assert.deepEqual(layoutit[0].compak, { sarjat: [1, 2, 2], odotus: true });
-  assert.deepEqual(layoutit[1].compak, { sarjat: [1, 1, 1, 2], odotus: true, ohjelmaPuuttuu: true });
-  assert.equal(lueLayoutit([...speksit, ['COMPAK_KIERTO', 'suoraan']]).layoutit[0].compak.odotus, false);
+  assert.deepEqual(layoutit[0].compak, { sarjat: [1, 2, 2] });
+  assert.deepEqual(layoutit[1].compak, { sarjat: [1, 1, 1, 2], ohjelmaPuuttuu: true });
+  // Kierto (odotus asemalta 5) on ryhmän valinta puhelimessa: vanha COMPAK_KIERTO-avain ei vaikuta.
+  assert.equal(lueLayoutit([...speksit, ['COMPAK_KIERTO', 'suoraan']]).layoutit[0].compak.odotus, undefined);
   // Muu laji: ei Compak-kiertoa
   assert.equal(lueLayoutit(speksit.slice(1)).layoutit[0].compak, undefined);
 });

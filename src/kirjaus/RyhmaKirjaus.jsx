@@ -83,6 +83,25 @@ function tallennaKeskeyttaneet(sheetId, nrot) {
   }
 }
 
+// Compak ryhmittäin: ryhmät, joissa asemalta 5 siirrytään suoraan asemalle 1 (ei sääntökirjan odotusta alle 6 ampujan
+// ryhmässä). Ryhmä valitsee tämän itse, joten valinta on puhelimessa kisaa kohden (localStorage) ja pätee sen kaikilla layouteilla.
+const suoraanAvain = (sheetId) => `kirjaus-kierto-suoraan:${sheetId}`;
+function lueSuoraan(sheetId) {
+  try {
+    const arvo = JSON.parse(localStorage.getItem(suoraanAvain(sheetId)) || '[]');
+    return Array.isArray(arvo) ? arvo.filter(Number.isInteger) : [];
+  } catch {
+    return [];
+  }
+}
+function tallennaSuoraan(sheetId, ryhmat) {
+  try {
+    localStorage.setItem(suoraanAvain(sheetId), JSON.stringify(ryhmat));
+  } catch {
+    // Täysi tai estetty tallennustila: valinta pysyy tämän istunnon ajan.
+  }
+}
+
 export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi', layoutNro = null, onLayout }) {
   // Häiriön ja varoituksen tekstit (i18n.js); muu kirjausnäkymä on vielä suomeksi.
   const txt = haeTekstit('kirjausTapahtumat', locale);
@@ -105,6 +124,7 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi', layoutNro 
   const [kopioLuettu, setKopioLuettu] = useState(false);
   const [tallennus, setTallennus] = useState({ ok: true, pysyva: false });
   const [valikko, setValikko] = useState(false);
+  const [suoraan, setSuoraan] = useState(() => (layoutTila ? lueSuoraan(info.sheetId) : []));
   const [lukittu, setLukittu] = useState(false);
   const [korjaustila, setKorjaustila] = useState(false);
   // Tuomarin merkintä (varoitus) kiekkoon: { nro, i } tai null; korjaustilassa tuomaritila valitsee kiekon napautuksella.
@@ -305,11 +325,13 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi', layoutNro 
     if (!layoutTila || !avausData) return avausData;
     const l = avausData.layoutit?.[0];
     const r = valittuRyhma;
+    // Ryhmän oma kierto: sääntökirjan odotus (oletus) tai suoraan asemalta 5 asemalle 1 (ryhma.js compakPaikkoja).
+    const compak = l?.compak ? { ...l.compak, odotus: !(r && suoraan.includes(r.ryhma)) } : l?.compak;
     return {
       ...avausData, ryhma: r?.ryhma ?? null, ampujat: r?.ampujat || [],
-      layoutit: l ? [{ ...l, kierros: r?.kierros || 0, aika: r?.aika, paiva: r?.paiva }] : []
+      layoutit: l ? [{ ...l, compak, kierros: r?.kierros || 0, aika: r?.aika, paiva: r?.paiva }] : []
     };
-  }, [layoutTila, avausData, valittuRyhma]);
+  }, [layoutTila, avausData, valittuRyhma, suoraan]);
   const ampujat = useMemo(() => avaus?.ampujat || [], [avaus]);
   const kohdeNimi = layoutTila ? avausData?.layoutit?.[0]?.nimi || `Layout ${layoutNro}` : '';
   // Valittu ryhmä pysyy, kunnes kirjaaja siirtyy seuraavaan (ei vaihdu itsestään, kun ryhmän layout hyväksytään).
@@ -590,6 +612,18 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi', layoutNro 
     setTila((t) => ({ ...t, ryhma, layout: layoutNro, asema: null, valittu: null }));
     setVahvistus(null);
     setValikko(false);
+  };
+  // Kierron vaihto vain ennen ryhmän ensimmäistä merkintää tällä layoutilla: kesken layoutin asemat vaihtuisivat.
+  const ryhmallaMerkintoja = layoutTila && Object.values(tila.kortit)
+    .some((k) => k.layout === layout?.nro && ryhmanNrot.has(k.nro) && /[XO]/.test(k.merkit || ''));
+  const vaihdaKierto = () => {
+    const r = valittuRyhma?.ryhma;
+    if (r == null || ryhmallaMerkintoja) return;
+    const uusi = suoraan.includes(r) ? suoraan.filter((x) => x !== r) : [...suoraan, r];
+    setSuoraan(uusi);
+    tallennaSuoraan(info.sheetId, uusi);
+    setTila((t) => ({ ...t, asema: null, valittu: null }));
+    setVahvistus(null);
   };
   const vaihdaLayout = (nro) => {
     if (lahettamatta > 0 && !window.confirm(`${lahettamatta} korttia on vielä lähettämättä. Ne lähtevät, kun avaat tämän layoutin uudelleen. Vaihdetaanko layout?`)) return;
@@ -996,6 +1030,19 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi', layoutNro 
           ? <>Kierros {asemat[asema].id}/{asemat.length} · asemat 1–5, sarja kerrallaan · {layout.nimi} {layout.kohteita} kiekkoa</>
           : <>Asema {asemat[asema].id} · {asemat[asema].kohteita} kiekkoa · {layout.nimi} {layout.kohteita} kiekkoa</>}
       </div>
+      {compak && layoutTila && (layout.compak.jarjestys?.length || 0) < 6 && (
+        <div className="flex shrink-0 items-center gap-2 px-3 pt-1 text-sm text-slate-600">
+          <span className="min-w-0 flex-1">
+            Asemalta 5: <b>{layout.compak.odotus === false ? 'suoraan asemalle 1' : 'odottaa kierroksen (sääntö)'}</b>
+            {ryhmallaMerkintoja ? '' : ' · ryhmä valitsee ennen ensimmäistä kiekkoa'}
+          </span>
+          {!ryhmallaMerkintoja && (
+            <button type="button" className="shrink-0 rounded border border-slate-400 px-2 py-1 text-xs" onClick={vaihdaKierto}>
+              {layout.compak.odotus === false ? 'Odota kierros' : 'Suoraan asemalle 1'}
+            </button>
+          )}
+        </div>
+      )}
       {compak && layout.compak.ohjelmaPuuttuu && (
         <div className="shrink-0 bg-amber-100 px-3 py-1 text-sm text-amber-900">
           Radan ohjelma puuttuu kisan asetuksista (RATA{layout.nro}_OHJELMA): kirjataan ohjelmalla SSSD (3 yksittäistä + tupla).
