@@ -14,7 +14,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   aloitusAsema, aloitusLayout, ampujanVali, asemaJarjestys, compakLayout, onCompak, vaiheAmmuttu, vaiheet, vaiheenJarjestys, vaiheKiekolle, asemaKesken, asemaKuitattu, asemanSiirto, kierrata, kuittaaAsema, kohdanOsa, pisteet, pisteKiekolle, seuraavaAsema, korttiAvain, kuittaa, lahettamattomat,
-  layoutHyvaksytty, layoutJarjestys, layoutinTila, napinToimenpide, merkitOf, merkitse, osumat, otaTaydennykset, peru, seuraavaKohta, sovitaPituudet, taytetyt,
+  layoutHyvaksytty, layoutJarjestys, ryhmatKorteista, layoutinTila, napinToimenpide, merkitOf, merkitse, osumat, otaTaydennykset, peru, seuraavaKohta, sovitaPituudet, taytetyt,
   hairio, hairioVali, muutaTapahtumia, tapahtumatOf, varoitus, yhdistaPalvelimelta
 } from './ryhma.js';
 import {
@@ -54,7 +54,7 @@ const KELLO_MS = 30000;
 const alkutila = (tallessa, keskeyttaneet = null) => ({
   kortit: {}, historia: [], keskeyttaneet: [], avaus: null, haltija: null, korvattu: null, luovutettu: false,
   layout: null, asema: null, valittu: null, aanet: true, sovelletutTaydennykset: {}, taydennysIlmoitus: 0, hylattyIlmoitus: 0,
-  paperilla: '', paperiPaikallinen: false, ryhma: null,
+  paperilla: '', paperiPaikallinen: false, ryhma: null, korttiRyhmat: {},
   ...tallessa,
   ...(keskeyttaneet ? { keskeyttaneet } : {})
 });
@@ -311,7 +311,12 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi', layoutNro 
   // Layoutin puhelimessa näkymä on valitun ryhmän: avaus ryhmän ampujilla ja layoutilla, jonka kierros on ryhmän oma
   // (aloitusjärjestys). Valitsematta ensimmäinen ryhmä, jonka layout ei ole hyväksytty.
   const avausData = tila.avaus;
-  const ryhmat = useMemo(() => (layoutTila ? avausData?.ryhmat || [] : []), [layoutTila, avausData]);
+  // Kortin ryhmä on se, jossa kortti sai ensimmäisen merkintänsä (ryhma.js ryhmatKorteista); avaimena merkityt kortit.
+  const merkitytKaikki = Object.entries(tila.kortit).filter(([, k]) => /[XO]/.test(k.merkit || '')).map(([a]) => a).sort().join(',');
+  const korttiRyhmatAvain = JSON.stringify(tila.korttiRyhmat || {});
+  const ryhmat = useMemo(() => (layoutTila ? ryhmatKorteista(avausData?.ryhmat || [], tila.kortit, tila.korttiRyhmat, layoutNro) : []),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [layoutTila, avausData, layoutNro, merkitytKaikki, korttiRyhmatAvain]);
   // Ryhmä ilman (keskeyttämättömiä) ampujia on valmis, jottei se pysäytä siirtymistä seuraavalle layoutille.
   const ryhmaValmis = useCallback((r) => {
     const l = avausData?.layoutit?.[0];
@@ -334,6 +339,16 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi', layoutNro 
   }, [layoutTila, avausData, valittuRyhma, suoraan]);
   const ampujat = useMemo(() => avaus?.ampujat || [], [avaus]);
   const kohdeNimi = layoutTila ? avausData?.layoutit?.[0]?.nimi || `Layout ${layoutNro}` : '';
+  // Kortti, joka saa ensimmäisen merkintänsä, jää valitun ryhmän kiertoon tällä layoutilla (myös jos ampuja siirretään).
+  useEffect(() => {
+    if (!layoutTila || !valittuRyhma) return;
+    const uudet = {};
+    for (const a of valittuRyhma.ampujat) {
+      const avain = korttiAvain(layoutNro, a.nro);
+      if (/[XO]/.test(tila.kortit[avain]?.merkit || '') && tila.korttiRyhmat?.[avain] == null) uudet[avain] = valittuRyhma.ryhma;
+    }
+    if (Object.keys(uudet).length) setTila((t) => ({ ...t, korttiRyhmat: { ...t.korttiRyhmat, ...uudet } }));
+  }, [layoutTila, layoutNro, valittuRyhma, tila.kortit, tila.korttiRyhmat]);
   // Valittu ryhmä pysyy, kunnes kirjaaja siirtyy seuraavaan (ei vaihdu itsestään, kun ryhmän layout hyväksytään).
   useEffect(() => {
     if (layoutTila && valittuRyhma && tila.ryhma !== valittuRyhma.ryhma) {
@@ -613,12 +628,15 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi', layoutNro 
     setVahvistus(null);
     setValikko(false);
   };
-  // Kierron vaihto vain ennen ryhmän ensimmäistä merkintää tällä layoutilla: kesken layoutin asemat vaihtuisivat.
+  // Kierto valitaan ennen ryhmän ensimmäistä merkintää tällä layoutilla; kesken layoutin vaihto kysyy vahvistuksen.
   const ryhmallaMerkintoja = layoutTila && Object.values(tila.kortit)
     .some((k) => k.layout === layout?.nro && ryhmanNrot.has(k.nro) && /[XO]/.test(k.merkit || ''));
   const vaihdaKierto = () => {
     const r = valittuRyhma?.ryhma;
-    if (r == null || ryhmallaMerkintoja) return;
+    if (r == null) return;
+    // Kesken layoutin vain korjaukseksi: esim. toinen puhelin jatkaa ryhmää, joka valitsi kierron edellisellä puhelimella.
+    if (ryhmallaMerkintoja && !window.confirm('Ryhmällä on jo merkintöjä tällä layoutilla. Vaihda kierto vain, jos ryhmä on kiertänyt toisin '
+      + '(esim. puhelin vaihtui kesken layoutin). Asemat lasketaan uudelleen. Vaihdetaanko?')) return;
     const uusi = suoraan.includes(r) ? suoraan.filter((x) => x !== r) : [...suoraan, r];
     setSuoraan(uusi);
     tallennaSuoraan(info.sheetId, uusi);
@@ -1036,11 +1054,9 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi', layoutNro 
             Asemalta 5: <b>{layout.compak.odotus === false ? 'suoraan asemalle 1' : 'odottaa kierroksen (sääntö)'}</b>
             {ryhmallaMerkintoja ? '' : ' · ryhmä valitsee ennen ensimmäistä kiekkoa'}
           </span>
-          {!ryhmallaMerkintoja && (
-            <button type="button" className="shrink-0 rounded border border-slate-400 px-2 py-1 text-xs" onClick={vaihdaKierto}>
-              {layout.compak.odotus === false ? 'Odota kierros' : 'Suoraan asemalle 1'}
-            </button>
-          )}
+          <button type="button" className={`shrink-0 rounded border px-2 py-1 text-xs ${ryhmallaMerkintoja ? 'border-slate-300 text-slate-500' : 'border-slate-400'}`} onClick={vaihdaKierto}>
+            {layout.compak.odotus === false ? 'Odota kierros' : 'Suoraan asemalle 1'}
+          </button>
         </div>
       )}
       {compak && layout.compak.ohjelmaPuuttuu && (

@@ -116,10 +116,8 @@ const solut = (tab, rivi, sarake, arvot) => ({ updateCells: {
 } });
 // Haltijarivin alue; välilehti ennen uusimpia sarakkeita (TÄYDENNYKSET, PAPERILLA) luetaan omaan leveyteensä asti (alue yli
 // ruudukon on virhe), ja kirjoittavat toiminnot leventävät sen ensin (varmista).
-const laiteAlue = (tab, sarake) => {
-  const leveys = Math.min(LAITTEET_OTSIKKO.length, Number.isInteger(tab.sarakkeita) && tab.sarakkeita > 0 ? tab.sarakkeita : LAITTEET_OTSIKKO.length);
-  return `${valilehtiAlue(tab.nimi)}!A${sarake + 1}:${String.fromCharCode(64 + leveys)}${sarake + 1}`;
-};
+const laiteLeveys = (tab) => Math.min(LAITTEET_OTSIKKO.length, Number.isInteger(tab.sarakkeita) && tab.sarakkeita > 0 ? tab.sarakkeita : LAITTEET_OTSIKKO.length);
+const laiteAlue = (tab, sarake) => `${valilehtiAlue(tab.nimi)}!A${sarake + 1}:${String.fromCharCode(64 + laiteLeveys(tab))}${sarake + 1}`;
 const salaisuus = () => process.env.KIRJAUS_SALAISUUS;
 
 async function avaa(request, { sheetId, sarake, voimassaAsti }, { laite, haltija, paperi }, res) {
@@ -505,7 +503,7 @@ async function avaaLayout(request, { sheetId, sarake, voimassaAsti }, { laite, h
   const laiteTab = etsiValilehti(meta, kohde.tab);
   const [kortitRivit, laiteRivit] = await batchGet(request, sheetId, [
     korttiTab ? `${valilehtiAlue(korttiTab.nimi)}!A2:${RYHMA_RIVIN_LOPPU}${MAKS_NRO + 1}` : null,
-    laiteTab ? `${valilehtiAlue(laiteTab.nimi)}!A1:Z${MAKS_SARAKE + 1}` : null
+    laiteTab ? `${valilehtiAlue(laiteTab.nimi)}!A1:${String.fromCharCode(64 + laiteLeveys(laiteTab))}${MAKS_SARAKE + 1}` : null
   ].filter(Boolean), 'UNFORMATTED_VALUE').then((t) => [korttiTab ? t[0] : [], laiteTab ? t[korttiTab ? 1 : 0] : []]);
   const kortit = [];
   (kortitRivit || []).forEach((r) => {

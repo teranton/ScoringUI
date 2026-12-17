@@ -544,3 +544,26 @@ export function napinToimenpide({ toiminto, kohta, kuittaamatta, lukittu, vahvis
   const siirrettavissa = (asemalle !== null && asemalle !== undefined) || (seuraavaLayout && layoutKuitattu);
   return !lukittu && (kuittaamatta || siirrettavissa) ? 'vihje' : null;
 }
+
+// Layoutin puhelin (Compak ryhmittäin): ampuja kuuluu layoutilla sen ryhmän kiertoon, jossa hänen korttinsa sai ensimmäisen
+// merkintänsä (korttiRyhmat: { "<layout>:<nro>": ryhmä }), vaikka toimisto siirtäisi hänet toiseen ryhmään kesken layoutin:
+// muiden asemat eivät vaihdu ja hänen korttinsa pysyy ryhmän näkymässä. Muuttumattomat ryhmät palautetaan sellaisinaan.
+export function ryhmatKorteista(ryhmat, kortit, korttiRyhmat, layoutNro) {
+  const kartta = new Map();
+  for (const [avain, k] of Object.entries(kortit || {})) {
+    const r = korttiRyhmat?.[avain];
+    if (k?.layout === layoutNro && Number.isInteger(r) && /[XO]/.test(k.merkit || '')) kartta.set(k.nro, r);
+  }
+  if (!kartta.size) return ryhmat;
+  const ampujat = new Map(ryhmat.flatMap((r) => r.ampujat.map((a) => [a.nro, a])));
+  let muuttui = false;
+  const tulos = ryhmat.map((r) => {
+    const pois = r.ampujat.filter((a) => kartta.has(a.nro) && kartta.get(a.nro) !== r.ryhma);
+    const lisaa = [...kartta].filter(([nro, rr]) => rr === r.ryhma && !r.ampujat.some((a) => a.nro === nro))
+      .map(([nro]) => ampujat.get(nro) || { nro, nimi: '' });
+    if (!pois.length && !lisaa.length) return r;
+    muuttui = true;
+    return { ...r, ampujat: [...r.ampujat.filter((a) => !pois.includes(a)), ...lisaa].sort((a, b) => a.nro - b.nro) };
+  });
+  return muuttui ? tulos : ryhmat;
+}

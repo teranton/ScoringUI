@@ -108,3 +108,20 @@ test('keskeyttänyt jää pois seuraavan layoutin kierrosta, mutta pitää paikk
   assert.deepEqual([1, 2, 4, 5, 6].map((nro) => compakAsema(seuraava, 0, nro)), [0, 1, 2, 3, 4]);
   assert.equal(vaiheet(seuraava).length, 6);
 });
+
+test('ryhmatKorteista: kesken layoutin siirretty ampuja pysyy ryhmässä, jossa korttinsa aloitti', async () => {
+  const { ryhmatKorteista } = await import('./ryhma.js');
+  const ryhmat = [
+    { ryhma: 3, ampujat: [{ nro: 10, nimi: 'A' }, { nro: 11, nimi: 'B' }] },
+    { ryhma: 4, ampujat: [{ nro: 12, nimi: 'C' }, { nro: 13, nimi: 'D' }] }
+  ];
+  const kortit = { '1:12': { layout: 1, nro: 12, merkit: 'XO---' }, '1:10': { layout: 1, nro: 10, merkit: 'X----' }, '2:13': { layout: 2, nro: 13, merkit: 'X' } };
+  // Ilman kirjattua ryhmää ei muutosta (sama olio).
+  assert.equal(ryhmatKorteista(ryhmat, kortit, {}, 1), ryhmat);
+  const tulos = ryhmatKorteista(ryhmat, kortit, { '1:12': 3, '1:10': 3, '2:13': 3 }, 1);
+  assert.deepEqual(tulos[0].ampujat.map((a) => a.nro), [10, 11, 12]);
+  assert.equal(tulos[0].ampujat[2].nimi, 'C');
+  assert.deepEqual(tulos[1].ampujat.map((a) => a.nro), [13]);
+  // Merkitsemätön kortti ei siirrä.
+  assert.equal(ryhmatKorteista(ryhmat, { '1:12': { layout: 1, nro: 12, merkit: '-----' } }, { '1:12': 3 }, 1), ryhmat);
+});
