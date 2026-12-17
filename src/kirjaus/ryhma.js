@@ -577,6 +577,15 @@ export function muunLayoutinLahetettavat(t) {
   return lahettamattomat(t.kortit, 60, t.avaus.layoutit || []);
 }
 
+// Toisen layoutin tallennus ei onnistu ilman, että layout avataan (vanhentunut koodi tai muu pysyvä 4xx, tai asemajako
+// muuttui ja kortit pitää sovittaa): puhelin ei yritä sitä uudelleen tällä avauksella, ettei sama pyyntö toistu 15 s välein
+// kirjuritilin kiintiöstä. Verkkovirhe, 429 ja 5xx yritetään uudelleen.
+export function muunLayoutinOhitus(status, data = {}) {
+  if (status === 409) return !data.korvattu;
+  if (status >= 400 && status < 500 && status !== 429) return true;
+  return (data.hylatyt || []).some((h) => h.syy === 'kohteet');
+}
+
 // Toisen layoutin tallennuksen vastaus sen tilaan: lähetetyt lähetetyiksi (kuittaa), korvattu (toinen puhelin otti
 // layoutin PIN-koodilla) haltijatta. Muu virhe ei muuta tilaa (yritetään myöhemmin). jarjestys kasvaa, jotta
 // varasto.js:n uudempi kopio voittaa.

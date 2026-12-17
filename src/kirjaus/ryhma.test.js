@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   aloitusAsema, aloitusLayout, asemaJarjestys, asemanSiirto, asemanVali, asemaKuitattu, kuittaaAsema, kohdanOsa, pisteet, pisteKiekolle, seuraavaAsema, kierrata, korttiAvain, kuittaa, lahettamattomat,
-  layoutHyvaksytty, layoutJarjestys, napinToimenpide, layoutinTila, merkitOf, merkitse, muunLayoutinLahetettavat, muunLayoutinVastaus, otaTaydennykset, peru, seuraavaAmpuja, seuraavaKohta, sovitaPituudet, yhdistaPalvelimelta
+  layoutHyvaksytty, layoutJarjestys, napinToimenpide, layoutinTila, merkitOf, merkitse, muunLayoutinLahetettavat, muunLayoutinOhitus, muunLayoutinVastaus, otaTaydennykset, peru, seuraavaAmpuja, seuraavaKohta, sovitaPituudet, yhdistaPalvelimelta
 } from './ryhma.js';
 
 const L1 = { nro: 1, nimi: 'Metsä', asemat: [{ sarake: 1, id: '1', kohteita: 2 }, { sarake: 2, id: '2', kohteita: 3 }], kohteita: 5 };
@@ -271,4 +271,15 @@ test('muunLayoutinLahetettavat ja muunLayoutinVastaus: aiemman layoutin jäänee
   assert.equal(korvattu.haltija, null);
   assert.equal(korvattu.korvattu.nimi, 'Puhelin 2');
   assert.equal(muunLayoutinVastaus(t, lahetetyt, 502, {}), t);
+});
+
+test('muunLayoutinOhitus: pysyvät virheet ja asemajaon muutos ohitetaan, tilapäiset yritetään uudelleen', () => {
+  assert.equal(muunLayoutinOhitus(200, { tallennetut: [] }), false);
+  assert.equal(muunLayoutinOhitus(200, { hylatyt: [{ layout: 1, nro: 3, syy: 'kohteet' }] }), true);
+  assert.equal(muunLayoutinOhitus(401, {}), true);
+  assert.equal(muunLayoutinOhitus(403, {}), true);
+  assert.equal(muunLayoutinOhitus(409, { korvattu: true }), false);
+  assert.equal(muunLayoutinOhitus(409, {}), true);
+  assert.equal(muunLayoutinOhitus(429, {}), false);
+  assert.equal(muunLayoutinOhitus(502, {}), false);
 });

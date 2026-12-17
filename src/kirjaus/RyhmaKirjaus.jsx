@@ -15,7 +15,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   aloitusAsema, aloitusLayout, ampujanVali, asemaJarjestys, compakLayout, onCompak, vaiheAmmuttu, vaiheet, vaiheenJarjestys, vaiheKiekolle, asemaKesken, asemaKuitattu, asemanSiirto, kierrata, kuittaaAsema, kohdanOsa, pisteet, pisteKiekolle, seuraavaAsema, korttiAvain, kuittaa, lahettamattomat,
   layoutHyvaksytty, layoutJarjestys, ryhmatKorteista, layoutinTila, napinToimenpide, merkitOf, merkitse, osumat, otaTaydennykset, peru, seuraavaKohta, sovitaPituudet, taytetyt,
-  hairio, hairioVali, muunLayoutinLahetettavat, muunLayoutinVastaus, muutaTapahtumia, tapahtumatOf, varoitus, yhdistaPalvelimelta
+  hairio, hairioVali, muunLayoutinLahetettavat, muunLayoutinOhitus, muunLayoutinVastaus, muutaTapahtumia, tapahtumatOf, varoitus, yhdistaPalvelimelta
 } from './ryhma.js';
 import {
   OLETUS_HAIRIORAJA, hairiot, jasennaTapahtumat, kiekonKorostus, kiekonSelite, kiekonTapahtumat, korostusNimi, korostusTyyli, poista, taynna, taynnaViesti, varoitukset
@@ -277,13 +277,22 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi', layoutNro 
   // Layoutin puhelin: aiempien layoutien lähettämättömät kortit. Puhelin voi siirtyä seuraavalle layoutille ilman
   // yhteyttä (vaihdaLayout kysyy, mutta kirjaaja jatkaa), eikä valmista layoutia yleensä avata uudelleen, joten sen viimeiset
   // kortit lähtevät tästä. Kunkin layoutin tila luetaan ja kirjoitetaan varastoon (varasto.js, uudempi kopio voittaa).
+  // Vastaus sovelletaan pyynnön jälkeen uudelleen luettuun tilaan (kuittaa merkitsee vain lähetetyn version lähetetyksi),
+  // jottei toisessa ikkunassa tai juuri avatussa layoutissa tehty muutos jää vanhan kopion alle. Pysyvästi epäonnistuva
+  // layout ohitetaan tämän avauksen ajan (muunLayoutinOhitus).
+  const muutOhitetaanRef = useRef(new Set());
+  const kiinniRef = useRef(true);
+  useEffect(() => () => { kiinniRef.current = false; }, []);
   const lahetaMuutLayoutit = useCallback(async () => {
-    for (const m of tilaRef.current.avaus?.muut || []) {
-      if (m.nro === layoutNro) continue;
-      const avain = `g${m.nro}`;
+    const tallessa = async (avain) => {
       const paikallinen = lueRata(info.sheetId, avain);
       const kopio = await lueRataTietokannasta(info.sheetId, avain);
-      const t = kopio && (kopio.jarjestys || 0) > (paikallinen.jarjestys || 0) ? kopio : paikallinen;
+      return kopio && (kopio.jarjestys || 0) > (paikallinen.jarjestys || 0) ? kopio : paikallinen;
+    };
+    for (const m of tilaRef.current.avaus?.muut || []) {
+      if (m.nro === layoutNro || muutOhitetaanRef.current.has(m.nro) || !kiinniRef.current) continue;
+      const avain = `g${m.nro}`;
+      const t = await tallessa(avain);
       const lahetetyt = muunLayoutinLahetettavat(t);
       if (lahetetyt.length === 0) continue;
       const res = await fetch(`/api/kirjaus?toiminto=tallenna&layout=${m.nro}`, {
@@ -292,8 +301,13 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi', layoutNro 
         body: JSON.stringify({ laite, haltija: t.haltija, kortit: lahetetyt })
       });
       const data = await res.json().catch(() => ({}));
-      const uusi = muunLayoutinVastaus(t, lahetetyt, res.status, data);
-      if (uusi === t) continue;
+      if (muunLayoutinOhitus(res.status, data)) muutOhitetaanRef.current.add(m.nro);
+      if (!kiinniRef.current) return;
+      const tuore = await tallessa(avain);
+      // Toinen puhelin tai ikkuna on ottanut layoutin tällä välin: vastaus ei koske sitä.
+      if (tuore.haltija !== t.haltija) continue;
+      const uusi = muunLayoutinVastaus(tuore, lahetetyt, res.status, data);
+      if (uusi === tuore) continue;
       tallennaRata(info.sheetId, avain, uusi);
       await tallennaRataTietokantaan(info.sheetId, avain, { tila: uusi, koodi, laite, nimet: {}, layout: m.nro });
     }

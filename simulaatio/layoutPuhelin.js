@@ -8,7 +8,7 @@
 // toisen layoutin tilan, ja vain auki oleva layout lähettää korttejaan. Keskeyttäneet ja ryhmien kierto ovat yhteisiä.
 import {
   aloitusAsema, aloitusLayout, asemaKesken, asemaKuitattu, compakLayout, kohdanOsa, korttiAvain, kuittaa, kuittaaAsema,
-  lahettamattomat, layoutHyvaksytty, layoutJarjestys, merkitOf, merkitse, muunLayoutinLahetettavat, muunLayoutinVastaus, onCompak, otaTaydennykset, peru,
+  lahettamattomat, layoutHyvaksytty, layoutJarjestys, merkitOf, merkitse, muunLayoutinLahetettavat, muunLayoutinOhitus, muunLayoutinVastaus, onCompak, otaTaydennykset, peru,
   ryhmatKorteista, seuraavaAsema, seuraavaKohta, sovitaPituudet, vaiheet, vaiheenJarjestys, vaiheKiekolle, yhdistaPalvelimelta
 } from '../src/kirjaus/ryhma.js';
 import { paperiVastauksesta } from '../src/kirjaus/paperi.js';
@@ -85,6 +85,7 @@ export class SimLayoutPuhelin {
     this.layoutNro = nro;
     this.tila = alkutila(this.tallessa[nro] || {}, this.keskeyttaneet);
     this.tarkistettu = Date.now();
+    this.muutOhitetaan = new Set();
     this.kirjaa('layout auki');
     await this.avaa();
   }
@@ -204,8 +205,9 @@ export class SimLayoutPuhelin {
 
   // lahetaMuutLayoutit: aiempien layoutien lähettämättömät kortit (tallessa olevat tilat).
   async lahetaMuutLayoutit() {
+    this.muutOhitetaan = this.muutOhitetaan || new Set();
     for (const m of this.tila.avaus?.muut || []) {
-      if (m.nro === this.layoutNro) continue;
+      if (m.nro === this.layoutNro || this.muutOhitetaan.has(m.nro)) continue;
       const t = this.tallessa[m.nro];
       const lahetetyt = muunLayoutinLahetettavat(t);
       if (lahetetyt.length === 0) continue;
@@ -218,8 +220,9 @@ export class SimLayoutPuhelin {
         if (error instanceof VerkkoVirhe) return;
         throw error;
       }
-      const uusi = muunLayoutinVastaus(t, lahetetyt, res.status, res.data || {});
-      if (uusi !== t) {
+      if (muunLayoutinOhitus(res.status, res.data || {})) this.muutOhitetaan.add(m.nro);
+      const uusi = muunLayoutinVastaus(this.tallessa[m.nro], lahetetyt, res.status, res.data || {});
+      if (uusi !== this.tallessa[m.nro]) {
         this.tallessa[m.nro] = uusi;
         this.kirjaa(`lähetti layoutin ${m.nro} jääneet kortit (${lahetetyt.length}, ${res.status})`);
       }
