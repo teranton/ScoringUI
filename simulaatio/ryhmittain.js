@@ -133,6 +133,8 @@ export class RyhmittainSimulaatio {
     // Kierros valmis, mutta jokin muu kierros on kesken (esim. korjaus poisti aiemman kierroksen hyväksynnän): puhelin
     // näyttää "Siirtykää: kierros N ›", ja kirjaaja painaa sitä.
     if (n.seuraavaKesken !== null) {
+      this.siirtymisPyyntoja = (this.siirtymisPyyntoja || 0) + 1;
+      this.kirjaa(`Layout ${p.layoutNro}, ryhmä ${n.valittuRyhma?.ryhma}: puhelin pyytää siirtymään kierrokselle ${n.seuraavaKesken + 1}`);
       p.valitseAsema(n.seuraavaKesken);
       await p.vakiinnuta();
       return true;
@@ -373,7 +375,7 @@ export function tarkistaRyhmittain(sim) {
   }
   if (taulukko.virheita.kiintioYlitys > 0) huomiot.push(`Kiintiö: Google torjui ${taulukko.virheita.kiintioYlitys} pyyntöä`);
   const tilastot = {
-    kesto: `${Math.round(sim.kesto / 60000)} min`, loppui: sim.kello(), puhelimia: sim.laitteita, lokirivejä: loki.length,
+    kesto: `${Math.round(sim.kesto / 60000)} min`, loppui: sim.kello(), puhelimia: sim.laitteita, siirtymisPyyntoja: sim.siirtymisPyyntoja || 0, lokirivejä: loki.length,
     kiintio: taulukko.kiintionHuiput(), googleVirheita: taulukko.virheita
   };
   return { virheet, huomiot, tilastot, tapahtumat: [...sim.tapahtumat, ...kaikkiPuhelimet.flatMap((p) => p.tapahtumat)] };

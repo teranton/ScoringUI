@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  aloitusAsema, aloitusLayout, asemaJarjestys, asemanSiirto, asemanVali, asemaKuitattu, kuittaaAsema, kohdanOsa, pisteet, pisteKiekolle, seuraavaAsema, kierrata, korttiAvain, kuittaa, lahettamattomat,
+  aloitusAsema, aloitusLayout, asemaJarjestys, asemanSiirto, asemanVali, asemaKuitattu, kuittaaAsema, kohdanOsa, pisteet, pisteKiekolle, seuraavaAsema, kierrata, korttiAvain, kuittaa, kuittaaKorjatutKierrokset, lahettamattomat,
   layoutHyvaksytty, layoutJarjestys, napinToimenpide, layoutinTila, merkitOf, merkitse, muunLayoutinLahetettavat, muunLayoutinOhitus, muunLayoutinVastaus, otaTaydennykset, peru, seuraavaAmpuja, seuraavaKohta, sovitaPituudet, yhdistaPalvelimelta
 } from './ryhma.js';
 
@@ -282,4 +282,20 @@ test('muunLayoutinOhitus: pysyvät virheet ja asemajaon muutos ohitetaan, tilap�
   assert.equal(muunLayoutinOhitus(409, {}), true);
   assert.equal(muunLayoutinOhitus(429, {}), false);
   assert.equal(muunLayoutinOhitus(502, {}), false);
+});
+
+test('kuittaaKorjatutKierrokset: korjauksen poistama kierroksen hyväksyntä takaisin, nykyinen kierros ja kesken olevat ennallaan', () => {
+  const layout = { nro: 1, kohteita: 25, asemat: [{ sarake: 1, id: '1', kohteita: 25 }], compak: { sarjat: [1, 1, 1, 2], odotus: false, jarjestys: [1, 2] } };
+  const ampujat = [{ nro: 1 }, { nro: 2 }];
+  // Ampuja 1 asemilla 1, 2, 3 (kierrokset 0–2), ampuja 2 asemilla 2, 3, 4; kierrokset 0–2 ammuttu.
+  const kortti = (nro, merkit, kuitatut) => ({ layout: 1, nro, merkit, versio: 1, kuitatut, lahetetty: true });
+  let kortit = {
+    '1:1': kortti(1, 'X'.repeat(15) + '-'.repeat(10), ['1', '3']),
+    '1:2': kortti(2, '-'.repeat(5) + 'X'.repeat(15) + '-'.repeat(5), ['2', '3', '4'])
+  };
+  kortit = kuittaaKorjatutKierrokset(layout, 2, ampujat, kortit, [], 5);
+  // Kierros 1 (ampuja 1 asemalla 2) hyväksyttiin uudelleen; nykyinen kierros 2 jää automaattiselle hyväksynnälle.
+  assert.deepEqual(kortit['1:1'].kuitatut, ['1', '3', '2']);
+  assert.equal(kortit['1:1'].lahetetty, false);
+  assert.equal(kuittaaKorjatutKierrokset(layout, 2, ampujat, kortit, [], 6), kortit);
 });

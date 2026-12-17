@@ -206,6 +206,19 @@ export const vaiheAmmuttu = (layout, vaihe, ampujat, kortit) => ampujat.every((a
   return !vali || !merkitOf(kortit, layout, amp.nro).slice(vali.alku, vali.loppu).includes('-');
 });
 
+// Compak: muut kuin nykyinen kierros, jotka on ammuttu mutta joilta puuttuu hyväksyntä (myöhäinen korjaus poisti sen),
+// hyväksytään uudelleen itsestään; puhelin pysyy nykyisellä kierroksella. Palauttaa kortit (sama olio, jos mitään ei hyväksytty).
+export function kuittaaKorjatutKierrokset(layout, nykyinen, ampujat, kortit, keskeyttaneet = [], nyt = Date.now()) {
+  if (!onCompak(layout)) return kortit;
+  const mukana = ampujat.filter((a) => !keskeyttaneet.includes(a.nro));
+  let tulos = kortit;
+  vaiheet(layout).forEach((_, r) => {
+    if (r === nykyinen || !vaiheAmmuttu(layout, r, mukana, tulos)) return;
+    for (const a of mukana) if (!asemaKuitattu(tulos, layout, a.nro, r)) tulos = kuittaaAsema(tulos, layout, a.nro, r, nyt);
+  });
+  return tulos;
+}
+
 // Ensimmäinen kesken oleva asema ammuntajärjestyksessä (muuten viimeinen). Tyhjä layout avautuu lähtöasemalta.
 export function aloitusAsema(layout, ampujat, kortit, keskeyttaneet = []) {
   const jarjestys = asemaJarjestys(layout);

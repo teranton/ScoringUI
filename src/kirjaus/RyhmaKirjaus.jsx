@@ -15,7 +15,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   aloitusAsema, aloitusLayout, ampujanVali, asemaJarjestys, compakLayout, onCompak, vaiheAmmuttu, vaiheet, vaiheenJarjestys, vaiheKiekolle, asemaKesken, asemaKuitattu, asemanSiirto, kierrata, kuittaaAsema, kohdanOsa, pisteet, pisteKiekolle, seuraavaAsema, korttiAvain, kuittaa, lahettamattomat,
   layoutHyvaksytty, layoutJarjestys, ryhmatKorteista, layoutinTila, napinToimenpide, merkitOf, merkitse, osumat, otaTaydennykset, peru, seuraavaKohta, sovitaPituudet, taytetyt,
-  hairio, hairioVali, muunLayoutinLahetettavat, muunLayoutinOhitus, muunLayoutinVastaus, muutaTapahtumia, tapahtumatOf, varoitus, yhdistaPalvelimelta
+  hairio, hairioVali, kuittaaKorjatutKierrokset, muunLayoutinLahetettavat, muunLayoutinOhitus, muunLayoutinVastaus, muutaTapahtumia, tapahtumatOf, varoitus, yhdistaPalvelimelta
 } from './ryhma.js';
 import {
   OLETUS_HAIRIORAJA, hairiot, jasennaTapahtumat, kiekonKorostus, kiekonSelite, kiekonTapahtumat, korostusNimi, korostusTyyli, poista, taynna, taynnaViesti, varoitukset
@@ -748,6 +748,17 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi', layoutNro 
       return { ...t, kortit, layout: layout.nro, asema: seuraavaA ?? asema, valittu: null };
     });
   }, [automaattinenKuittaus, layout, asema, ampujat]);
+  // Myöhäinen korjaus aiemman kierroksen kiekkoon poistaa sen hyväksynnän: kierros hyväksytään uudelleen itsestään, kun
+  // korjaustila suljetaan, eikä puhelin pyydä siirtymään jo ammutulle kierrokselle.
+  const korjattuKierros = compak && Boolean(layout) && !korjaustila && !tuomio
+    && kuittaaKorjatutKierrokset(layout, asema, ampujat, tila.kortit, tila.keskeyttaneet) !== tila.kortit;
+  useEffect(() => {
+    if (!korjattuKierros || !layout) return;
+    setTila((t) => {
+      const kortit = kuittaaKorjatutKierrokset(layout, asema, ampujat, t.kortit, t.keskeyttaneet);
+      return kortit === t.kortit ? t : { ...t, kortit };
+    });
+  }, [korjattuKierros, layout, asema, ampujat]);
   // Layoutin puhelimessa "seuraava layout" on layoutin seuraava ryhmä (sama layout, ryhma-kenttä).
   const seuraavaRyhma = layoutTila && valittuRyhma
     ? ryhmat.slice(ryhmat.indexOf(valittuRyhma) + 1).find((r) => !ryhmaValmis(r)) || ryhmat.find((r) => r !== valittuRyhma && !ryhmaValmis(r)) || null

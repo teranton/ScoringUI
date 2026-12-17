@@ -34,6 +34,8 @@ test('joulukisa: kaikki ryhmät molemmilla radoilla yhdellä puhelimella', async
   const { r, sim } = await aja({ siemen: 1 });
   assert.deepEqual(r.virheet, []);
   assert.equal(sim.laitteita, 1);
+  // Myöhäinen korjaus hyväksytään uudelleen itsestään: puhelin ei pyydä siirtymään jo ammutulle kierrokselle.
+  assert.equal(r.tilastot.siirtymisPyyntoja, 0);
   // Viimeinen ryhmä (19.30 ja 21.35) valmistuu noin vartissa.
   assert.ok(sim.kisaMin() < klo(22, 15), r.tilastot.loppui);
 });

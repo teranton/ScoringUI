@@ -7,7 +7,7 @@
 // Puhelin pitää jokaisen layoutin tilan erikseen kuten varasto.js (avain g<layout>): layoutin vaihto (onLayout) avaa
 // toisen layoutin tilan, ja vain auki oleva layout lähettää korttejaan. Keskeyttäneet ja ryhmien kierto ovat yhteisiä.
 import {
-  aloitusAsema, aloitusLayout, asemaKesken, asemaKuitattu, compakLayout, kohdanOsa, korttiAvain, kuittaa, kuittaaAsema,
+  aloitusAsema, aloitusLayout, asemaKesken, asemaKuitattu, compakLayout, kohdanOsa, korttiAvain, kuittaa, kuittaaAsema, kuittaaKorjatutKierrokset,
   lahettamattomat, layoutHyvaksytty, layoutJarjestys, merkitOf, merkitse, muunLayoutinLahetettavat, muunLayoutinOhitus, muunLayoutinVastaus, onCompak, otaTaydennykset, peru,
   ryhmatKorteista, seuraavaAsema, seuraavaKohta, sovitaPituudet, vaiheet, vaiheenJarjestys, vaiheKiekolle, yhdistaPalvelimelta
 } from '../src/kirjaus/ryhma.js';
@@ -318,6 +318,15 @@ export class SimLayoutPuhelin {
         this.asetaTila({ ...t, kortit, layout: n.layout.nro, asema: seuraavaA ?? n.asema, valittu: null });
         this.viimeisinMuutos = Date.now();
         continue;
+      }
+      // Myöhäisen korjauksen poistama aiemman kierroksen hyväksyntä takaisin (korjattuKierros).
+      if (n.compak && n.layout) {
+        const kortit = kuittaaKorjatutKierrokset(n.layout, n.asema, n.ampujat, t.kortit, t.keskeyttaneet);
+        if (kortit !== t.kortit) {
+          this.asetaTila({ ...t, kortit });
+          this.viimeisinMuutos = Date.now();
+          continue;
+        }
       }
       if (n.otaHeti) {
         const ennen = this.tila;
