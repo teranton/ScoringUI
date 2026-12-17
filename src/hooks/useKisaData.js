@@ -42,7 +42,8 @@ function sivutKisalle(kisa, onkoStaattinen) {
 // Sama ehto kuin piilotettujen kisojen näyttämisessä (useKilpailurekisteri). API ohittaa välimuistit vain piilotetulle kisalle.
 const ESIKATSELU = tulkitseLippu(import.meta.env.VITE_SHOW_HIDDEN_COMPETITIONS) === true || onkoEsikatselu();
 
-function kisaDataUrl(sheetId, sivut) {
+// Myös Radat live (useLiveData.js) hakee näillä, jotta esikatselu ohittaa välimuistit sielläkin.
+export function kisaDataUrl(sheetId, sivut) {
   const params = new URLSearchParams();
   params.append('sheetId', sheetId);
   sivut.forEach((nimi) => params.append('sheetNames', nimi));
@@ -55,7 +56,7 @@ function kisaDataUrl(sheetId, sivut) {
   return `/api/kisa?${params.toString()}`;
 }
 
-const haeKisaApista = (url) => (ESIKATSELU ? fetch(url, { cache: 'no-store' }) : fetch(url));
+export const haeKisaApista = (url) => (ESIKATSELU ? fetch(url, { cache: 'no-store' }) : fetch(url));
 
 export function useKisaData({ kisat, valittuKisa }) {
   const [kisaCache, setKisaCache] = useState(() => lueKisat());

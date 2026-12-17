@@ -1,15 +1,10 @@
 // Radat live (src/LiveRadat.jsx, src/LiveLayoutit.jsx): mobiilikirjauksen välilehdet api/kisa.js:n kautta 15 s välein,
 // kun sivu on näkyvissä. CDN:n välimuisti (käynnissä 15 s) pitää Google-haut vähäisinä katsojien määrästä riippumatta.
+// Esikatselussa (?preview=1) haku ohittaa välimuistit kuten kisasivu (piilotettu kisa näkyy järjestäjälle tuoreena).
 import { useEffect, useState } from 'react';
+import { haeKisaApista, kisaDataUrl } from './useKisaData';
 
 const PAIVITYS_VALI_MS = 15 * 1000;
-
-function liveUrl(sheetId, nimet) {
-  const params = new URLSearchParams();
-  params.append('sheetId', sheetId);
-  nimet.forEach((nimi) => params.append('sheetNames', nimi));
-  return `/api/kisa?${params.toString()}`;
-}
 
 // nimet: haettavat välilehdet (sama taulukko pysyy samana, kun lista ei muutu). Palauttaa { data, virhe, haettu };
 // data = { välilehden nimi: CSV }.
@@ -28,7 +23,7 @@ export default function useLiveData(sheetId, nimet) {
       if (kesken) return;
       kesken = true;
       try {
-        const res = await fetch(liveUrl(sheetId, nimet));
+        const res = await haeKisaApista(kisaDataUrl(sheetId, nimet));
         if (!res.ok) throw new Error(`Status ${res.status}`);
         const json = await res.json();
         // Puuttuvaksi kerrottu välilehti pidetään entisellään (palvelimen vanha välilehtilista, ks. sheetsData.js).
