@@ -107,3 +107,10 @@ test('paperitulokset: käsin kirjoitettu tulos keskeneräiselle kortille; kaava,
   ]);
   assert.deepEqual(paperiTulokset(taulukko, 1, []), {});
 });
+
+test('Compak ryhmittäin: tulos vasta, kun koko kortti on hyväksytty (aseman tunnus ei ole tulossarakkeen asema)', () => {
+  const layout = { nro: 2, asemat: [{ sarake: 2, id: '2', kohteita: 25 }], kohteita: 25, compak: { sarjat: [1, 1, 1, 2] } };
+  const merkit = 'X'.repeat(25);
+  assert.deepEqual(asemaTulokset(layout, { merkit, kuitatut: ['1', '2', '3', '4'] }), [{ sarake: 2, tulos: null }]);
+  assert.deepEqual(asemaTulokset(layout, { merkit, kuitatut: ['1', '2', '3', '4', '5'], hyvaksytty: 1 }), [{ sarake: 2, tulos: 25 }]);
+});

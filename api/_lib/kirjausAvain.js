@@ -1,7 +1,8 @@
 // Mobiilikirjauksen koodi: allekirjoitettu avain, joka antaa kirjoittaa yhden kisan yhden tulossarakkeen
 // (Compak-rata, ratakoodi) tai yhden ryhmän (Sporting / FITASC / ESP, ryhmäkoodi) kortteja.
 // Muoto "v1.<payload>.<allekirjoitus>", payload on base64url-JSON { s: sheetId, c: tulossarake (1..),
-// e: voimassa asti (Unix-sekunnit) } tai ryhmäkoodissa { s, r: ryhmä (1..), e }, allekirjoitus HMAC-SHA256
+// e: voimassa asti (Unix-sekunnit) } tai ryhmäkoodissa { s, r: ryhmä (1..), e }. Compak ryhmittäin -layoutkoodissa
+// { s, c: aloituslayout, g: 1, e }: puhelin kirjaa layoutin ryhmät vuorotellen ja voi jatkaa kisan muille layouteille. Allekirjoitus HMAC-SHA256
 // merkkijonosta "v1.<payload>" salaisuudella KIRJAUS_SALAISUUS. ScoringLib tekee samat avaimet
 // (sama salaisuus skriptin ominaisuuksissa), joten avaimia ei tarvitse tallentaa mihinkään.
 import { createHmac, timingSafeEqual } from 'node:crypto';
@@ -14,14 +15,16 @@ function allekirjoitus(salaisuus, viesti) {
   return createHmac('sha256', salaisuus).update(viesti).digest('base64url');
 }
 
-export function luoAvain({ sheetId, sarake, ryhma, voimassaAsti }, salaisuus) {
-  const sisalto = ryhma !== undefined ? { s: sheetId, r: ryhma, e: voimassaAsti } : { s: sheetId, c: sarake, e: voimassaAsti };
+export function luoAvain({ sheetId, sarake, ryhma, ryhmittain, voimassaAsti }, salaisuus) {
+  const sisalto = ryhma !== undefined ? { s: sheetId, r: ryhma, e: voimassaAsti }
+    : ryhmittain ? { s: sheetId, c: sarake, g: 1, e: voimassaAsti } : { s: sheetId, c: sarake, e: voimassaAsti };
   const payload = Buffer.from(JSON.stringify(sisalto)).toString('base64url');
   const viesti = `${VERSIO}.${payload}`;
   return `${viesti}.${allekirjoitus(salaisuus, viesti)}`;
 }
 
-// Palauttaa { sheetId, sarake, voimassaAsti } (ratakoodi), { sheetId, ryhma, voimassaAsti } (ryhmäkoodi) tai { virhe }.
+// Palauttaa { sheetId, sarake, voimassaAsti } (ratakoodi), { sheetId, sarake, ryhmittain: true, voimassaAsti }
+// (Compak ryhmittäin -layoutkoodi), { sheetId, ryhma, voimassaAsti } (ryhmäkoodi) tai { virhe }.
 export function tarkistaAvain(avain, salaisuus, nytSek = Math.floor(Date.now() / 1000)) {
   if (!salaisuus || String(salaisuus).length < 16) return { virhe: 'Mobiilikirjausta ei ole otettu käyttöön palvelimella' };
   const osat = String(avain || '').trim().split('.');
@@ -43,9 +46,11 @@ export function tarkistaAvain(avain, salaisuus, nytSek = Math.floor(Date.now() /
   const ryhmalle = data?.r !== undefined;
   const kohde = ryhmalle ? data.r : data?.c;
   if (!/^[A-Za-z0-9_-]{20,}$/.test(sheetId) || !valilla(kohde, ryhmalle ? MAKS_RYHMA : MAKS_SARAKE)
-    || (ryhmalle && data?.c !== undefined) || !Number.isInteger(voimassaAsti)) {
+    || (ryhmalle && data?.c !== undefined) || (data?.g !== undefined && (ryhmalle || data.g !== 1))
+    || !Number.isInteger(voimassaAsti)) {
     return { virhe: 'Ratakoodi on virheellinen' };
   }
   if (voimassaAsti < nytSek) return { virhe: 'Ratakoodi on vanhentunut' };
-  return ryhmalle ? { sheetId, ryhma: kohde, voimassaAsti } : { sheetId, sarake: kohde, voimassaAsti };
+  if (ryhmalle) return { sheetId, ryhma: kohde, voimassaAsti };
+  return data.g === 1 ? { sheetId, sarake: kohde, ryhmittain: true, voimassaAsti } : { sheetId, sarake: kohde, voimassaAsti };
 }

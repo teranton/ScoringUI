@@ -66,3 +66,8 @@ test('lahetettavat: ryhmäpuhelimen kortit layoutin kanssa, hylätyt eivät läh
   const avaus = { layoutit: [{ nro: 1, asemat: [{ kohteita: 1 }, { kohteita: 2 }] }] };
   assert.deepEqual(lahetettavat(rivi({ kortit, avaus })).map((k) => k.jako), ['1,2', undefined]);
 });
+
+test('tallennusOsoite: layoutin puhelimen layout kyselyssä, muut ennallaan', () => {
+  assert.equal(sw.tallennusOsoite({ koodi: 'k', layout: 2 }), '/api/kirjaus?toiminto=tallenna&layout=2');
+  assert.equal(sw.tallennusOsoite({ koodi: 'k' }), '/api/kirjaus?toiminto=tallenna');
+});

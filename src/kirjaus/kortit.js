@@ -119,7 +119,7 @@ export function lueKoodi(koodi) {
     if (typeof data?.s !== 'string') return null;
     if (Number.isInteger(data.r)) return { sheetId: data.s, ryhma: data.r, voimassaAsti: data.e };
     if (!Number.isInteger(data.c)) return null;
-    return { sheetId: data.s, sarake: data.c, voimassaAsti: data.e };
+    return { sheetId: data.s, sarake: data.c, voimassaAsti: data.e, ...(data.g === 1 ? { ryhmittain: true } : {}) };
   } catch {
     return null;
   }

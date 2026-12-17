@@ -88,8 +88,15 @@ export default function KirjausApp() {
   };
 
   const sisalto = koodi ? lueKoodinSisalto(koodi) : null;
-  // Sama rata tai ryhmä kirjaa vain yhdessä ikkunassa (selain ja asennettu sovellus, sovellus.js).
-  const kohde = sisalto ? `${sisalto.sheetId}:${sisalto.ryhma != null ? `r${sisalto.ryhma}` : sisalto.sarake}` : '';
+  // Compak ryhmittäin: kirjattava layout (aluksi koodin layout, sitten puhelimen valitsema, talteen koodia kohden).
+  const [valittuLayout, setValittuLayout] = useState(null);
+  const layout = sisalto?.ryhmittain ? (valittuLayout?.koodi === koodi ? valittuLayout.nro : lueLayout(koodi, sisalto.sarake)) : null;
+  const vaihdaLayout = (nro) => {
+    tallennaLayout(koodi, nro);
+    setValittuLayout({ koodi, nro });
+  };
+  // Sama rata, ryhmä tai layout kirjaa vain yhdessä ikkunassa (selain ja asennettu sovellus, sovellus.js).
+  const kohde = sisalto ? `${sisalto.sheetId}:${sisalto.ryhma != null ? `r${sisalto.ryhma}` : layout != null ? `g${layout}` : sisalto.sarake}` : '';
   const ikkuna = useIkkunaVahti(kohde);
 
   if (!koodi) return <KoodiNakyma onKoodi={vaihdaKoodi} />;
@@ -98,7 +105,28 @@ export default function KirjausApp() {
   const avain = `${koodi}:${ikkuna.kierros}`;
   // Ryhmäkoodi (Sporting / FITASC / ESP): ryhmäpuhelin; ratakoodi: Compak-radan laite.
   if (sisalto?.ryhma != null) return <RyhmaNakyma key={avain} koodi={koodi} onVaihda={() => vaihdaKoodi('')} />;
+  // Compak ryhmittäin -layoutkoodi: layoutin puhelin, joka voi jatkaa kisan seuraavalle layoutille.
+  if (layout != null) return <RyhmaNakyma key={`${avain}:${layout}`} koodi={koodi} layoutNro={layout} onLayout={vaihdaLayout} onVaihda={() => vaihdaKoodi('')} />;
   return <RataNakyma key={avain} koodi={koodi} onVaihda={() => vaihdaKoodi('')} />;
+}
+
+// Compak ryhmittäin: kirjattava layout talteen koodia kohden, jotta puhelin jatkaa samalta layoutilta, kun sovellus avataan
+// uudelleen. Ilman tallennustilaa layout palaa koodin layoutiksi.
+const layoutAvain = (koodi) => `kirjaus-layout:${koodi.slice(-16)}`;
+function lueLayout(koodi, oletus) {
+  try {
+    const n = Number(localStorage.getItem(layoutAvain(koodi)));
+    return Number.isInteger(n) && n >= 1 ? n : oletus;
+  } catch {
+    return oletus;
+  }
+}
+function tallennaLayout(koodi, nro) {
+  try {
+    localStorage.setItem(layoutAvain(koodi), String(nro));
+  } catch {
+    // Ks. lueLayout.
+  }
 }
 
 // Kirjaus jatkuu toisessa ikkunassa (yleensä Chromen "Vaihda sovellukseen" jätti välilehden auki): tämä ikkuna ei

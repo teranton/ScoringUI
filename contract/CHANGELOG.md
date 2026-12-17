@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- Radat live for Compak by squads: the public live tab now also shows a `GROUPS` Compak sheet by layout from
+  `MOBIILI Layout N` (squad shooting, next squad, finished squads). The API now also serves that tab's `PÄIVITETTY`,
+  `RYHMÄ` and `HYVÄKSYTTY` columns. No sheet change.
+
+- Compak by squads: in a Compak sheet `AIKATAULU_MALLI` = `GROUPS` (existing key) now means squads shoot each layout in
+  squad rotation with a squad phone. The squad phone reads `RATAn_OHJELMA` as the Compak program in that case. Cards go to
+  `MOBIILI Layout N` as for other squad types. No new key: the stand-5 wait (by the rule book the
+  shooter leaving stand 5 waits a round also in squads under 6) is each squad's choice on the phone. Additive: inline Compak sheets (`INLINE`) are unchanged.
+  Entry is by layout: a layout code with `g: 1` opens a phone that scores the layout's squads in timetable order and then
+  the next free layout. It holds the layout's `MOBIILI_LAITTEET` row (layout PINs and paper fallback as for Compak lines)
+  and writes `MOBIILI Layout N`; no `MOBIILI_RYHMAT` or `MOBIILI Rata N`. Such a sheet has no Radat live tab.
+  The phone continues only on its own range: the UI now also reads `RATOJA_RINNAKKAIN` (with `LAYOUT/PÄIVÄ`) for this,
+  and ScoringLib shows one layout code per range. A range's code opens only that range's layouts (403 otherwise).
+
 - Mobile entry records malfunctions and warnings: a new column `TAPAHTUMAT` at the end of `MOBIILI Rata N` and
   `MOBIILI Layout N` (existing tabs are widened on the next save) and a new optional `KISANSPEKSIT` key
   `TOIMINTAHAIRIOT` (allowed malfunctions per card, per stand in English Sporting; default 1 for Compak and FITASC,

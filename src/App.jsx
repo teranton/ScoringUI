@@ -64,6 +64,7 @@ const AikatauluRyhmaNakyma = lazy(NAKYMAPALAT.ryhmaAikataulu);
 const TulosteAikataulu = lazy(NAKYMAPALAT.tulosteAikataulu);
 // Ratanäkymä vain kisoille, joissa on mobiilikirjauksen ratoja, joten sitä ei esiladata.
 const LiveRadat = lazy(() => import('./LiveRadat'));
+const LiveLayoutit = lazy(() => import('./LiveLayoutit'));
 // Tulosluettelo renderöidään suoraan ladatusta moduulista (ei lazy), koska print() kutsutaan heti renderöinnin
 // jälkeen eikä React.lazy ehdi renderöidä ensimmäisellä kerralla.
 const ladatutModuulit = {};
@@ -362,15 +363,20 @@ export default function App() {
 
   // Radat live: mobiilikirjauksen Compak-radat (MOBIILI_LAITTEET), kun kisa on käynnissä.
   const mobiiliLaitteetCsvRaw = nykyisenKisanData?.mobiiliLaitteetCsvRaw || '';
-  const onkoLiveRatoja = useMemo(() => lueRadanLaitteet(mobiiliLaitteetCsvRaw).length > 0, [mobiiliLaitteetCsvRaw]);
-  // Tulosten kiekkonäkymä: kisassa on ryhmäpuhelimen kortteja (Sporting / FITASC / ESP). Päättyneestä kisasta
+  // Compak ryhmittäin (AIKATAULU_MALLI = GROUPS): MOBIILI_LAITTEET-välilehden rivit ovat layoutin puhelimia, jotka
+  // kirjaavat ryhmäkortteja (MOBIILI Layout N), eivät Compak-linjaa: Radat live näyttää layoutit ryhmittäin (LiveLayoutit).
+  const onkoLiveRatoja = useMemo(() => aikatauluMalliAsetus !== 'groups' && lueRadanLaitteet(mobiiliLaitteetCsvRaw).length > 0,
+    [mobiiliLaitteetCsvRaw, aikatauluMalliAsetus]);
+  const onkoLayoutPuhelimia = useMemo(() => aikatauluMalliAsetus === 'groups' && lueRadanLaitteet(mobiiliLaitteetCsvRaw).length > 0,
+    [mobiiliLaitteetCsvRaw, aikatauluMalliAsetus]);
+  // Tulosten kiekkonäkymä: kisassa on ryhmäpuhelimen kortteja (Sporting / FITASC / ESP, Compak ryhmittäin). Päättyneestä kisasta
   // MOBIILI_RYHMAT ei tule (null): ei tiedossa, kortit haetaan ampujan kortin avauksessa.
   const mobiiliRyhmatCsvRaw = nykyisenKisanData?.mobiiliRyhmatCsvRaw;
   // Compak-radan kortit (MOBIILI Rata N): kisassa on kirjauslaitteen ratoja (MOBIILI_LAITTEET), päättyneessä ei tiedossa.
   const kiekkoLahteet = useMemo(() => (typeof mobiiliRyhmatCsvRaw === 'string'
-    ? { ryhma: onkoRyhmaKortteja(mobiiliRyhmatCsvRaw), compak: onkoLiveRatoja }
-    : { ryhma: null, compak: null }), [mobiiliRyhmatCsvRaw, onkoLiveRatoja]);
-  const onkoLiveSallittu = onkoTuloksetSallittu && !onkoKisaPaattynyt && onkoLiveRatoja;
+    ? { ryhma: onkoRyhmaKortteja(mobiiliRyhmatCsvRaw) || onkoLayoutPuhelimia, compak: onkoLiveRatoja }
+    : { ryhma: null, compak: null }), [mobiiliRyhmatCsvRaw, onkoLiveRatoja, onkoLayoutPuhelimia]);
+  const onkoLiveSallittu = onkoTuloksetSallittu && !onkoKisaPaattynyt && (onkoLiveRatoja || onkoLayoutPuhelimia);
   // Kaikki taulukossa olevat aikataulut, myös tyhjät: LAYOUT/PÄIVÄ laskee päivät niistä kuten kirjauslaite.
   const aikatauluValilehdet = nykyisenKisanData?.aikatauluValilehdet;
   const liveAikataulut = useMemo(() => [
@@ -734,6 +740,16 @@ export default function App() {
           {aktiivinenSivu === 'live' && onkoLiveSallittu && (
             <NakymaVirheRaja tx={tx}>
               <Suspense fallback={<IlmoitusLaatikko>{tx.loadingView}</IlmoitusLaatikko>}>
+                {onkoLayoutPuhelimia ? (
+                <LiveLayoutit
+                  sheetId={valittuKisa.apiUrl}
+                  speksitRivit={nykyisenKisanParsitutRivit.speksitRows}
+                  aikataulut={liveAikataulut}
+                  laitteetCsv={mobiiliLaitteetCsvRaw}
+                  naytaJono={onkoAikatauluSallittu}
+                  locale={locale}
+                />
+                ) : (
                 <LiveRadat
                   sheetId={valittuKisa.apiUrl}
                   speksitRivit={nykyisenKisanParsitutRivit.speksitRows}
@@ -742,6 +758,7 @@ export default function App() {
                   naytaJono={onkoAikatauluSallittu}
                   locale={locale}
                 />
+                )}
               </Suspense>
             </NakymaVirheRaja>
           )}
