@@ -38,7 +38,7 @@ timetables for competitions run on Google Sheets. Deployed on Vercel.
   shooters whose result was typed from paper (`avaa` `paperiTulokset` → `LINJA` `paperiValmiit`).
   Compak by squads (`AIKATAULU_MALLI` = `GROUPS`, rotation in `ryhma.js` `compak*`) is scored by layout: ScoringLib's layout code
   with `g: 1` opens `RyhmaKirjaus.jsx` as a layout phone (`layoutNro`, `KirjausApp.jsx` `LayoutPuhelin`, `api/kirjaus.js` `avaaLayout`):
-  the layout's squads in timetable order, then the next free layout; holder, PIN and paper on the layout's `MOBIILI_LAITTEET` row,
+  the layout's squads in timetable order, then the next free layout on the same range (`layoutienRadat`: `RATOJA_RINNAKKAIN`, `LAYOUT/PÄIVÄ`; ScoringLib shows one code per range); holder, PIN and paper on the layout's `MOBIILI_LAITTEET` row,
   cards in `MOBIILI Layout N`, retired shooters and each squad's stand-5 choice (rule-book wait by default, or straight to stand 1, set on the phone before the squad's first target on a layout) shared across the phone's layouts; no Radat live for such a sheet.
   A squad code (Sporting / FITASC / ESP, from ScoringLib's Näytä ryhmäkoodit list, not printed on the cards) opens the squad phone (`src/kirjaus/RyhmaKirjaus.jsx`,
   `ryhma.js`, `api/_lib/kirjausRyhma.js`): targets station by station (from the timetable's starting stand `Ryhmä N · asema S`,

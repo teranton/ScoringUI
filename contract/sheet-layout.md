@@ -171,7 +171,7 @@ The master template groups the keys into sections by function (heading rows in t
 | Kilpailun rakenne | `KILPAILUTYYPPI`, `OSALLISTUJAT`, `LAYOUT/KISA`, `Asemien määrä`, `Päivätuloksia kpl` | `LAYOUT/KISA` UI and Lib, `KILPAILUTYYPPI` Lib and the squad phone (default `TOIMINTAHAIRIOT`), others Lib |
 | Radat ja asemat | `RATAn_NIMI`, `RATAn_OHJELMA`, the station table (columns F:I) | UI and Lib |
 | Ilmoittautuminen ja saapuminen | `ILMOITTAUTUMISTAPA`, `ILMOITTAUTUMINEN_PAATTYY`, `ILMOITTAUTUMISEN_SARJAT`, `ILMOITTAUTUMISEN_MAKSIMI`, `ILMOITTAUTUMISEN_VARASIJAT`; `MAKSU_KISAPAIKALLA`, `OSALLISTUMISMAKSU` | sign-up keys UI and Lib, payment keys Lib |
-| Aikataulu ja ryhmät | `ALOITUS_AIKA`, `AMPUJAN_AIKA`, `LAYOUT/PÄIVÄ`, `AIKATAULU_MALLI`, `AIKATAULURYHMAKOKO`, `ALKUPAIVA`, `RYHMAVALI`, `ISTUNTOTAUKO`, `ALOITUSTAPA`, `RATOJA_RINNAKKAIN` | `LAYOUT/PÄIVÄ`, `AIKATAULU_MALLI`, `AIKATAULURYHMAKOKO` UI, all Lib |
+| Aikataulu ja ryhmät | `ALOITUS_AIKA`, `AMPUJAN_AIKA`, `LAYOUT/PÄIVÄ`, `AIKATAULU_MALLI`, `AIKATAULURYHMAKOKO`, `ALKUPAIVA`, `RYHMAVALI`, `ISTUNTOTAUKO`, `ALOITUSTAPA`, `RATOJA_RINNAKKAIN` | `LAYOUT/PÄIVÄ`, `AIKATAULU_MALLI`, `AIKATAULURYHMAKOKO`, `RATOJA_RINNAKKAIN` UI, all Lib |
 | Tuomarointi ja korostukset | `Ei tuomaroivat:`, `Bib tuomaroivat`, `Korostukset päällä`, `Syötössä korostukset`, `Isäntäseura`, `Järjestävät seurat:` | `Ei tuomaroivat:` UI (squad editor), all Lib or sheet formulas |
 | Mobiilikirjaus ja tuloskortit | `MOBIILI_TULOKSET`, `TOIMINTAHAIRIOT`, `Tyhjän ruudun symboli` | `MOBIILI_TULOKSET` UI and Lib, `TOIMINTAHAIRIOT` UI, the symbol Lib |
 | Tulokset ja palkintojako | `RATKO_PALKINTO_SIJA`, `OPEN_SARJA`, `HIGH_GUN`, `HIGH_GUN_POIS_SARJOISTA` | UI and Lib (`RATKO_PALKINTO_SIJA` UI only) |
@@ -348,7 +348,10 @@ A squad code (payload `r` = squad number instead of `c`; ScoringLib lists them a
   the layout's one result column; a direct result (`SUORAAN`) needs the whole card confirmed (`HYVÄKSYTTY`).
   The phone belongs to the layout, not the squad: ScoringLib's layout code for such a sheet carries `g: 1`, and the
   phone scores the layout's squads one after another in timetable order (each squad's own round on the layout gives its
-  starting order), then moves on to the next free layout (one range shot as several layouts in a row needs one phone).
+  starting order), then moves on to the next free layout on the same range (one range shot as several layouts in a row
+  needs one phone). The range follows ScoringLib's Luo aikataulu: `LAYOUT/PÄIVÄ` k (1 ≤ k < layouts) splits the layouts
+  over two days, and `RATOJA_RINNAKKAIN` m runs a day's layouts in batches of m, so the day's p-th layout (from 0) is on
+  range p mod m (empty or 0: every layout of the day on its own range). ScoringLib shows one layout code per range.
   The holder is the layout's row in `MOBIILI_LAITTEET` (same PIN and paper column as a Compak line device, `TÄYDENNYKSET`
   keyed `"<layout>:<NRO>"`, no `MOBIILI Rata N` tab); its saves accept any main-tab shooter with a squad on its own
   layout only (`EI RYHMÄÄ PÄÄSIVULLA` otherwise), with the shooter's squad in `RYHMÄ`. No `MOBIILI_RYHMAT` rows. The

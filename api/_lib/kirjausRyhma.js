@@ -320,3 +320,20 @@ export function tarkistaRyhmaTallennus(runko, onLaitetunnus) {
     }))
   };
 }
+
+// Compak ryhmittäin: layoutin rata (0..) kuten ScoringLibin Luo aikataulu (KilpailuPohja.suunnitelmaSpekseista):
+// LAYOUT/PÄIVÄ k (1 ≤ k < layouteja) jakaa layoutit kahdelle päivälle, ja RATOJA_RINNAKKAIN m ammuttaa päivän layoutit m:n
+// erissä, joten päivän p:s layout on radalla p mod m (tyhjä tai 0 = kaikki päivän layoutit rinnakkain, kukin omalla radallaan).
+// Palauttaa { [layoutin nro]: rata }. Layoutin puhelin jatkaa vain saman radan seuraavalle layoutille.
+export function layoutienRadat(maara, layoutPaiva, rinnakkain) {
+  const k = Number.parseInt(layoutPaiva, 10);
+  const paivat = k >= 1 && k < maara ? [k, maara - k] : [maara];
+  const r = Number.parseInt(rinnakkain, 10);
+  const radat = {};
+  let nro = 1;
+  for (const kpl of paivat) {
+    const m = r > 0 && r < kpl ? r : kpl;
+    for (let p = 0; p < kpl; p++) radat[nro++] = p % m;
+  }
+  return radat;
+}

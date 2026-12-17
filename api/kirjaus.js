@@ -34,7 +34,7 @@ import {
   haltijaRivi, julkinenHaltija, laitteenNimi, lisaaTaydennys, lueLaiteRivi, onHaltija, tarkistaLinja, vaihtoPin
 } from './_lib/kirjausHaltija.js';
 import {
-  PAA_VALILEHTI, RYHMAT_VALILEHTI, ampujienRyhmat, asemaJako, layoutValilehti, layoutinRyhmat, lueLayoutit, lueRyhmaKorttiRivi,
+  PAA_VALILEHTI, RYHMAT_VALILEHTI, ampujienRyhmat, asemaJako, layoutValilehti, layoutienRadat, layoutinRyhmat, lueLayoutit, lueRyhmaKorttiRivi,
   onkoRyhmaMerkit, ryhmaKoko, ryhmaKorttiOtsikko, ryhmaKorttiRivi, ryhmanAmpujat, ryhmanVuorot, tarkistaRyhmaTallennus
 } from './_lib/kirjausRyhma.js';
 import { hairioRaja, hairiotAsemittain } from '../src/kirjaus/tapahtumat.js';
@@ -519,6 +519,8 @@ async function avaaLayout(request, { sheetId, sarake, voimassaAsti }, { laite, h
   const rivi = laiteRivi(sarake);
   const julkinen = julkinenHaltija(rivi, laite);
 
+  // Rata (RATOJA_RINNAKKAIN, LAYOUT/PÄIVÄ): puhelin jatkaa saman radan seuraavalle layoutille.
+  const radat = layoutienRadat(layoutit.length, speksiArvo(speksit, 'LAYOUT/PÄIVÄ'), speksiArvo(speksit, 'RATOJA_RINNAKKAIN'));
   return laheta(res, 200, {
     kisa: meta.otsikko,
     layoutPuhelin: true,
@@ -528,7 +530,10 @@ async function avaaLayout(request, { sheetId, sarake, voimassaAsti }, { laite, h
     kortit,
     muut: layoutit.filter((l) => l.compak).map((l) => {
       const r = laiteRivi(l.nro);
-      return { nro: l.nro, nimi: l.nimi, vapaa: !r.laite, tamaLaite: Boolean(r.laite) && r.laite === laite, laite: r.nimi, paperilla: r.paperilla };
+      return {
+        nro: l.nro, nimi: l.nimi, rata: radat[l.nro] ?? 0,
+        vapaa: !r.laite, tamaLaite: Boolean(r.laite) && r.laite === laite, laite: r.nimi, paperilla: r.paperilla
+      };
     }),
     hairioRaja: hairioRaja(speksiArvo(speksit, 'TOIMINTAHAIRIOT'), speksiArvo(speksit, 'KILPAILUTYYPPI')),
     hairioYksikko: 'KORTTI',

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   asemaRivit, asemienTulokset, fitascOhjelma, lueLayoutit, lueRyhmaKorttiRivi, onkoRyhmaMerkit, ryhmaKoko, ryhmaKorttiOtsikko,
-  ryhmaKorttiRivi, ryhmanAmpujat, ryhmanVuorot, tarkistaRyhmaTallennus, layoutinRyhmat
+  ryhmaKorttiRivi, ryhmanAmpujat, ryhmanVuorot, tarkistaRyhmaTallennus, layoutinRyhmat, layoutienRadat
 } from './kirjausRyhma.js';
 
 const SPEKSIT = [
@@ -153,4 +153,17 @@ test('Compak ryhmittäin: radan sarjat RATAn_OHJELMA-avaimesta, puuttuva = SSSD'
   assert.equal(lueLayoutit([...speksit, ['COMPAK_KIERTO', 'suoraan']]).layoutit[0].compak.odotus, undefined);
   // Muu laji: ei Compak-kiertoa
   assert.equal(lueLayoutit(speksit.slice(1)).layoutit[0].compak, undefined);
+});
+
+test('layoutienRadat: RATOJA_RINNAKKAIN ja LAYOUT/PÄIVÄ kuten ScoringLibin Luo aikataulu', () => {
+  // Yksi rata, kaksi layoutia peräkkäin
+  assert.deepEqual(layoutienRadat(2, '', '1'), { 1: 0, 2: 0 });
+  // Tyhjä: kaikki rinnakkain
+  assert.deepEqual(layoutienRadat(2, '', ''), { 1: 0, 2: 1 });
+  // 4 layoutia kahdella radalla: 1 ja 3 radalla 1, 2 ja 4 radalla 2
+  assert.deepEqual(layoutienRadat(4, '', 2), { 1: 0, 2: 1, 3: 0, 4: 1 });
+  // Kaksi päivää (LAYOUT/PÄIVÄ 2), yksi rata
+  assert.deepEqual(layoutienRadat(4, '2', '1'), { 1: 0, 2: 0, 3: 0, 4: 0 });
+  // Kaksi päivää rinnakkain: päivän radat alkavat alusta
+  assert.deepEqual(layoutienRadat(4, 2, ''), { 1: 0, 2: 1, 3: 0, 4: 1 });
 });

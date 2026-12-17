@@ -602,6 +602,8 @@ test('layoutin puhelin: avaus antaa layoutin ryhmät aikataulun järjestyksessä
   ]);
   assert.deepEqual(res.body.layoutit.map((l) => [l.nro, l.compak.sarjat]), [[1, [1, 2, 2]]]);
   assert.deepEqual(res.body.muut.map((m) => [m.nro, m.vapaa]), [[1, true], [2, true]]);
+  // Ilman RATOJA_RINNAKKAIN layoutit ovat rinnakkain, kukin omalla radallaan.
+  assert.deepEqual(res.body.muut.map((m) => m.rata), [0, 1]);
   assert.equal(res.body.haltija.vapaa, true);
 
   const toinen = await layoutKutsu({ laite: 'puhelin-1', layout: 2 });
