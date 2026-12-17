@@ -410,7 +410,9 @@ export class SimLayoutPuhelin {
   }
 
   valitseRyhma(ryhma) {
-    this.asetaTila({ ...this.tila, ryhma, layout: this.layoutNro, asema: null, valittu: null });
+    const n = this.nakyma();
+    const kortit = n.layout ? kuittaaKorjatutKierrokset(n.layout, -1, n.ampujat, this.tila.kortit, this.tila.keskeyttaneet) : this.tila.kortit;
+    this.asetaTila({ ...this.tila, kortit, ryhma, layout: this.layoutNro, asema: null, valittu: null });
   }
 
   // valitseAsema (napista "Siirtykää: kierros N").

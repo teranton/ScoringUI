@@ -694,7 +694,12 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi', layoutNro 
   };
 
   const valitseRyhma = (ryhma) => {
-    setTila((t) => ({ ...t, ryhma, layout: layoutNro, asema: null, valittu: null }));
+    // Jätettävän ryhmän ammutut kierrokset hyväksytään (myös korjaustilassa toiseen ryhmään siirryttäessä), ettei
+    // toisen ryhmän korttiin tehty korjaus jätä sen kierrosta hyväksymättä.
+    setTila((t) => ({
+      ...t, kortit: layout ? kuittaaKorjatutKierrokset(layout, -1, ampujat, t.kortit, t.keskeyttaneet) : t.kortit,
+      ryhma, layout: layoutNro, asema: null, valittu: null
+    }));
     setVahvistus(null);
     setValikko(false);
   };
