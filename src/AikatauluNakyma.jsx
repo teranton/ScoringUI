@@ -6,7 +6,7 @@ import { Button } from './components/ui/button';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from './components/ui/table';
 import { mittaaTeksti } from './utils/tekstinLeveys';
 import { haeTekstit } from './i18n';
-import { extractTitleSuffixFromFirstRow, muodostaRataRivit, taukoTyyppi, toSortValue, tunnistaRataSarakkeet } from './utils/aikatauluRadat';
+import { extractTitleSuffixFromFirstRow, muodostaRataRivit, onkoRataRuudukko, taukoTyyppi, toSortValue, tunnistaRataSarakkeet } from './utils/aikatauluRadat';
 
 const logPerf = createPerfLogger('AikatauluPerf');
 
@@ -148,9 +148,11 @@ export default function AikatauluNakyma({ rawCsv, locale = 'fi', sponsorLogos = 
     const titleSuffix = extractTitleSuffixFromFirstRow(titleRow);
     const laneColumns = tunnistaRataSarakkeet(rows);
 
-    if (laneColumns.length >= 2) {
-      const laneRows = muodostaRataRivit(rows, laneColumns);
-      laneRows.sort((a, b) => toSortValue(a.time) - toSortValue(b.time));
+    const rataRivit = laneColumns.length > 0 ? muodostaRataRivit(rows, laneColumns) : [];
+    if (onkoRataRuudukko(rows, laneColumns, rataRivit)) {
+      const laneRows = rataRivit;
+      // Yhden linjan kierrokset (RATOJEN VAIHTO -rivin alla) voivat alkaa ennen edellisen loppua: välilehden järjestys.
+      if (laneColumns.length > 1) laneRows.sort((a, b) => toSortValue(a.time) - toSortValue(b.time));
       const { numberGroupMap, groupCount, groupRanges } = buildGroupMeta(laneRows, laneColumns.length);
       logPerf('parseCsvRows(lane-grid)', perfStart, {
         rows: rows.length,

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { muodostaTulosteAikataulu, taukoTyyppi, tunnistaRataSarakkeet } from './aikatauluRadat.js';
+import { muodostaRataRivit, muodostaTulosteAikataulu, onkoRataRuudukko, taukoTyyppi, tunnistaRataSarakkeet } from './aikatauluRadat.js';
 
 const ZWSP = '\u200B';
 
@@ -105,4 +105,35 @@ test('tauon tyyppi: TAUKO ja RATOJEN VAIHTO ilman numeroa', () => {
   assert.equal(taukoTyyppi('Ratojen vaihto', ''), 'vaihto');
   assert.equal(taukoTyyppi('TAUKO', '12'), null);
   assert.equal(taukoTyyppi('Virtanen', ''), null);
+});
+
+test('Compak yhdellä linjalla (kierrokset allekkain "RATA 1 / RATA 2") on rata-ruudukko', () => {
+  const rivit = [
+    ['AIKATAULU | 21.12.2026'],
+    ['', 'RATA 1 / RATA 2'],
+    [],
+    ['18:00', '1', 'Tolonen Jaakko'],
+    ['20:16', '2', 'Peltoniemi Petri'],
+    ['18:30', '', 'RATOJEN VAIHTO'],
+    ['18:30', '3', 'Toivonen Juha'],
+    ['20:43', '1', 'Tolonen Jaakko']
+  ];
+  const radat = tunnistaRataSarakkeet(rivit);
+  assert.deepEqual(radat, [{ label: '1 / 2', startIndex: 0 }]);
+  assert.equal(onkoRataRuudukko(rivit, radat, muodostaRataRivit(rivit, radat)), true);
+  const [osa] = muodostaTulosteAikataulu(rivit).osat;
+  assert.deepEqual(osa.radat, ['1 / 2']);
+  // Välilehden järjestys: toinen kierros alkaa ennen ensimmäisen loppua.
+  assert.deepEqual(osa.rivit.map((r) => r.aika), ['18:00', '20:16', '18:30', '18:30', '20:43']);
+});
+
+test('tapahtumalista, jonka paikka on "Rata 1", ei ole rata-ruudukko', () => {
+  const rivit = [
+    ['Aika', 'Loppu', 'Tapahtuma', 'Paikka', 'Lisätieto'],
+    ['08:00', '09:00', 'Ilmoittautuminen', 'Toimisto', ''],
+    ['09:00', '', 'Kilpailu alkaa', 'Rata 1', '']
+  ];
+  const radat = tunnistaRataSarakkeet(rivit);
+  assert.equal(onkoRataRuudukko(rivit, radat, muodostaRataRivit(rivit, radat)), false);
+  assert.equal(muodostaTulosteAikataulu(rivit), null);
 });

@@ -69,6 +69,18 @@ export function tunnistaRataSarakkeet(rows) {
   return laneColumns;
 }
 
+// Onko välilehti rata-ruudukko. Yksi linja riittää, kun sen otsikko on RATA N / LANE N ja sillä on ampujia
+// (Compak yhdellä linjalla, kierrokset allekkain: "RATA 1 / RATA 2"); muuten vaaditaan kaksi rataa, jottei
+// tapahtumalistan "Rata 1" -paikka tee siitä ruudukkoa.
+export function onkoRataRuudukko(rows, laneColumns, laneRows) {
+  if (laneColumns.length >= 2) return true;
+  if (laneColumns.length !== 1 || laneRows.length === 0) return false;
+  const otsikkoRivi = rows.find((row) => Array.isArray(row) && row.some(isLaneHeader)) || [];
+  const { startIndex } = laneColumns[0];
+  return [otsikkoRivi[startIndex], otsikkoRivi[startIndex + 1]]
+    .some((solu) => /^(?:RATA|LANE)\s*\d/i.test(String(solu || '').trim()));
+}
+
 // Rivit, joilla on ampuja ja aika; ruudun aika on radan oma, muuten rivin ensimmäinen aika.
 export function muodostaRataRivit(rows, laneColumns) {
   const laneRows = [];
@@ -124,11 +136,11 @@ function jaaRadatSivuille(radat) {
 export function muodostaTulosteAikataulu(rows) {
   if (!Array.isArray(rows) || rows.length < 2) return null;
   const laneColumns = tunnistaRataSarakkeet(rows);
-  if (laneColumns.length < 2) return null;
-
   // Sama järjestys kuin näytöllä (AikatauluNakyma): rivit ajan mukaan, tasatilanteessa välilehden järjestys.
-  const laneRows = muodostaRataRivit(rows, laneColumns).sort((a, b) => toSortValue(a.time) - toSortValue(b.time));
-  if (laneRows.length === 0) return null;
+  // Yhdellä linjalla välilehden järjestys: toinen kierros voi alkaa ennen ensimmäisen loppua.
+  const laneRows = muodostaRataRivit(rows, laneColumns);
+  if (laneColumns.length > 1) laneRows.sort((a, b) => toSortValue(a.time) - toSortValue(b.time));
+  if (!onkoRataRuudukko(rows, laneColumns, laneRows) || laneRows.length === 0) return null;
 
   const indeksit = laneColumns.map((_, i) => i);
   const osat = jaaRadatSivuille(indeksit).map((rataIndeksit) => {
