@@ -915,7 +915,7 @@ export default function HenkiloTaulukko({ data, parsedRows, parsedSpeksit, kisaS
           ampujat={naytettavatAmpujat}
           radat={radatList}
           asemaMaksimit={speksit.asemaMaksimit}
-          sarakkeet={laskeTulosteSarakkeet(naytettavatAmpujat, sarjaSuodatin, naytaRatkoIds)}
+          sarakkeet={laskeTulosteSarakkeet(naytettavatAmpujat, sarjaSuodatin, naytaRatkoIds, { la: onkoLaTuloksia, su: onkoSuTuloksia })}
           paivaSarakeNimet={paivaSarakeNimet}
           ratkoIdt={naytaRatkoIds}
           analyysi={naytaRataAnalyysi ? [

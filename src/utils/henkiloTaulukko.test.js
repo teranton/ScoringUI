@@ -293,3 +293,13 @@ test('päiväsarakkeet: tyhjä SU ja kokonaistulosta toistava LA jäävät pois,
   // Vain yksi päivä, mutta eri kuin kokonaistulos (esim. aiempi kierros mukana): näkyy
   assert.deepEqual(naytettavatPaivat([{ la: '45', su: '', kokonaistulos: '70' }]), { la: true, su: false });
 });
+
+test('päiväsarakkeet tulosteessa kuten näytöllä', async () => {
+  const { laskeTulosteSarakkeet } = await import('./tulosteTulokset.js');
+  const yksiPaiva = [{ nimi: 'A', sarja: 'Y', la: '42', su: '', kokonaistulos: '42' }];
+  const s = laskeTulosteSarakkeet(yksiPaiva, 'Y', new Set());
+  assert.equal(s.la, false);
+  assert.equal(s.su, false);
+  const kaksi = [{ nimi: 'A', sarja: 'Y', la: '45', su: '44', kokonaistulos: '89' }];
+  assert.equal(laskeTulosteSarakkeet(kaksi, 'Y', new Set()).la, true);
+});

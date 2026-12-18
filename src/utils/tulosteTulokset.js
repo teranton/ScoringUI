@@ -2,7 +2,7 @@
 // logiikalla kuin näytöllä.
 import { KAIKKI_SARJAT, laskeNaytettavatRatkoIdt, onkoTulosta, ratkoPalkintoSijaOletus } from './henkiloTulokset.js';
 import { HIGH_GUN, HIGH_GUN_OLETUS, highGunVoittajat, laskeSarjanSijoitukset, laskentaSarja, sarjanRatkoSija } from './highGun.js';
-import { listaaSarjat, onkoRatkoNakyvissa } from './henkiloTaulukko.js';
+import { listaaSarjat, naytettavatPaivat, onkoRatkoNakyvissa } from './henkiloTaulukko.js';
 import { sarjaNakyma, sarjanNimi } from './openSarja.js';
 
 // Kaikkien ampujien osio, sama tunniste kuin näytön Y / Y (OPEN) -valinnassa. Sarjaa Y ei tulosteta erikseen.
@@ -11,13 +11,14 @@ export { KAIKKI_SARJAT };
 const onkoArvo = (arvo) => String(arvo ?? '').trim() !== '';
 
 // TulosteTaulukon sarakkeet { sarja, seura, la, su, ratko } tulostettavan sarjan ampujista, ettei sivulle jää
-// tyhjiä sarakkeita (esim. Su ennen toista päivää).
-export function laskeTulosteSarakkeet(ampujat, sarja, ratkoIdt) {
+// tyhjiä sarakkeita (esim. Su ennen toista päivää). paivat: koko kisan naytettavatPaivat, kuten näytöllä (yksipäiväisen
+// kisan kokonaistulosta toistava päiväsarake jää pois); oletuksena lasketaan näistä ampujista.
+export function laskeTulosteSarakkeet(ampujat, sarja, ratkoIdt, paivat = naytettavatPaivat(ampujat)) {
   return {
     sarja: sarja === KAIKKI_SARJAT || sarja === HIGH_GUN,
     seura: ampujat.some((a) => onkoArvo(a.seura)),
-    la: ampujat.some((a) => onkoArvo(a.la)),
-    su: ampujat.some((a) => onkoArvo(a.su)),
+    la: paivat.la && ampujat.some((a) => onkoArvo(a.la)),
+    su: paivat.su && ampujat.some((a) => onkoArvo(a.su)),
     ratko: ampujat.some((a) => onkoRatkoNakyvissa(a, ratkoIdt))
   };
 }
@@ -31,10 +32,11 @@ export function muodostaTulosteSarjat(ampujat, { ratkoSija = ratkoPalkintoSijaOl
   if (!ampujat?.length) return [];
   const { yhteinenSarja, napit } = sarjaNakyma(listaaSarjat(ampujat), openSarja, highGun);
   const voittajat = highGunVoittajat(ampujat, highGun, ratkoSija);
+  const paivat = naytettavatPaivat(ampujat);
   return napit.map((sarja) => {
     const sijoitetut = laskeSarjanSijoitukset(ampujat, sarja, ratkoSija, highGun, voittajat);
     const ratkoIdt = laskeNaytettavatRatkoIdt(sijoitetut, laskentaSarja(sarja), sarjanRatkoSija(sarja, ratkoSija, highGun));
     const sarjanAmpujat = sijoitetut.map((a) => (onkoTulosta(a) ? a : { ...a, laskettuSija: '' }));
-    return { sarja, nimi: sarjanNimi(sarja, yhteinenSarja), ampujat: sarjanAmpujat, ratkoIdt, sarakkeet: laskeTulosteSarakkeet(sarjanAmpujat, sarja, ratkoIdt) };
+    return { sarja, nimi: sarjanNimi(sarja, yhteinenSarja), ampujat: sarjanAmpujat, ratkoIdt, sarakkeet: laskeTulosteSarakkeet(sarjanAmpujat, sarja, ratkoIdt, paivat) };
   });
 }
