@@ -7,6 +7,8 @@ import { mock } from 'node:test';
 import { Simulaatio, valmisteleYmparisto } from './ajo.js';
 import { RyhmittainSimulaatio } from './ryhmittain.js';
 import { satunnainen } from './kisa.js';
+import { readFile } from 'node:fs/promises';
+import { radanJono, speksiArvo } from '../src/utils/radanJono.js';
 
 const MIN = 60 * 1000;
 
@@ -23,13 +25,13 @@ function argumentit(argv) {
 }
 
 // Siemenen häiriöt: jokaiselle radalle 0-2 tapahtumaa satunnaisiin aikoihin (eivät mene päällekkäin samalla radalla).
-export function satunnainenKasikirjoitus(siemen, radat, kesto = 70 * MIN) {
+export function satunnainenKasikirjoitus(siemen, radat, kesto = 70 * MIN, alut = {}) {
   const rnd = satunnainen(siemen * 104729 + 7);
   const valitse = (lista) => lista[Math.floor(rnd() * lista.length)];
   const kasikirjoitus = [];
   const kuvaukset = [];
   for (let s = 1; s <= radat; s++) {
-    let aika = 5 * MIN + Math.floor(rnd() * 10 * MIN);
+    let aika = (alut[s] || 0) + 5 * MIN + Math.floor(rnd() * 10 * MIN);
     const maara = Math.floor(rnd() * 3);
     for (let n = 0; n < maara && aika < kesto; n++) {
       const tyyppi = valitse(['verkko', 'pin', 'pin-vaarin', 'luovutus', 'qr', 'paperi', 'keskeytys']);
@@ -134,11 +136,23 @@ async function main() {
   const info = console.info;
   const varoitus = console.warn;
   let epaonnistuneet = 0;
+  // --taulukko <json>: kisan oma Aikataulu ja KISANSPEKSIT ({ aikataulu, speksit, aikaKerroin }), radat niistä.
+  const valmis = a.taulukko ? JSON.parse(await readFile(a.taulukko, 'utf8')) : null;
+  if (valmis) a.radat = Number(speksiArvo(valmis.speksit, 'LAYOUT/KISA')) || a.radat;
+  // Häiriöt alkavat vasta radan alettua (myöhemmin alkava rata kuten kisa.js:n alkuViive).
+  const alut = {};
+  if (valmis) {
+    const min = (t) => { const m = String(t || '').match(/(\d{1,2})[:.](\d{2})/); return m ? Number(m[1]) * 60 + Number(m[2]) : null; };
+    const ajat = Array.from({ length: a.radat }, (_, i) => min(radanJono({ aikataulut: [{ nimi: 'Aikataulu', rivit: valmis.aikataulu }], sarake: i + 1,
+      ratojaPaivassa: Number(speksiArvo(valmis.speksit, 'LAYOUT/PÄIVÄ')) || 0 }).jono[0]?.aika));
+    const eka = Math.min(...ajat.filter((x) => x !== null));
+    ajat.forEach((x, i) => { alut[i + 1] = x === null ? 0 : Math.round((x - eka) * MIN * (valmis.aikaKerroin ?? 1)); });
+  }
   for (const siemen of a.siemenLista) {
-    const { kasikirjoitus, kuvaukset, asetukset } = a.joulukisa ? satunnainenJoulukisa(siemen) : satunnainenKasikirjoitus(siemen, a.radat * a.kierroksia);
+    const { kasikirjoitus, kuvaukset, asetukset } = a.joulukisa ? satunnainenJoulukisa(siemen) : satunnainenKasikirjoitus(siemen, a.radat * a.kierroksia, valmis ? 150 * MIN : undefined, alut);
     const sim = a.joulukisa
       ? new RyhmittainSimulaatio({ siemen, kirjureita: a.kirjureita, ...asetukset })
-      : new Simulaatio({ siemen, radat: a.radat, ampujia: a.ampujia, kierroksia: a.kierroksia, kirjureita: a.kirjureita, ...asetukset });
+      : new Simulaatio({ siemen, radat: a.radat, ampujia: a.ampujia, kierroksia: a.kierroksia, kirjureita: a.kirjureita, valmis, ...asetukset });
     console.error = () => {};
     console.info = () => {};
     console.warn = () => {};

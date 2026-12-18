@@ -133,6 +133,8 @@ export class Simulaatio {
     for (const k of this.kasittelijat) k.tyhjennaKirjausMuisti();
     this.kirjaajat = [];
     for (let s = 1; s <= this.kisa.radat; s++) this.kirjaajat.push(new Kirjaaja(this, s, this.uusiLaite(s)));
+    // Myöhemmin alkava rata (taulukosta luettu kisa): kirjaaja aloittaa aikataulun mukaan.
+    for (const k of this.kirjaajat) k.seuraavaKiekko = Date.now() + (this.kisa.alkuViive?.[k.sarake] || 0);
     for (const k of this.kirjaajat) await k.laite.avaa();
   }
 

@@ -2,6 +2,7 @@
 // allekkain samassa sarakkeessa, ryhmät kiertävät radalta toiselle), pääsivu OSALLISTUJAT+TULOKSET ja jokaisen ampujan
 // todelliset kiekot (totuus), joihin laitteiden kortteja ja pääsivun tuloksia lopuksi verrataan.
 import { luoAvain } from '../api/_lib/kirjausAvain.js';
+import { radanJono, speksiArvo } from '../src/utils/radanJono.js';
 
 const SUKUNIMET = ['Aaltonen', 'Berg', 'Cederberg', 'Dahl', 'Eskola', 'Forsman', 'Grönroos', 'Heikkilä', 'Ikonen', 'Järvinen',
   'Korhonen', 'Laine', 'Mäkelä', 'Nieminen', 'Ojala', 'Peltonen', 'Rantanen', 'Salo', 'Toivonen', 'Uusitalo', 'Virtanen',
@@ -31,8 +32,9 @@ const kello = (min) => `${Math.floor(min / 60)}.${String(min % 60).padStart(2, '
 // näin monennen ampujan jälkeen.
 export function luoKisa({
   sheetId, salaisuus, radat = 2, ampujia = 24, kierroksia = 1, vapaat = [], ohjelmat = [], suoraan = true, osumaTn = 0.8,
-  tauko = null, siemen = 1
+  tauko = null, siemen = 1, valmis = null
 }) {
+  if (valmis) return valmiistaKisa({ sheetId, salaisuus, valmis, osumaTn, siemen });
   const rnd = satunnainen(siemen * 7919 + 13);
   const ampujat = Array.from({ length: ampujia }, (_, i) => ({
     nro: i + 1,
@@ -104,6 +106,52 @@ export function luoKisa({
     valilehdet: {
       KISANSPEKSIT: { rivit: speksit },
       'Aikataulu La': { rivit },
+      'OSALLISTUJAT+TULOKSET': { rivit: paa }
+    }
+  };
+}
+
+// Taulukosta luettu kisa (valmis: { aikataulu: rivit, speksit: rivit, aikaKerroin }): radat, jonot ja ampujat kisan omasta
+// Aikataulu-välilehdestä ja KISANSPEKSIT:stä samalla jäsennyksellä kuin laitteella (radanJono). Myöhemmin alkavan radan
+// kirjaaja aloittaa aikataulun kellonajan erotuksen kerrottuna aikaKertoimella (simulaation ampujan aika / todellinen).
+function valmiistaKisa({ sheetId, salaisuus, valmis, osumaTn, siemen }) {
+  const rnd = satunnainen(siemen * 7919 + 13);
+  const speksit = valmis.speksit.map((r) => [...r]);
+  const tuloksia = Number(speksiArvo(speksit, 'LAYOUT/KISA')) || 2;
+  const ratojaPaivassa = Number(speksiArvo(speksit, 'LAYOUT/PÄIVÄ')) || 0;
+  const aikataulut = [{ nimi: 'Aikataulu', rivit: valmis.aikataulu }];
+  const minuutit = (t) => { const m = String(t || '').match(/(\d{1,2})[:.](\d{2})/); return m ? Number(m[1]) * 60 + Number(m[2]) : null; };
+  const tulosSarakkeet = [];
+  for (let sarake = 1; sarake <= tuloksia; sarake++) {
+    const { jono } = radanJono({ aikataulut, sarake, ratojaPaivassa });
+    tulosSarakkeet.push({ sarake, jono: jono.map((a) => ({ nro: a.nro, nimi: a.nimi })), alku: minuutit(jono[0]?.aika) });
+  }
+  const ekaAlku = Math.min(...tulosSarakkeet.map((t) => t.alku ?? Infinity));
+  const alkuViive = {};
+  tulosSarakkeet.forEach((t) => { alkuViive[t.sarake] = t.alku === null ? 0 : Math.round((t.alku - ekaAlku) * 60000 * (valmis.aikaKerroin ?? 1)); });
+  const ampujat = [];
+  const nahty = new Set();
+  tulosSarakkeet.forEach((t) => t.jono.forEach((a) => { if (!nahty.has(a.nro)) { nahty.add(a.nro); ampujat.push({ ...a, sarja: 'Y' }); } }));
+  ampujat.sort((x, y) => x.nro - y.nro);
+  const tulosOtsikot = Array.from({ length: tuloksia }, (_, r) => r + 1);
+  const paa = [['NRO', 'MAKSU', 'NIMI', 'SARJA', 'SEURA', 'TULOS', ...tulosOtsikot]];
+  const maksNro = Math.max(...ampujat.map((a) => a.nro));
+  for (let nro = 1; nro <= maksNro; nro++) {
+    const a = ampujat.find((x) => x.nro === nro);
+    paa.push([nro, false, a ? a.nimi : String(nro), 'Y', 'SimSA', { kaava: '=SUM(G:H)', arvo: 0 }, ...tulosOtsikot.map(() => '')]);
+  }
+  const totuus = {};
+  for (const { sarake, jono } of tulosSarakkeet) {
+    totuus[sarake] = {};
+    jono.forEach((a) => { totuus[sarake][a.nro] = Array.from({ length: 25 }, () => (rnd() < osumaTn ? 'X' : 'O')).join(''); });
+  }
+  const voimassaAsti = Math.floor(Date.now() / 1000) + 3 * 24 * 3600;
+  return {
+    sheetId, radat: tuloksia, ampujat, totuus, alkuViive,
+    koodi: (sarake) => luoAvain({ sheetId, sarake, voimassaAsti }, salaisuus),
+    valilehdet: {
+      KISANSPEKSIT: { rivit: speksit },
+      Aikataulu: { rivit: valmis.aikataulu.map((r) => [...r]) },
       'OSALLISTUJAT+TULOKSET': { rivit: paa }
     }
   };
