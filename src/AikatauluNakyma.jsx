@@ -25,19 +25,27 @@ function toShooterNumber(value) {
 
 function buildGroupMeta(laneRows, laneCount) {
   const numberSet = new Set();
-  for (const row of laneRows) {
-    for (const slot of row.slots || []) {
+  const radanNumerot = Array.from({ length: laneCount || 0 }, () => new Set());
+  const radanAlku = Array.from({ length: laneCount || 0 }, () => -1);
+  laneRows.forEach((row, rivi) => {
+    (row.slots || []).forEach((slot, i) => {
       const shooterNumber = toShooterNumber(slot?.number);
-      if (shooterNumber === null) continue;
+      if (shooterNumber === null) return;
       numberSet.add(shooterNumber);
-    }
-  }
+      radanNumerot[i]?.add(shooterNumber);
+      if (radanAlku[i] === -1) radanAlku[i] = rivi;
+    });
+  });
   if (numberSet.size === 0) {
     return { numberGroupMap: new Map(), groupCount: 0, groupRanges: [] };
   }
   const numbers = Array.from(numberSet).sort((a, b) => a - b);
   const totalCount = numbers.length;
-  const groupCount = Math.max(1, Math.min(laneCount || 1, totalCount));
+  // Yksi linja layoutit rinnakkain: jokaisella radalla samat ampujat ja myöhempi layout alkaa myöhemmin, joten ryhmiä
+  // (värejä) on yksi. Jaetuilla linjoilla radat alkavat yhtä aikaa eri ryhmillä, vaikka kierto tuo kaikki joka radalle.
+  const samaLinja = radanNumerot.length > 1 && radanNumerot.every((r) => r.size === numberSet.size) &&
+    new Set(radanAlku).size > 1;
+  const groupCount = samaLinja ? 1 : Math.max(1, Math.min(laneCount || 1, totalCount));
   const baseSize = Math.floor(totalCount / groupCount);
   const extra = totalCount % groupCount;
 
