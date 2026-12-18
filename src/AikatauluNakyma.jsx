@@ -6,7 +6,7 @@ import { Button } from './components/ui/button';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from './components/ui/table';
 import { mittaaTeksti } from './utils/tekstinLeveys';
 import { haeTekstit } from './i18n';
-import { extractTitleSuffixFromFirstRow, muodostaRataRivit, onkoRataRuudukko, taukoTyyppi, toSortValue, tunnistaRataSarakkeet } from './utils/aikatauluRadat';
+import { extractTitleSuffixFromFirstRow, muodostaRataRivit, onkoRataRuudukko, onkoYksiLinjaRinnakkain, taukoTyyppi, toSortValue, tunnistaRataSarakkeet } from './utils/aikatauluRadat';
 
 const logPerf = createPerfLogger('AikatauluPerf');
 
@@ -25,14 +25,14 @@ function toShooterNumber(value) {
 
 function buildGroupMeta(laneRows, laneCount) {
   const numberSet = new Set();
-  const radanNumerot = Array.from({ length: laneCount || 0 }, () => new Set());
+  const radanJono = Array.from({ length: laneCount || 0 }, () => []);
   const radanAlku = Array.from({ length: laneCount || 0 }, () => -1);
   laneRows.forEach((row, rivi) => {
     (row.slots || []).forEach((slot, i) => {
       const shooterNumber = toShooterNumber(slot?.number);
       if (shooterNumber === null) return;
       numberSet.add(shooterNumber);
-      radanNumerot[i]?.add(shooterNumber);
+      radanJono[i]?.push(shooterNumber);
       if (radanAlku[i] === -1) radanAlku[i] = rivi;
     });
   });
@@ -41,11 +41,8 @@ function buildGroupMeta(laneRows, laneCount) {
   }
   const numbers = Array.from(numberSet).sort((a, b) => a - b);
   const totalCount = numbers.length;
-  // Yksi linja layoutit rinnakkain: jokaisella radalla samat ampujat ja myöhempi layout alkaa myöhemmin, joten ryhmiä
-  // (värejä) on yksi. Jaetuilla linjoilla radat alkavat yhtä aikaa eri ryhmillä, vaikka kierto tuo kaikki joka radalle.
-  const samaLinja = radanNumerot.length > 1 && radanNumerot.every((r) => r.size === numberSet.size) &&
-    new Set(radanAlku).size > 1;
-  const groupCount = samaLinja ? 1 : Math.max(1, Math.min(laneCount || 1, totalCount));
+  const groupCount = onkoYksiLinjaRinnakkain(radanJono, radanAlku)
+    ? 1 : Math.max(1, Math.min(laneCount || 1, totalCount));
   const baseSize = Math.floor(totalCount / groupCount);
   const extra = totalCount % groupCount;
 

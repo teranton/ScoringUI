@@ -159,3 +159,18 @@ export function muodostaTulosteAikataulu(rows) {
 
   return { otsikko: extractTitleSuffixFromFirstRow(rows[0]), osat };
 }
+
+// Yksi linja layoutit rinnakkain (ScoringLibin Compak aikataulu, Linjat = yksi, limittäin): jokainen rata alkaa myöhemmin
+// kuin edellinen ja sen jono on ensimmäisen radan jono (tai sen kierto). Silloin ryhmiä (värejä) on yksi. Rinnakkaiset
+// radat, jotka alkavat yhtä aikaa (jaetut linjat, RATOJA_RINNAKKAIN, päivän radat), pitävät ryhmävärinsä.
+export function onkoYksiLinjaRinnakkain(radanJono, radanAlku) {
+  if (radanJono.length < 2 || radanJono.some((j) => j.length === 0)) return false;
+  if (radanAlku.some((alku, i) => i > 0 && alku <= radanAlku[i - 1])) return false;
+  const eka = radanJono[0];
+  const kierto = (jono) => {
+    if (jono.length !== eka.length) return false;
+    const siirto = eka.indexOf(jono[0]);
+    return siirto !== -1 && jono.every((n, i) => n === eka[(i + siirto) % eka.length]);
+  };
+  return radanJono.slice(1).every(kierto);
+}
