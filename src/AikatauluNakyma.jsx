@@ -78,9 +78,12 @@ function getGroupCellStyle(groupIndex) {
 function measureShooterTextWidth(text) {
   const value = String(text || '').trim();
   if (!value) return 0;
-  // Sama fontti kuin sivulla (index.css body) ja tracking-wide (0,025em = 0,3 px merkkiä kohden)
-  const leveys = mittaaTeksti(value, '500 12px Inter, "Segoe UI", Roboto, Helvetica, Arial, sans-serif');
-  return (leveys ?? value.length * 7) + [...value].length * 0.3;
+  // Sama fontti kuin sivulla (index.css body) ja tracking-wide (0,025em = 0,3 px merkkiä kohden).
+  // Piilomerkitty nimi näytetään lihavampana (font-semibold).
+  const paino = sisaltaaNakymaattomanNimimerkin(value) ? 600 : 500;
+  const leveys = mittaaTeksti(poistaNakymaattomatNimimerkit(value), `${paino} 12px Inter, "Segoe UI", Roboto, Helvetica, Arial, sans-serif`);
+  const nakyva = poistaNakymaattomatNimimerkit(value);
+  return (leveys ?? nakyva.length * 7) + [...nakyva].length * 0.3;
 }
 
 function onkoPelkaNumero(value) {
