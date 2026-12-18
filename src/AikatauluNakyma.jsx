@@ -78,8 +78,9 @@ function getGroupCellStyle(groupIndex) {
 function measureShooterTextWidth(text) {
   const value = String(text || '').trim();
   if (!value) return 0;
-  const leveys = mittaaTeksti(value, '500 12px ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif');
-  return leveys ?? value.length * 6.5;
+  // Sama fontti kuin sivulla (index.css body) ja tracking-wide (0,025em = 0,3 px merkkiä kohden)
+  const leveys = mittaaTeksti(value, '500 12px Inter, "Segoe UI", Roboto, Helvetica, Arial, sans-serif');
+  return (leveys ?? value.length * 7) + [...value].length * 0.3;
 }
 
 function onkoPelkaNumero(value) {
@@ -276,15 +277,19 @@ export default function AikatauluNakyma({ rawCsv, locale = 'fi', sponsorLogos = 
     if (parsed.mode !== 'lane-grid') return 0;
 
     let maxShooterWidth = 0;
+    let maxNumberLength = 0;
     for (const row of parsed.laneRows) {
       for (const slot of row.slots || []) {
         const width = measureShooterTextWidth(slot?.shooter);
         if (width > maxShooterWidth) maxShooterWidth = width;
+        maxNumberLength = Math.max(maxNumberLength, String(slot?.number || '').trim().length);
       }
     }
-    const horizontalPadding = 18;
-    const numberBadgeReserve = 28;
-    const safetyMargin = 16;
+    // Työpöydän ruutu: px-5 (40), numeron ja nimen väli gap-2.5 (10), nimen px-1 (8);
+    // numerolappu 10 px mono (~6 px numerolta) + px-1 (8)
+    const horizontalPadding = 40 + 10 + 8;
+    const numberBadgeReserve = maxNumberLength > 0 ? maxNumberLength * 6 + 8 : 0;
+    const safetyMargin = 8;
     const computed = Math.ceil(maxShooterWidth + horizontalPadding + numberBadgeReserve + safetyMargin);
     const width = Math.max(120, computed);
     logPerf('laneNameColumnWidth', perfStart, { laneRows: parsed.laneRows.length, width });
