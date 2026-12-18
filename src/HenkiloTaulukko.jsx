@@ -14,6 +14,7 @@ import {
   laskeTaulukkoAsettelu,
   listaaSarjat,
   mittaaSeuraTeksti,
+  naytettavatPaivat,
   onkoAliTulosPuuttuu,
   onkoRatkoNakyvissa,
   parsiTaulukkoAmpujat,
@@ -202,8 +203,7 @@ export default function HenkiloTaulukko({ data, parsedRows, parsedSpeksit, kisaS
     [henkiloRivit, locale]
   );
 
-  const onkoLaTuloksia = ampujat.some((a) => a.la !== null);
-  const onkoSuTuloksia = ampujat.some((a) => a.su !== null);
+  const { la: onkoLaTuloksia, su: onkoSuTuloksia } = useMemo(() => naytettavatPaivat(ampujat), [ampujat]);
   const seuraMerkit = ampujat.reduce((pisin, a) => Math.max(pisin, String(a.seura || '').trim().length), 0);
   const onkoSeuroja = seuraMerkit > 0;
   // Real width of the longest club name in the page's font (the character count estimate was too wide,
@@ -915,7 +915,7 @@ export default function HenkiloTaulukko({ data, parsedRows, parsedSpeksit, kisaS
           ampujat={naytettavatAmpujat}
           radat={radatList}
           asemaMaksimit={speksit.asemaMaksimit}
-          sarakkeet={laskeTulosteSarakkeet(naytettavatAmpujat, sarjaSuodatin, naytaRatkoIds)}
+          sarakkeet={laskeTulosteSarakkeet(naytettavatAmpujat, sarjaSuodatin, naytaRatkoIds, { la: onkoLaTuloksia, su: onkoSuTuloksia })}
           paivaSarakeNimet={paivaSarakeNimet}
           ratkoIdt={naytaRatkoIds}
           analyysi={naytaRataAnalyysi ? [

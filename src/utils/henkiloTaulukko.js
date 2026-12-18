@@ -161,6 +161,22 @@ export function tunnistaPaivaSarakeNimet(raakaRivit, locale) {
   }
 }
 
+// Päiväsarakkeet (LA / SU tai AP / IP) näytetään vain, kun niissä on tuloksia: tyhjä sarake (yksipäiväisen kisan SU)
+// jää pois. Jos tuloksia on vain yhdessä päiväsarakkeessa ja se on jokaisella sama kuin kokonaistulos (yksipäiväinen kisa,
+// tai kaksipäiväisen 1. päivä), se ei kerro mitään uutta ja jää myös pois.
+export function naytettavatPaivat(ampujat) {
+  const arvo = (v) => String(v ?? '').trim();
+  const onArvoja = (avain) => ampujat.some((a) => a[avain] !== null && a[avain] !== undefined && arvo(a[avain]) !== '');
+  let la = onArvoja('la');
+  let su = onArvoja('su');
+  if (la !== su) {
+    const avain = la ? 'la' : 'su';
+    const sama = ampujat.every((a) => arvo(a[avain]) === '' || Number(arvo(a[avain])) === Number(arvo(a.kokonaistulos ?? a.tulos)));
+    if (sama) { la = false; su = false; }
+  }
+  return { la, su };
+}
+
 // Sarjat aakkosjärjestyksessä. Välilyönnit poistetaan ja kirjainkoko ei erota sarjoja
 // (sama vertailu kuin laskeHenkilosijoitukset-suodatuksessa); ensimmäinen kirjoitusasu jää näkyviin.
 export function listaaSarjat(ampujat) {
