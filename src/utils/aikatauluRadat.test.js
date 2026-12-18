@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { muodostaRataRivit, muodostaTulosteAikataulu, onkoRataRuudukko, taukoTyyppi, tunnistaRataSarakkeet } from './aikatauluRadat.js';
+import { muodostaRataRivit, muodostaTulosteAikataulu, onkoRataRuudukko, onkoYksiLinjaRinnakkain, taukoTyyppi, tunnistaRataSarakkeet } from './aikatauluRadat.js';
 
 const ZWSP = '\u200B';
 
@@ -156,4 +156,18 @@ test('yksi linja, jonka radoilla on nimet ("1 Jake / 2 Kaislikko"), on rata-ruud
   const radat = tunnistaRataSarakkeet(rivit);
   assert.equal(onkoRataRuudukko(rivit, radat, muodostaRataRivit(rivit, radat)), true);
   assert.deepEqual(muodostaTulosteAikataulu(rivit).osat[0].radat, ['1 Jake / 2 Kaislikko']);
+});
+
+test('yksi linja rinnakkain: myöhemmin alkava rata samalla (kierretyllä) jonolla, ei rinnakkaisia ratoja', () => {
+  // NoSA: RATA 2 alkaa 6 riviä myöhemmin samassa järjestyksessä; kierto 2: jono 3, 4, 1, 2
+  assert.equal(onkoYksiLinjaRinnakkain([[1, 2, 3, 4], [1, 2, 3, 4]], [0, 6]), true);
+  assert.equal(onkoYksiLinjaRinnakkain([[1, 2, 3, 4], [3, 4, 1, 2]], [0, 2]), true);
+  // Jaetut linjat: radat alkavat yhtä aikaa, vaikka kierto tuo kaikki joka radalle
+  assert.equal(onkoYksiLinjaRinnakkain([[1, 2, 3, 4], [3, 4, 1, 2]], [0, 0]), false);
+  // Neljä layoutia, kaksi kerrallaan (LAYOUT/PÄIVÄ 2 tai RATOJA_RINNAKKAIN 2): 1 ja 2 alkavat yhtä aikaa
+  assert.equal(onkoYksiLinjaRinnakkain([[1, 2], [2, 1], [1, 2], [2, 1]], [0, 0, 4, 4]), false);
+  // Eri ampujat tai eri järjestys
+  assert.equal(onkoYksiLinjaRinnakkain([[1, 2, 3], [4, 5, 6]], [0, 3]), false);
+  assert.equal(onkoYksiLinjaRinnakkain([[1, 2, 3], [1, 3, 2]], [0, 1]), false);
+  assert.equal(onkoYksiLinjaRinnakkain([[1, 2, 3]], [0]), false);
 });
