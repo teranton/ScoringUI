@@ -131,9 +131,29 @@ test('tapahtumalista, jonka paikka on "Rata 1", ei ole rata-ruudukko', () => {
   const rivit = [
     ['Aika', 'Loppu', 'Tapahtuma', 'Paikka', 'Lisätieto'],
     ['08:00', '09:00', 'Ilmoittautuminen', 'Toimisto', ''],
-    ['09:00', '', 'Kilpailu alkaa', 'Rata 1', '']
+    ['09:00', '', 'Kilpailu alkaa', 'Rata 1', 'Avaus']
   ];
   const radat = tunnistaRataSarakkeet(rivit);
   assert.equal(onkoRataRuudukko(rivit, radat, muodostaRataRivit(rivit, radat)), false);
   assert.equal(muodostaTulosteAikataulu(rivit), null);
+
+  const toinen = [
+    ['Aika', 'Paikka', 'Tapahtuma'],
+    ['09:00', 'Rata 1', 'Kilpailu alkaa']
+  ];
+  const toisenRadat = tunnistaRataSarakkeet(toinen);
+  assert.equal(onkoRataRuudukko(toinen, toisenRadat, muodostaRataRivit(toinen, toisenRadat)), false);
+  assert.equal(muodostaTulosteAikataulu(toinen), null);
+});
+
+test('yksi linja, jonka radoilla on nimet ("1 Jake / 2 Kaislikko"), on rata-ruudukko', () => {
+  const rivit = [
+    ['AIKATAULU | 21.12.2026'],
+    ['', '1 Jake / 2 Kaislikko', ''],
+    [],
+    ['18:00', '1', 'Tolonen Jaakko']
+  ];
+  const radat = tunnistaRataSarakkeet(rivit);
+  assert.equal(onkoRataRuudukko(rivit, radat, muodostaRataRivit(rivit, radat)), true);
+  assert.deepEqual(muodostaTulosteAikataulu(rivit).osat[0].radat, ['1 Jake / 2 Kaislikko']);
 });

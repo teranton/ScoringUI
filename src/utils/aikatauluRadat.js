@@ -69,16 +69,15 @@ export function tunnistaRataSarakkeet(rows) {
   return laneColumns;
 }
 
-// Onko välilehti rata-ruudukko. Yksi linja riittää, kun sen otsikko on RATA N / LANE N ja sillä on ampujia
-// (Compak yhdellä linjalla, kierrokset allekkain: "RATA 1 / RATA 2"); muuten vaaditaan kaksi rataa, jottei
-// tapahtumalistan "Rata 1" -paikka tee siitä ruudukkoa.
+// Onko välilehti rata-ruudukko. Kaksi rataa riittää kuten ennen. Yksi linja (Compak yhdellä linjalla, kierrokset
+// allekkain: "RATA 1 / RATA 2" tai "1 Jake / 2 Kaislikko") vain, kun otsikkorivillä ei ole kellonaikoja (tapahtumalistan
+// rivi "09:00 | Rata 1 | …" ei ole otsikko) ja linjalla on ampujia numeroineen.
 export function onkoRataRuudukko(rows, laneColumns, laneRows) {
   if (laneColumns.length >= 2) return true;
-  if (laneColumns.length !== 1 || laneRows.length === 0) return false;
+  if (laneColumns.length !== 1) return false;
   const otsikkoRivi = rows.find((row) => Array.isArray(row) && row.some(isLaneHeader)) || [];
-  const { startIndex } = laneColumns[0];
-  return [otsikkoRivi[startIndex], otsikkoRivi[startIndex + 1]]
-    .some((solu) => /^(?:RATA|LANE)\s*\d/i.test(String(solu || '').trim()));
+  if (otsikkoRivi.some(isTimeLike)) return false;
+  return laneRows.some(({ slots }) => isTimeLike(slots[0]?.time) && /^\d+$/.test(slots[0]?.number || '') && slots[0]?.shooter);
 }
 
 // Rivit, joilla on ampuja ja aika; ruudun aika on radan oma, muuten rivin ensimmäinen aika.
