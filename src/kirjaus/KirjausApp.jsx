@@ -10,8 +10,8 @@
 // on jo pääsivulla paperilta (paperiValmiit).
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ASEMAN_KOHTEET, KOHTEITA, hairio, kuittaa, lahettamattomat, lueKoodi as lueKoodinSisalto, merkitOf, merkitse,
-  muutaTapahtumia, osumat, peru, tapahtumatOf, taytetyt, varoitus, yhdistaPalvelimelta
+  ASEMAN_KOHTEET, KOHTEITA, hairio, lahettamattomat, lueKoodi as lueKoodinSisalto, merkitOf, merkitse,
+  muutaTapahtumia, osumat, peru, tapahtumatOf, taytetyt, varoitus
 } from './kortit.js';
 import { OLETUS_HAIRIORAJA, hairiot, kiekonSelite, kiekonTapahtumat, poista, taynna, taynnaViesti, tapahtumaMuutos, varoitukset } from './tapahtumat.js';
 import { haeTekstit, tayta } from '../i18n.js';
@@ -24,11 +24,12 @@ import {
   tallennaRataTietokantaan
 } from './varasto.js';
 import {
-  laitteenNimi, linjaTekstina, linjaTilasta, lueSiirto, otaLinja, otaTaydennykset, radanNimi, siirtoLinkki, yhdistaSiirto
+  laitteenNimi, linjaTekstina, linjaTilasta, lueSiirto, radanNimi, siirtoLinkki, yhdistaSiirto
 } from './haltija.js';
 import { HaltijaNakyma, SiirtoNakyma } from './Haltija.jsx';
 import { PaperiNakyma } from './Paperi.jsx';
-import { kysyPaperitulokset, paperiVastauksesta, usePaperi, usePaperiSeuranta } from './paperi.js';
+import { kysyPaperitulokset, usePaperi, usePaperiSeuranta } from './paperi.js';
+import { alkutila, avausTilaan, korvattuTilaan, korvausTieto, ottoTilaan, tallennusTilaan } from './laiteTila.js';
 import { useHereilla } from './useHereilla.js';
 import { useAkku } from './useAkku.js';
 import { useNapit } from './useNapit.js';
@@ -307,25 +308,8 @@ function RataNakyma({ koodi, onVaihda, locale = 'fi' }) {
           setLataus({ tila: 'virhe', viesti: data.error || `Virhe ${res.status}`, pysyva: res.status === 401 });
           return;
         }
-        // Tällä laitteella oli rata, mutta se on nyt toisella (vaihdettu PIN-koodilla) tai luovutettu: korvattu.
-        // Lähettämättömät kortit lähtevät vielä kerran, jolloin palvelin kirjaa poikkeavat lokiin.
-        const korvattu = Boolean(tilaRef.current.haltija) && !data.haltija?.oma && !data.haltija?.tamaLaite;
-        setTila((t) => ({
-          ...taydennettyna(
-            {
-              ...t,
-              avaus: data,
-              kortit: yhdistaPalvelimelta(t.kortit, data.kortit, { kaikki: true }),
-              // Taulukon paperitila, paitsi kun tämän laitteen oma siirto paperille odottaa yhteyttä.
-              ...(t.paperiPaikallinen ? {} : { paperilla: data.paperilla || '' }),
-              // null = tuloksia ei luettu (ei paperia tai luku epäonnistui): aiemmat jäävät.
-              ...(data.paperiTulokset ? { paperiValmiit: paperiValmiitAvauksesta(data.paperiTulokset) } : {})
-            },
-            data.haltija?.oma ? data.taydennykset : null,
-            data.kohteita
-          ),
-          ...(korvattu && lahettamattomat(t.kortit).length === 0 ? { haltija: null, korvattu: korvausTieto(data.haltija, 0) } : {})
-        }));
+        // Korvattu laite, taulukon kortit, paperitila ja täydennykset (laiteTila.js avausTilaan).
+        setTila((t) => avausTilaan(t, data));
         setLataus({ tila: 'ok', viesti: '', pysyva: false });
       })
       .catch(() => {
@@ -366,24 +350,7 @@ function RataNakyma({ koodi, onVaihda, locale = 'fi' }) {
         }
         return { virhe: data.error || `Virhe ${res.status}`, yrityksia: data.yrityksia };
       }
-      setTila((t) => {
-        // Taulukon linja käyttöön, paitsi siirrossa (siirtolinkin linja on tuoreempi: vanha laite oli ilman verkkoa)
-        // ja kun tällä laitteella on lähettämättömiä linjan muutoksia (esim. sama laite ottaa radan takaisin).
-        const omaMuutos = t.lahetettyLinja !== null && t.lahetettyLinja !== undefined && linjaTekstina(t) !== t.lahetettyLinja;
-        const otetaan = !siirtoAvain && data.linja && !omaMuutos;
-        const linjalla = otetaan ? otaLinja(t, data.linja) : t;
-        return {
-          ...linjalla,
-          haltija: data.haltija,
-          siirtoAvain: null,
-          korvattu: null,
-          luovutettu: false,
-          // PIN-vaihdossa vanhan laitteen viimeiset merkinnät voivat puuttua: kirjaaja tarkistaa linjan.
-          tarkistaLinja: Boolean(pin),
-          lahetettyLinja: otetaan ? linjaTekstina(linjalla) : t.lahetettyLinja,
-          avaus: t.avaus ? { ...t.avaus, haltija: data.tila } : t.avaus
-        };
-      });
+      setTila((t) => ottoTilaan(t, data, { siirtoAvain, pin }));
       setLatausKierros((n) => n + 1);
       return { ok: true };
     } catch {
@@ -426,23 +393,16 @@ function RataNakyma({ koodi, onVaihda, locale = 'fi' }) {
       });
       const data = await res.json().catch(() => ({}));
       if (res.status === 409 && data.korvattu) {
-        setTila((t) => ({
-          ...t,
-          haltija: null,
-          korvattu: korvausTieto(data.haltija, data.kirjattu, data.taydennetty),
-          avaus: t.avaus ? { ...t.avaus, haltija: data.haltija || t.avaus.haltija } : t.avaus
-        }));
+        setTila((t) => korvattuTilaan(t, data));
         setSynk({ virhe: '', viimeksi: null, katkesi: null });
         return;
       }
       if (!res.ok) throw new Error(data.error || `Virhe ${res.status}`);
       tarkistettuRef.current = Date.now();
-      setTila((t) => ({
-        ...taydennettyna({ ...t, kortit: kuittaa(t.kortit, lahetetyt, data) }, data.taydennykset, t.avaus?.kohteita),
-        ...(linjaMuuttui ? { lahetettyLinja: linja } : {}),
-        // Kilpailutoimisto on voinut siirtää radan paperille (tai takaisin) ScoringLibin valikosta. Ennen laitteen omaa
-        // paperimuutosta lähteneen pyynnön vastaus ei kumoa sitä.
-        ...paperiVastauksesta(t, data.paperilla, paperiVersioRef.current !== paperiVersio)
+      // Kuittaus, täydennykset ja kilpailutoimiston paperitila (laiteTila.js tallennusTilaan). Ennen laitteen omaa
+      // paperimuutosta lähteneen pyynnön vastaus ei kumoa sitä.
+      setTila((t) => tallennusTilaan(t, {
+        lahetetyt, data, linja: linjaMuuttui ? linja : null, paperiVanhentunut: paperiVersioRef.current !== paperiVersio
       }));
       // Kilpailutoimisto palautti radan mobiiliin: paperilta kirjoitetut tulokset haetaan avauksella (linja ohittaa ne).
       if (tilaRef.current.paperilla && data.paperilla === '' && !tilaRef.current.paperiPaikallinen
@@ -1286,38 +1246,6 @@ function RataNakyma({ koodi, onVaihda, locale = 'fi' }) {
       </footer>
     </main>
   );
-}
-
-// Korvattujen laitteiden merkinnät tilan kortteihin (haltija.js otaTaydennykset); täytetyt kortit näkyvät ilmoituksena.
-function taydennettyna(t, taydennykset, kohteita) {
-  if (!taydennykset) return t;
-  const tulos = otaTaydennykset(t.kortit, taydennykset, t.sovelletutTaydennykset || {}, kohteita || 25);
-  return {
-    ...t,
-    kortit: tulos.kortit,
-    sovelletutTaydennykset: tulos.sovelletut,
-    taydennysIlmoitus: (t.taydennysIlmoitus || 0) + tulos.taytetyt
-  };
-}
-
-// Korvatun laitteen näkymän tiedot: kuka rataa nyt kirjaa, montako korttia välitettiin täydennyksiksi ja montako
-// kirjattiin lokiin ristiriitoina.
-const korvausTieto = (haltija, kirjattu, taydennetty) => ({
-  nimi: haltija?.nimi || '', otettu: haltija?.otettu || '', vapaa: Boolean(haltija?.vapaa), kirjattu: kirjattu || 0, taydennetty: taydennetty || 0
-});
-
-// Avauksen paperitulokset { nro: tulos } → numerot, jotka linja ohittaa.
-const paperiValmiitAvauksesta = (tulokset) => Object.keys(tulokset || {}).map(Number).filter((n) => Number.isInteger(n) && n > 0).sort((a, b) => a - b);
-
-// Laitteelle tallennettu tila; vanhan version lisätyt (pelkät numerot) menevät jonon loppuun.
-function alkutila(tallessa) {
-  const t = {
-    kortit: {}, historia: [], lisatyt: [], ohitetut: [], tauot: [], tauotPois: [], keskeyttaneet: [], ohjelma: null, avaus: null,
-    haltija: null, siirtoAvain: null, korvattu: null, luovutettu: false, lahetettyLinja: null, tarkistaLinja: false,
-    sovelletutTaydennykset: {}, taydennysIlmoitus: 0, paperilla: '', paperiPaikallinen: false, paperiValmiit: [], paperiPalattu: null,
-    ...tallessa
-  };
-  return { ...t, lisatyt: t.lisatyt.map((l) => (typeof l === 'number' ? { nro: l } : l)) };
 }
 
 const OHJELMAN_NIMET = { SSSD: '3 yksittäistä + tupla', SDD: 'yksittäinen + 2 tuplaa', SSSSS: '5 yksittäistä' };
