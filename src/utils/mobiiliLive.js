@@ -2,7 +2,7 @@
 // näytöllä. Lähteet api/kisa.js:n kautta: MOBIILI Rata N (kortit), MOBIILI_LAITTEET (linjan tila; API antaa vain
 // sarakkeet RATA, LINJA, LINJA PÄIVITETTY ja PAPERILLA), aikataulut ja KISANSPEKSIT. Puhtaita funktioita (mobiiliLive.test.js).
 import { parseCsvRows } from './csv.js';
-import { radanJono, speksiArvo, tarkistaLinja } from './radanJono.js';
+import { lisaaMyohaiset, radanJono, speksiArvo, tarkistaLinja } from './radanJono.js';
 import { KOHTEITA, taytetyt } from '../kirjaus/kortit.js';
 import {
   jasennaOhjelma, laskeVuorot, linjanJono, linjanTilanne, ohjelmaTekstiksi, seuraavatAmpujat, valmiitAmpujat
@@ -95,7 +95,10 @@ export function lueRadanKortit(csv) {
 // (paperilla = aika) linjaa ja jonoa ei lasketa: kesken = mobiilissa kesken jääneet kortit, valmiit = valmiit kortit.
 export function radanLiveTila({ speksitRivit = [], aikataulut = [], sarake, kortit = {}, korttiNimet = {}, linja = null, paperilla = '' }) {
   const ratojaPaivassa = Number.parseInt(speksiArvo(speksitRivit, 'LAYOUT/PÄIVÄ'), 10) || 0;
-  const tiedot = radanJono({ aikataulut, sarake, ratojaPaivassa });
+  // Myöhään ilmoittautuneet: laite lisää pääsivulta aikataulun suurinta numeroa suuremmat jonon perään (lisaaMyohaiset).
+  // Julkinen näkymä ei lue pääsivua, joten se tuntee heidät korttien nimistä, kun kortilla on merkintöjä.
+  const korttiRivit = [['NRO', '', 'NIMI'], ...Object.entries(korttiNimet).map(([nro, nimi]) => [nro, '', nimi])];
+  const tiedot = lisaaMyohaiset(radanJono({ aikataulut, sarake, ratojaPaivassa }), korttiRivit);
   const ohjelma = jasennaOhjelma(linja?.ohjelma) || jasennaOhjelma(speksiArvo(speksitRivit, `RATA${sarake}_OHJELMA`));
   const keskeyttaneet = linja?.keskeyttaneet || [];
   const paperiValmiit = linja?.paperiValmiit || [];

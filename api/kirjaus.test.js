@@ -14,12 +14,12 @@ let suojattuPaa = false;
 
 const sarakeNumero = (kirjaimet) => [...kirjaimet].reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0) - 1;
 function alueenTiedot(alue) {
-  const m = decodeURIComponent(alue).match(/^'((?:[^']|'')+)'(?:!([A-Z]+)(\d+)(?::[A-Z]+(\d+))?)?/);
-  // Yksittäinen solu (esim. F3): vain sen sarake; muuten rivit sarakkeesta A alkaen.
+  const m = decodeURIComponent(alue).match(/^'((?:[^']|'')+)'(?:!([A-Z]+)(\d+)(:[A-Z]+(\d+)?)?)?/);
+  // Yksittäinen solu (esim. F3): vain sen sarake; muuten rivit sarakkeesta A alkaen (A1:J = loppuun asti).
   const solu = Boolean(m[2]) && !m[4];
   return {
     tab: m[1].replace(/''/g, "'"), alku: m[3] ? Number(m[3]) : 1,
-    loppu: m[4] ? Number(m[4]) : (solu ? Number(m[3]) : null), sarake: solu ? sarakeNumero(m[2]) : null
+    loppu: m[5] ? Number(m[5]) : (solu ? Number(m[3]) : null), sarake: solu ? sarakeNumero(m[2]) : null
   };
 }
 const tabIdlla = (id) => Object.values(taulukko).find((t) => t.id === id);
@@ -185,6 +185,19 @@ test('avaa: radan jono, nimi ja tyhjät kortit', async () => {
   assert.equal(res.body.ohjelma, 'SDD');
   assert.deepEqual(res.body.jono.map((a) => a.nro), [3, 4, 1, 2]);
   assert.deepEqual(res.body.kortit, []);
+});
+
+test('avaa: myöhään ilmoittautunut pääsivulta radan jonon perään', async () => {
+  alusta();
+  taulukko['OSALLISTUJAT+TULOKSET'] = { id: 9, rivit: [
+    ['NRO', 'Ilmoittautunut', 'NIMI'], [1, '', 'Aaltonen A'], [2, '', 'Berg B'], [3, '', 'Cederberg C'], [4, '', 'Dahl D'],
+    [5, '', 'Ek E'], [6, '', '6'], [7, '', '']
+  ] };
+  const res = await kutsu();
+  assert.equal(res.statusCode, 200);
+  assert.deepEqual(res.body.jono.map((a) => a.nro), [3, 4, 1, 2, 5]);
+  assert.equal(res.body.jono.at(-1).nimi, 'Ek E');
+  assert.equal(res.body.nimet[5], 'Ek E');
 });
 
 test('jakamaton taulukko: kirjaus ei ole käytössä', async () => {

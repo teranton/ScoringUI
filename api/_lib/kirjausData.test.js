@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  KIEKKO_LEVEYS, KORTTI_OTSIKKO, VIIMEINEN_SARAKE, jasennaRataruudukko, kiekkoSarakkeidenLeveys, korttiRivi, lueKorttiRivi, radanJono, sarakeKirjain, solu, speksiArvo, taydenna, tarkistaTallennus
+  KIEKKO_LEVEYS, KORTTI_OTSIKKO, VIIMEINEN_SARAKE, jasennaRataruudukko, kiekkoSarakkeidenLeveys, lisaaMyohaiset, korttiRivi, lueKorttiRivi, radanJono, sarakeKirjain, solu, speksiArvo, taydenna, tarkistaTallennus
 } from './kirjausData.js';
 import { ryhmaKorttiOtsikko } from './kirjausRyhma.js';
 
@@ -163,4 +163,31 @@ test('kiekkosarakkeet kavennetaan: Compak 1..25, ryhmäkortin asema/kiekko, muut
   // NRO..HYVÄKSYTTY (8), ASEMA 1, ASEMA 2, kiekot 1/1..2/6, KUITATUT, TAPAHTUMAT
   assert.deepEqual(kiekkoSarakkeidenLeveys(1, ryhma).map(vali), [[10, 24]]);
   assert.deepEqual(kiekkoSarakkeidenLeveys(1, ['AIKA', 'RATA', 'NRO']), []);
+});
+
+test('lisaaMyohaiset: aikataulun suurinta numeroa suuremmat pääsivulta jonon perään', () => {
+  const tiedot = { aikataulu: 'Aikataulu', kaista: 2, kierros: 0, jono: [{ nro: 3, nimi: 'C' }, { nro: 1, nimi: 'A' }], nimet: { 1: 'A', 3: 'C' } };
+  const paa = [
+    ['NRO', 'Ilmoittautunut', 'NIMI'], ['1', '', 'A'], ['2', '', 'Peruttu P'], ['3', '', 'C'],
+    ['5', '', 'Myöhä M\u200B'], ['4', '', 'Kolmas K'], ['6', '', '6'], ['7', '', ''], ['x', '', 'Ei numeroa']
+  ];
+  const tulos = lisaaMyohaiset(tiedot, paa);
+  // 2 on aikataulun suurinta (3) pienempi: ei palaa jonoon, mutta nimi löytyy numerolla lisäystä varten.
+  assert.deepEqual(tulos.jono.map((a) => a.nro), [3, 1, 4, 5]);
+  assert.deepEqual(tulos.jono.slice(2), [
+    { nro: 4, nimi: 'Kolmas K', aika: '', lahtoRata: 2, myohainen: true },
+    { nro: 5, nimi: 'Myöhä M', aika: '', lahtoRata: 2, myohainen: true }
+  ]);
+  assert.equal(tulos.nimet[2], 'Peruttu P');
+  assert.equal(tulos.nimet[6], undefined);
+  // Rata puuttuu (tyhjä jono): ei koko pääsivua jonoon.
+  assert.deepEqual(lisaaMyohaiset({ ...tiedot, jono: [] }, paa).jono, []);
+  // Ei pääsivua: ennallaan.
+  assert.equal(lisaaMyohaiset(tiedot, []), tiedot);
+});
+
+test('lisaaMyohaiset: otsikon NRO ja NIMI muualla kuin A ja C', () => {
+  const tiedot = { kaista: 1, jono: [{ nro: 1, nimi: 'A' }], nimet: { 1: 'A' } };
+  const tulos = lisaaMyohaiset(tiedot, [['Sija', 'NIMI', 'NRO'], ['', 'A', '1'], ['', 'Uusi U', '2']]);
+  assert.deepEqual(tulos.jono.map((a) => a.nro), [1, 2]);
 });

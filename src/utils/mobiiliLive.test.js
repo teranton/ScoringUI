@@ -113,3 +113,14 @@ test('radanLiveTila: paperilla jatkuva rata ja paperikortilla radan päättänee
   assert.ok(jatko.tilanne);
   assert.notEqual(jatko.tilanne.vuoro.nro, 1);
 });
+
+test('radanLiveTila: myöhään ilmoittautunut (numero yli aikataulun) kortin nimestä jonon perään kuten laitteella', () => {
+  const aikataulut = [{ nimi: 'Aikataulu', rivit: AIKATAULU }];
+  const tila = radanLiveTila({
+    speksitRivit: SPEKSIT, aikataulut, sarake: 1,
+    kortit: { 1: { merkit: merkit(5) }, 14: { merkit: merkit(0).replace('-', 'X') } },
+    korttiNimet: { 1: 'Aalto Antti', 14: 'Myöhä Mikko' }
+  });
+  assert.deepEqual(tila.jono.map((a) => a.nro), [1, 2, 3, 11, 12, 13, 14]);
+  assert.equal(tila.nimet[14], 'Myöhä Mikko');
+});

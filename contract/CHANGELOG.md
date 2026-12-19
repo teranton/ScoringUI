@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Compak mobile entry reads `NRO` and `NIMI` from `OSALLISTUJAT+TULOKSET` when a layout is opened: shooters numbered above
+  the timetable's highest number join the end of the layout's queue (late entries without editing `Aikataulu`).
+  Additive: no sheet change.
+
 - Radat live for Compak by squads: the public live tab now also shows a `GROUPS` Compak sheet by layout from
   `MOBIILI Layout N` (squad shooting, next squad, finished squads). The API now also serves that tab's `PÄIVITETTY`,
   `RYHMÄ` and `HYVÄKSYTTY` columns. No sheet change.

@@ -130,6 +130,37 @@ export function radanJono({ aikataulut, sarake, ratojaPaivassa }) {
   return { aikataulu: paiva.nimi, kaista: kaista + 1, kierros, jono, nimet };
 }
 
+// Myöhään ilmoittautuneet pääsivulta (OSALLISTUJAT+TULOKSET, otsikko rivillä 1, NRO ja NIMI otsikon mukaan, muuten A ja C):
+// ampuja, jonka numero on suurempi kuin aikataulun suurin, tulee radan jonon perään, joten järjestäjän ei tarvitse lisätä
+// häntä aikatauluun kesken kisan. Pienempinumeroiset (esim. perutut, aikataulusta poistetut) eivät palaa. Pelkkä numero
+// nimen paikalla on tyhjä paikka. Muut pääsivun nimet täydentävät nimet-listaa (laitteen numerolla lisäys).
+// tiedot: radanJono():n tulos; jos rata puuttuu tai sen jono on tyhjä, mitään ei lisätä. Palauttaa uuden { ..., jono, nimet }.
+export function lisaaMyohaiset(tiedot, paaRivit) {
+  if (!tiedot || !Array.isArray(paaRivit) || paaRivit.length < 2) return tiedot;
+  const otsikko = (paaRivit[0] || []).map((x) => normalisoiAsetus(x));
+  const iNro = otsikko.indexOf('NRO') >= 0 ? otsikko.indexOf('NRO') : 0;
+  const iNimi = otsikko.indexOf('NIMI') >= 0 ? otsikko.indexOf('NIMI') : 2;
+  const suurin = Math.max(0, ...Object.keys(tiedot.nimet || {}).map(Number));
+  const nimet = { ...(tiedot.nimet || {}) };
+  const jonossa = new Set((tiedot.jono || []).map((a) => a.nro));
+  const myohaiset = [];
+  paaRivit.slice(1).forEach((rivi) => {
+    const nroTeksti = String(rivi?.[iNro] ?? '').trim();
+    const nimi = puhdasNimi(rivi?.[iNimi]);
+    if (!/^\d+$/.test(nroTeksti) || !nimi || /^\d+$/.test(nimi)) return;
+    const nro = Number(nroTeksti);
+    if (nro < 1 || nro > MAKS_NRO) return;
+    if (!nimet[nro]) nimet[nro] = nimi;
+    if (nro > suurin && !jonossa.has(nro)) {
+      jonossa.add(nro);
+      myohaiset.push({ nro, nimi, aika: '', lahtoRata: tiedot.kaista, myohainen: true });
+    }
+  });
+  if (!tiedot.jono?.length) return { ...tiedot, nimet };
+  myohaiset.sort((x, y) => x.nro - y.nro);
+  return { ...tiedot, jono: [...tiedot.jono, ...myohaiset], nimet };
+}
+
 // Linjan tila, jonka uusi laite saa radan mukana: laitteella lisätyt ja ohitetut ampujat, tauot, keskeyttäneet,
 // paperikortilla radan päättäneet (paperiValmiit: tulos on pääsivulla, mobiilikortti kesken) ja laitteella valittu ohjelma (src/kirjaus/KirjausApp.jsx). API tarkistaa tallennuksen
 // (api/_lib/kirjausHaltija.js), julkinen ratanäkymä lukee MOBIILI_LAITTEET-välilehden LINJA-solun samalla funktiolla. Palauttaa { linja } (siistitty) tai { virhe }.
