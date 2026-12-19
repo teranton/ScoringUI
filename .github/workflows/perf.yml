@@ -1,0 +1,90 @@
+name: Suorituskyky
+
+# Mittaa jokaisen PR:n käännöksen ja kohdehaaran käännöksen samalla koneella (scripts/perf/) ja kommentoi
+# erot PR:ään. Tavujen tai API-hakujen kasvu yli rajojen kaataa tarkistuksen; nimike perf-ok hyväksyy sen.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: perf-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  perf:
+    # Myös muun nimikkeen lisäys mittaa uudelleen: ohitettu ajo näkyisi läpäistynä tarkistuksena ja peruisi
+    # kesken olevan mittauksen. Nimikkeitä lisätään harvoin, joten ylimääräinen mittaus on halvempi kuin väärä vihreä.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      # Taulukko-näkymä on tuotannossa päällä (Vercelin ympäristömuuttuja).
+      VITE_ENABLE_TAULUKKO: '1'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          path: head
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: base
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            head/package-lock.json
+            base/package-lock.json
+      - name: Riippuvuudet
+        run: |
+          (cd head && npm ci)
+          (cd base && npm ci)
+      - name: Käännökset
+        run: |
+          (cd head && npm run build)
+          (cd base && npm run build)
+      - name: Chromium
+        working-directory: head
+        run: npx playwright install --with-deps --only-shell chromium
+      - name: Mittaus
+        working-directory: head
+        run: node scripts/perf/mittaa.mjs --toistot 5 --ulos ../perf.json base=../base/dist head=dist
+      - name: Raportti
+        id: raportti
+        working-directory: head
+        env:
+          HYVAKSYTTY: ${{ contains(github.event.pull_request.labels.*.name, 'perf-ok') && '--hyvaksytty' || '' }}
+        run: |
+          set +e
+          node scripts/perf/vertaa.mjs ../perf.json $HYVAKSYTTY > ../raportti.md
+          echo "koodi=$?" >> "$GITHUB_OUTPUT"
+          cat ../raportti.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Kommentti PR:ään
+        # Fork-PR:n tunnus ei saa kommentoida; raportti on silloin vain ajon yhteenvedossa.
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          MERKKI='<!-- scoringui-perf -->'
+          { echo "$MERKKI"; cat raportti.md; echo; echo "<sub>Commit ${{ github.event.pull_request.head.sha }} · [ajo](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})</sub>"; } > kommentti.md
+          ID=$(gh api "repos/${{ github.repository }}/issues/$PR/comments?per_page=100" --jq "[.[] | select(.body | startswith(\"$MERKKI\"))][0].id // empty")
+          if [ -n "$ID" ]; then
+            gh api -X PATCH "repos/${{ github.repository }}/issues/comments/$ID" -F body=@kommentti.md > /dev/null
+          else
+            gh api -X POST "repos/${{ github.repository }}/issues/$PR/comments" -F body=@kommentti.md > /dev/null
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: perf
+          path: |
+            perf.json
+            raportti.md
+      - name: Rajat
+        if: steps.raportti.outputs.koodi != '0'
+        run: |
+          echo "::error::Suorituskyvyn raja ylittyi, ks. raportti. Tarkoituksellinen kasvu: lisää PR:lle nimike perf-ok."
+          exit 1
