@@ -53,6 +53,10 @@ const KUITTAUS_MS = 6000;
 const VALAHDYS_MS = 2500;
 // Yhteyskatkon kesto otsikossa päivitetään puolen minuutin välein.
 const KELLO_MS = 30000;
+// Radan tiedot (jono aikataulusta ja pääsivun myöhään ilmoittautuneet) luetaan uudelleen tällä välillä, kun sovellus
+// on näkyvissä, ja heti näkyviin tullessa, jos edellisestä luvusta on yli minuutti.
+const JONON_PAIVITYS_MS = 2 * 60 * 1000;
+const NAKYVIIN_PAIVITYS_MS = 60 * 1000;
 
 // Ratakoodi (ja toisen laitteen siirto) linkistä talteen. Palauttaa true, jos koodi kelpaa.
 function kaytaLinkki(hash) {
@@ -520,6 +524,27 @@ function RataNakyma({ koodi, onVaihda, locale = 'fi' }) {
       document.removeEventListener('visibilitychange', uudelleen);
     };
   }, [latausVirhe]);
+
+  // Jono ajan tasalle kesken kisan: aikatauluun tai pääsivulle lisätyt ampujat tulevat laitteelle ilman Päivitä-painiketta.
+  const latausOk = lataus.tila === 'ok';
+  const latausAikaRef = useRef(0);
+  useEffect(() => {
+    if (latausOk) latausAikaRef.current = Date.now();
+  }, [latausOk, latausKierros]);
+  useEffect(() => {
+    if (!latausOk) return undefined;
+    const paivita = (vali) => {
+      if (document.visibilityState !== 'visible' || navigator.onLine === false) return;
+      if (Date.now() - latausAikaRef.current >= vali) setLatausKierros((n) => n + 1);
+    };
+    const ajastin = setInterval(() => paivita(JONON_PAIVITYS_MS - 1000), JONON_PAIVITYS_MS);
+    const nakyvyys = () => paivita(NAKYVIIN_PAIVITYS_MS);
+    document.addEventListener('visibilitychange', nakyvyys);
+    return () => {
+      clearInterval(ajastin);
+      document.removeEventListener('visibilitychange', nakyvyys);
+    };
+  }, [latausOk]);
 
   // Kello yhteyskatkon kestoa varten, vain katkon aikana.
   const [nyt, setNyt] = useState(() => Date.now());
