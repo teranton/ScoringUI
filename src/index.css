@@ -30,6 +30,7 @@
 
   --status-ready: 152 76% 35%;
   --status-missing: 347 77% 50%;
+  --status-live: 38 92% 50%;
   --status-alert-bg: 347 75% 93%;
   --status-alert-fg: 347 66% 36%;
   --status-neutral-bg: 210 16% 90%;
@@ -75,6 +76,7 @@
 
   --status-ready: 171 74% 35%;
   --status-missing: 350 76% 52%;
+  --status-live: 38 92% 50%;
   --status-alert-bg: 350 88% 94%;
   --status-alert-fg: 350 70% 36%;
   --status-neutral-bg: 200 34% 88%;
@@ -120,6 +122,7 @@
 
   --status-ready: 134 48% 34%;
   --status-missing: 8 62% 46%;
+  --status-live: 40 88% 46%;
   --status-alert-bg: 12 74% 92%;
   --status-alert-fg: 12 52% 34%;
   --status-neutral-bg: 95 20% 86%;

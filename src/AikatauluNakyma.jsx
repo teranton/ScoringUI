@@ -6,7 +6,7 @@ import { Button } from './components/ui/button';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from './components/ui/table';
 import { mittaaTeksti } from './utils/tekstinLeveys';
 import { haeTekstit } from './i18n';
-import { extractTitleSuffixFromFirstRow, muodostaRataRivit, taukoTyyppi, toSortValue, tunnistaRataSarakkeet } from './utils/aikatauluRadat';
+import { extractTitleSuffixFromFirstRow, muodostaRataRivit, onkoRataRuudukko, onkoYksiLinjaRinnakkain, taukoTyyppi, toSortValue, tunnistaRataSarakkeet } from './utils/aikatauluRadat';
 
 const logPerf = createPerfLogger('AikatauluPerf');
 
@@ -25,19 +25,24 @@ function toShooterNumber(value) {
 
 function buildGroupMeta(laneRows, laneCount) {
   const numberSet = new Set();
-  for (const row of laneRows) {
-    for (const slot of row.slots || []) {
+  const radanJono = Array.from({ length: laneCount || 0 }, () => []);
+  const radanAlku = Array.from({ length: laneCount || 0 }, () => -1);
+  laneRows.forEach((row, rivi) => {
+    (row.slots || []).forEach((slot, i) => {
       const shooterNumber = toShooterNumber(slot?.number);
-      if (shooterNumber === null) continue;
+      if (shooterNumber === null) return;
       numberSet.add(shooterNumber);
-    }
-  }
+      radanJono[i]?.push(shooterNumber);
+      if (radanAlku[i] === -1) radanAlku[i] = rivi;
+    });
+  });
   if (numberSet.size === 0) {
     return { numberGroupMap: new Map(), groupCount: 0, groupRanges: [] };
   }
   const numbers = Array.from(numberSet).sort((a, b) => a - b);
   const totalCount = numbers.length;
-  const groupCount = Math.max(1, Math.min(laneCount || 1, totalCount));
+  const groupCount = onkoYksiLinjaRinnakkain(radanJono, radanAlku)
+    ? 1 : Math.max(1, Math.min(laneCount || 1, totalCount));
   const baseSize = Math.floor(totalCount / groupCount);
   const extra = totalCount % groupCount;
 
@@ -78,8 +83,12 @@ function getGroupCellStyle(groupIndex) {
 function measureShooterTextWidth(text) {
   const value = String(text || '').trim();
   if (!value) return 0;
-  const leveys = mittaaTeksti(value, '500 12px ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif');
-  return leveys ?? value.length * 6.5;
+  // Sama fontti kuin sivulla (index.css body) ja tracking-wide (0,025em = 0,3 px merkkiä kohden).
+  // Piilomerkitty nimi näytetään lihavampana (font-semibold).
+  const paino = sisaltaaNakymaattomanNimimerkin(value) ? 600 : 500;
+  const leveys = mittaaTeksti(poistaNakymaattomatNimimerkit(value), `${paino} 12px Inter, "Segoe UI", Roboto, Helvetica, Arial, sans-serif`);
+  const nakyva = poistaNakymaattomatNimimerkit(value);
+  return (leveys ?? nakyva.length * 7) + [...nakyva].length * 0.3;
 }
 
 function onkoPelkaNumero(value) {
@@ -148,9 +157,11 @@ export default function AikatauluNakyma({ rawCsv, locale = 'fi', sponsorLogos = 
     const titleSuffix = extractTitleSuffixFromFirstRow(titleRow);
     const laneColumns = tunnistaRataSarakkeet(rows);
 
-    if (laneColumns.length >= 2) {
-      const laneRows = muodostaRataRivit(rows, laneColumns);
-      laneRows.sort((a, b) => toSortValue(a.time) - toSortValue(b.time));
+    const rataRivit = laneColumns.length > 0 ? muodostaRataRivit(rows, laneColumns) : [];
+    if (onkoRataRuudukko(rows, laneColumns, rataRivit)) {
+      const laneRows = rataRivit;
+      // Yhden linjan kierrokset (RATOJEN VAIHTO -rivin alla) voivat alkaa ennen edellisen loppua: välilehden järjestys.
+      if (laneColumns.length > 1) laneRows.sort((a, b) => toSortValue(a.time) - toSortValue(b.time));
       const { numberGroupMap, groupCount, groupRanges } = buildGroupMeta(laneRows, laneColumns.length);
       logPerf('parseCsvRows(lane-grid)', perfStart, {
         rows: rows.length,
@@ -274,15 +285,19 @@ export default function AikatauluNakyma({ rawCsv, locale = 'fi', sponsorLogos = 
     if (parsed.mode !== 'lane-grid') return 0;
 
     let maxShooterWidth = 0;
+    let maxNumberLength = 0;
     for (const row of parsed.laneRows) {
       for (const slot of row.slots || []) {
         const width = measureShooterTextWidth(slot?.shooter);
         if (width > maxShooterWidth) maxShooterWidth = width;
+        maxNumberLength = Math.max(maxNumberLength, String(slot?.number || '').trim().length);
       }
     }
-    const horizontalPadding = 18;
-    const numberBadgeReserve = 28;
-    const safetyMargin = 16;
+    // Työpöydän ruutu: px-5 (40), numeron ja nimen väli gap-2.5 (10), nimen px-1 (8);
+    // numerolappu 10 px mono (~6 px numerolta) + px-1 (8)
+    const horizontalPadding = 40 + 10 + 8;
+    const numberBadgeReserve = maxNumberLength > 0 ? maxNumberLength * 6 + 8 : 0;
+    const safetyMargin = 8;
     const computed = Math.ceil(maxShooterWidth + horizontalPadding + numberBadgeReserve + safetyMargin);
     const width = Math.max(120, computed);
     logPerf('laneNameColumnWidth', perfStart, { laneRows: parsed.laneRows.length, width });

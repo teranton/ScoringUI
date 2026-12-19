@@ -1,7 +1,7 @@
 // Mobiilikirjauksen puhtaat apufunktiot: radan ampujajono aikataulusta ja korttirivit MOBIILI-välilehdillä.
 // Ei Google-kutsuja, joten kaikki on testattu (kirjausData.test.js).
 // Aikataulun jäsennys ja KISANSPEKSIT-arvot ovat src/utils/radanJono.js:ssä, koska julkinen ratanäkymä käyttää samoja.
-export { MAKS_NRO, jasennaRataruudukko, puhdasTeksti, radanJono, speksiArvo, tarkistaLinja } from '../../src/utils/radanJono.js';
+export { MAKS_NRO, jasennaRataruudukko, lisaaMyohaiset, puhdasTeksti, radanJono, speksiArvo, tarkistaLinja } from '../../src/utils/radanJono.js';
 import { MAKS_NRO, puhdasTeksti } from '../../src/utils/radanJono.js';
 import { normalisoi, onkoTapahtumat } from '../../src/kirjaus/tapahtumat.js';
 

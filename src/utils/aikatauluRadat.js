@@ -69,6 +69,17 @@ export function tunnistaRataSarakkeet(rows) {
   return laneColumns;
 }
 
+// Onko välilehti rata-ruudukko. Kaksi rataa riittää kuten ennen. Yksi linja (Compak yhdellä linjalla, kierrokset
+// allekkain: "RATA 1 / RATA 2" tai "1 Jake / 2 Kaislikko") vain, kun otsikkorivillä ei ole kellonaikoja (tapahtumalistan
+// rivi "09:00 | Rata 1 | …" ei ole otsikko) ja linjalla on ampujia numeroineen.
+export function onkoRataRuudukko(rows, laneColumns, laneRows) {
+  if (laneColumns.length >= 2) return true;
+  if (laneColumns.length !== 1) return false;
+  const otsikkoRivi = rows.find((row) => Array.isArray(row) && row.some(isLaneHeader)) || [];
+  if (otsikkoRivi.some(isTimeLike)) return false;
+  return laneRows.some(({ slots }) => isTimeLike(slots[0]?.time) && /^\d+$/.test(slots[0]?.number || '') && slots[0]?.shooter);
+}
+
 // Rivit, joilla on ampuja ja aika; ruudun aika on radan oma, muuten rivin ensimmäinen aika.
 export function muodostaRataRivit(rows, laneColumns) {
   const laneRows = [];
@@ -124,11 +135,11 @@ function jaaRadatSivuille(radat) {
 export function muodostaTulosteAikataulu(rows) {
   if (!Array.isArray(rows) || rows.length < 2) return null;
   const laneColumns = tunnistaRataSarakkeet(rows);
-  if (laneColumns.length < 2) return null;
-
   // Sama järjestys kuin näytöllä (AikatauluNakyma): rivit ajan mukaan, tasatilanteessa välilehden järjestys.
-  const laneRows = muodostaRataRivit(rows, laneColumns).sort((a, b) => toSortValue(a.time) - toSortValue(b.time));
-  if (laneRows.length === 0) return null;
+  // Yhdellä linjalla välilehden järjestys: toinen kierros voi alkaa ennen ensimmäisen loppua.
+  const laneRows = muodostaRataRivit(rows, laneColumns);
+  if (laneColumns.length > 1) laneRows.sort((a, b) => toSortValue(a.time) - toSortValue(b.time));
+  if (!onkoRataRuudukko(rows, laneColumns, laneRows) || laneRows.length === 0) return null;
 
   const indeksit = laneColumns.map((_, i) => i);
   const osat = jaaRadatSivuille(indeksit).map((rataIndeksit) => {
@@ -147,4 +158,19 @@ export function muodostaTulosteAikataulu(rows) {
   });
 
   return { otsikko: extractTitleSuffixFromFirstRow(rows[0]), osat };
+}
+
+// Yksi linja layoutit rinnakkain (ScoringLibin Compak aikataulu, Linjat = yksi, limittäin): jokainen rata alkaa myöhemmin
+// kuin edellinen ja sen jono on ensimmäisen radan jono (tai sen kierto). Silloin ryhmiä (värejä) on yksi. Rinnakkaiset
+// radat, jotka alkavat yhtä aikaa (jaetut linjat, RATOJA_RINNAKKAIN, päivän radat), pitävät ryhmävärinsä.
+export function onkoYksiLinjaRinnakkain(radanJono, radanAlku) {
+  if (radanJono.length < 2 || radanJono.some((j) => j.length === 0)) return false;
+  if (radanAlku.some((alku, i) => i > 0 && alku <= radanAlku[i - 1])) return false;
+  const eka = radanJono[0];
+  const kierto = (jono) => {
+    if (jono.length !== eka.length) return false;
+    const siirto = eka.indexOf(jono[0]);
+    return siirto !== -1 && jono.every((n, i) => n === eka[(i + siirto) % eka.length]);
+  };
+  return radanJono.slice(1).every(kierto);
 }

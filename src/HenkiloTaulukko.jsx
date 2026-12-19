@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { startTransition, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import { parseCsvRows } from './utils/csv';
 import { createPerfLogger, isPerfLoggingEnabled, perfNow } from './utils/perf';
@@ -14,6 +14,7 @@ import {
   laskeTaulukkoAsettelu,
   listaaSarjat,
   mittaaSeuraTeksti,
+  naytettavatPaivat,
   onkoAliTulosPuuttuu,
   onkoRatkoNakyvissa,
   parsiTaulukkoAmpujat,
@@ -31,6 +32,9 @@ import TulosteTaulukko from './TulosteTaulukko';
 import { laskeTulosteSarakkeet } from './utils/tulosteTulokset';
 
 const logPerf = createPerfLogger('HenkiloTaulukkoPerf');
+
+// Rivejä ensimmäisessä piirrossa: täyttää korkeimmankin näkymän (koko näyttö, 44 px rivit).
+const ENSIMMAISET_RIVIT = 40;
 
 // Taulukon luokat kokoluokittain (compact / mobile / desktop).
 const TEKSTIKOKO = { compact: 'text-[11px]', mobile: 'text-xs', desktop: 'text-sm' };
@@ -82,6 +86,10 @@ export default function HenkiloTaulukko({ data, parsedRows, parsedSpeksit, kisaS
   const taulukkoScrollRef = useRef(null);
   const [taulukkoReunaVarjot, setTaulukkoReunaVarjot] = useState({ vasen: false, oikea: false });
   const [taulukkoNakymaLeveys, setTaulukkoNakymaLeveys] = useState(0);
+  // Ensin vain näkyvät rivit, loput heti ensimmäisen piirron jälkeen siirtymänä (keskeytettävä renderöinti).
+  // Taulukon riveillä content-visibility ei toimi (rajaus ei koske taulukon sisäisiä laatikoita), joten jokainen
+  // rivi tyylitellään, asetellaan ja piirretään.
+  const [kaikkiRivit, setKaikkiRivit] = useState(false);
   
   const sarjaDragRef = useRef({
     isDown: false,
@@ -202,8 +210,7 @@ export default function HenkiloTaulukko({ data, parsedRows, parsedSpeksit, kisaS
     [henkiloRivit, locale]
   );
 
-  const onkoLaTuloksia = ampujat.some((a) => a.la !== null);
-  const onkoSuTuloksia = ampujat.some((a) => a.su !== null);
+  const { la: onkoLaTuloksia, su: onkoSuTuloksia } = useMemo(() => naytettavatPaivat(ampujat), [ampujat]);
   const seuraMerkit = ampujat.reduce((pisin, a) => Math.max(pisin, String(a.seura || '').trim().length), 0);
   const onkoSeuroja = seuraMerkit > 0;
   // Real width of the longest club name in the page's font (the character count estimate was too wide,
@@ -413,6 +420,19 @@ export default function HenkiloTaulukko({ data, parsedRows, parsedSpeksit, kisaS
   }, [onkoKokoNaytto, onkoDataPuuttuu]);
 
   useEffect(() => {
+    if (kaikkiRivit || taulukkoNakymaLeveys <= 0) return undefined;
+    // requestAnimationFrame + setTimeout: loput rivit vasta, kun ensimmäiset on piirretty.
+    let ajastin = null;
+    const kehys = requestAnimationFrame(() => {
+      ajastin = setTimeout(() => startTransition(() => setKaikkiRivit(true)), 0);
+    });
+    return () => {
+      cancelAnimationFrame(kehys);
+      if (ajastin !== null) clearTimeout(ajastin);
+    };
+  }, [kaikkiRivit, taulukkoNakymaLeveys]);
+
+  useEffect(() => {
     const container = taulukkoScrollRef.current;
     if (!container) return;
 
@@ -507,6 +527,11 @@ export default function HenkiloTaulukko({ data, parsedRows, parsedSpeksit, kisaS
 
   const otsikkoLuokka = (tyyppi) => (OTSIKKO_LUOKAT[tyyppi] || OTSIKKO_LUOKAT.stage)(kokoLuokka);
   const soluLuokka = (tyyppi) => (SOLU_LUOKAT[tyyppi] || SOLU_LUOKAT.stage)(kokoLuokka);
+
+  // Rivit vasta, kun näkymän leveys on mitattu: leveydellä 0 asettelu on levein (desktop, kaikki sarakkeet), ja
+  // jokaisen solun luokkien vaihto mittauksen jälkeen maksoi puhelimella enemmän kuin koko taulukon piirto.
+  const riviRaja = taulukkoNakymaLeveys <= 0 ? 0 : (kaikkiRivit ? naytettavatAmpujat.length : ENSIMMAISET_RIVIT);
+  const piirrettavatAmpujat = riviRaja < naytettavatAmpujat.length ? naytettavatAmpujat.slice(0, riviRaja) : naytettavatAmpujat;
 
   // Hookit kutsuttava ennen tätä, jotta niiden järjestys pysyy samana joka renderöinnissä.
   if (onkoDataPuuttuu) {
@@ -731,14 +756,10 @@ export default function HenkiloTaulukko({ data, parsedRows, parsedSpeksit, kisaS
                           </tr>
                         </>
                       )}
-                      {naytettavatAmpujat.map((ampuja) => (
+                      {piirrettavatAmpujat.map((ampuja) => (
                         <tr
                           key={ampuja.id}
                           className={cn(riviKorkeus, 'hover:bg-slate-50/60 transition-colors group')}
-                          style={{
-                            contentVisibility: 'auto',
-                            containIntrinsicSize: kokoLuokka === 'desktop' ? '44px' : '36px'
-                          }}
                         >
                           {/* Sticky Cell: Numerical Placement */}
                           <td
@@ -915,7 +936,7 @@ export default function HenkiloTaulukko({ data, parsedRows, parsedSpeksit, kisaS
           ampujat={naytettavatAmpujat}
           radat={radatList}
           asemaMaksimit={speksit.asemaMaksimit}
-          sarakkeet={laskeTulosteSarakkeet(naytettavatAmpujat, sarjaSuodatin, naytaRatkoIds)}
+          sarakkeet={laskeTulosteSarakkeet(naytettavatAmpujat, sarjaSuodatin, naytaRatkoIds, { la: onkoLaTuloksia, su: onkoSuTuloksia })}
           paivaSarakeNimet={paivaSarakeNimet}
           ratkoIdt={naytaRatkoIds}
           analyysi={naytaRataAnalyysi ? [

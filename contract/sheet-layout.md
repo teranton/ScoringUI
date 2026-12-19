@@ -273,6 +273,13 @@ Reads (with the writer account):
   (in `RATA1 / RATA3` the part after the `RATOJEN VAIHTO` row), otherwise the tab's ((N - 1) mod n) + 1th lane.
   The layout's queue is its own starters, then the previous lane's starters, and so on.
   A `TAUKO` row in the lane (empty number) marks a break before the next shooter: the device empties the line first.
+- `OSALLISTUJAT+TULOKSET` (display values, header on row 1, columns A:J): `NRO` and `NIMI` by header (fallback columns A
+  and C). Late entries: a shooter whose number is above the highest number in the timetables, with a real name (not empty,
+  not its own number), joins the end of every Compak layout's queue in number order, so a late entry needs only a main-tab
+  row. Lower numbers missing from the timetable (cancelled shooters) don't come back, nor does a row whose status column
+  (`Ilmoittautunut`, else `MAKSU`) is `PERUTTU`. The device re-reads the layout every 2 minutes while shown and when it
+  comes back to the screen after a minute. Columns past the tab's width are not requested. Radat live, which doesn't read the
+  main tab, adds such a shooter from the layout's card once it has marks.
 - `KISANSPEKSIT` keys `RATAn_NIMI` (layout name shown on the device), `LAYOUT/PÄIVÄ` and the optional
   `RATAn_OHJELMA`: the layout's program, the same on every stand: `SSSD`, `SDD` or `SSSSS` (`S` single, `D` double,
   singles first, 5 targets per stand). Without it the program is set on the device.

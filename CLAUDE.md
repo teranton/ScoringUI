@@ -107,6 +107,12 @@ timetables for competitions run on Google Sheets. Deployed on Vercel.
   squads, `simulaatio/joulukisa.js`) with the layout phone (`simulaatio/layoutPuhelin.js` mirrors `RyhmaKirjaus.jsx`'s derived
   values and effects: keep them in step).
 - `npm run lint` is clean and CI fails on any lint error.
+- `npm run perf` (after `npm run build`, with `VITE_ENABLE_TAULUKKO=1` for the Taulukko scenario) opens the built app in headless
+  Chromium against a local mock API with synthetic competitions (`scripts/perf/`: `aineisto.mjs` data and fixed clock,
+  `palvelin.mjs` serves `dist/` and `/api`, `mittaa.mjs` scenarios, `vertaa.mjs` report and limits). Per scenario it reports
+  JS+CSS and API bytes on opening (gzip), API requests and bytes per minute while the page stays open 10 min (the browser clock is
+  fast-forwarded, so these are exact), and time to content and main-thread work with the CPU slowed 4x.
+  `node scripts/perf/mittaa.mjs base=<dist> head=<dist>` compares two builds.
 
 ## Working rules
 
@@ -115,4 +121,8 @@ timetables for competitions run on Google Sheets. Deployed on Vercel.
 - For a breaking layout change, keep reading the old layout until all sheets have the new one.
 - Pushing to `main` deploys production on Vercel. Work on branches and open PRs; only Tero merges.
 - Test a PR on its Vercel preview, pointed at the dev sheet.
+- Every PR runs the "Suorituskyky" workflow (`.github/workflows/perf.yml`): the PR and its base are built and measured
+  on the same runner, and a single PR comment (updated on each push) shows the differences. Growth in bytes or API requests
+  past the limits in `scripts/perf/vertaa.mjs` fails the check; times only warn. If the growth is intended, say why in the PR
+  and add the label `perf-ok`. A new page or polling path gets a scenario in `mittaa.mjs` (and data in `aineisto.mjs`).
 - Code and UI text are in Finnish; keep that style.

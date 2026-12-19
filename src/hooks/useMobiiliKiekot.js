@@ -1,5 +1,6 @@
 // Mobiilikirjauksen kortit tulosten kiekkonäkymään (ryhmäpuhelimen MOBIILI Layout N, Compak-radan MOBIILI Rata N):
-// haetaan vasta, kun asemaa napautetaan, ja uudelleen aikaisintaan minuutin päästä. Sama osoite kaikille katsojille,
+// haetaan vasta, kun asemaa napautetaan, ja uudelleen aikaisintaan minuutin päästä (käynnissä olevassa kisassa
+// tulossivu hakee ne itse 30 s välein keskeneräisiä asemia varten). Sama osoite kaikille katsojille,
 // joten CDN palvelee toistot.
 import { useCallback, useRef, useState } from 'react';
 import { lueMobiiliKortit } from '../utils/mobiiliKiekot';
@@ -26,8 +27,9 @@ async function haeValilehdet(sheetId, valilehdet) {
   return Object.assign({}, ...vastaukset);
 }
 
-// valilehdet: haettavat korttivälilehdet. Palauttaa { kortit, tila: 'ei' | 'ladataan' | 'ok' | 'virhe', lataa }.
-export function useMobiiliKiekot(sheetId, valilehdet) {
+// valilehdet: haettavat korttivälilehdet. uudelleenhakuMs: lyhyempi väli käynnissä olevan kisan keskeneräisille korteille.
+// Palauttaa { kortit, tila: 'ei' | 'ladataan' | 'ok' | 'virhe', lataa }.
+export function useMobiiliKiekot(sheetId, valilehdet, uudelleenhakuMs = UUDELLEENHAKU_MS) {
   const [tila, setTila] = useState({ sheetId: null, kortit: null, tila: 'ei' });
   // Haut kisoittain: { [sheetId]: { aika, kesken } }, ettei toisen kisan kesken oleva haku estä tämän hakua.
   const haetutRef = useRef({});
@@ -35,19 +37,21 @@ export function useMobiiliKiekot(sheetId, valilehdet) {
 
   const lataa = useCallback(async () => {
     const haettu = haetutRef.current[sheetId] || { aika: 0, kesken: false };
-    if (!sheetId || !avain || haettu.kesken || Date.now() - haettu.aika < UUDELLEENHAKU_MS) return;
+    if (!sheetId || !avain || haettu.kesken || Date.now() - haettu.aika < uudelleenhakuMs) return;
+    const alku = Date.now();
     haetutRef.current[sheetId] = { aika: haettu.aika, kesken: true };
     setTila((t) => (t.sheetId === sheetId && t.kortit ? t : { sheetId, kortit: null, tila: 'ladataan' }));
     try {
       const csvByName = await haeValilehdet(sheetId, avain.split('|'));
       setTila({ sheetId, kortit: lueMobiiliKortit(csvByName), tila: 'ok' });
-      haetutRef.current[sheetId] = { aika: Date.now(), kesken: false };
+      // Haun alku, jotta säännöllinen haku (uudelleenhakuMs välein) ei jää haun keston verran jälkeen ja ohita kierrosta.
+      haetutRef.current[sheetId] = { aika: alku, kesken: false };
     } catch (error) {
       console.error('[KIEKOT] Mobiilikorttien haku epäonnistui:', error?.message);
       setTila((t) => (t.sheetId === sheetId && t.kortit ? t : { sheetId, kortit: null, tila: 'virhe' }));
       haetutRef.current[sheetId] = { aika: 0, kesken: false };
     }
-  }, [sheetId, avain]);
+  }, [sheetId, avain, uudelleenhakuMs]);
 
   const oma = tila.sheetId === sheetId ? tila : { kortit: null, tila: 'ei' };
   return { kortit: oma.kortit, tila: oma.tila, lataa };

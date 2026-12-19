@@ -56,14 +56,17 @@ test('sarakkeet sarjan omista tiedoista: seuraton ja päivätön sarja ilman nii
   assert.deepEqual(sarjat[1].sarakkeet, { sarja: false, seura: false, la: false, su: false, ratko: false });
 });
 
-test('tyhjä Su-sarake ennen toista päivää ei tulostu', () => {
+test('tyhjä Su-sarake ennen toista päivää ei tulostu, eikä La, joka on sama kuin tulos (kuten näytöllä)', () => {
   const rivit = [
     ['Nimi', 'Sarja', 'Seura', 'Tulos', 'La', 'Su'],
     ['A', 'Y', 'S1', '45', '45', ''],
     ['B', 'N', 'S2', '44', '44', '']
   ];
   const sarjat = muodostaTulosteSarjat(ampujat(rivit, 0));
-  assert.deepEqual(sarjat.map((s) => [s.sarakkeet.la, s.sarakkeet.su]), [[true, false], [true, false]]);
+  assert.deepEqual(sarjat.map((s) => [s.sarakkeet.la, s.sarakkeet.su]), [[false, false], [false, false]]);
+  // La eri kuin tulos (esim. aiempi kierros mukana): La tulostuu, tyhjä Su ei
+  const eri = muodostaTulosteSarjat(ampujat([rivit[0], ['A', 'Y', 'S1', '70', '45', '']], 0));
+  assert.deepEqual(eri.map((s) => [s.sarakkeet.la, s.sarakkeet.su]), [[true, false]]);
 });
 
 test('ei ampujia: ei sarjoja', () => {
