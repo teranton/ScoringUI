@@ -5,7 +5,7 @@
 // Kortit ovat oliossa avaimella "<layout>:<nro>". Puhtaat funktiot (ryhma.test.js).
 import { uusiVersio } from './kortit.js';
 import { hairiot, jasennaTapahtumat, lisaa, tapahtumaTeksti } from './tapahtumat.js';
-import { ensimmainenAuki, taytaPoistetut } from './poistetut.js';
+import { ensimmainenAuki, palautaTaulukosta, taytaPoistetut, tyhjennaAloittamaton } from './poistetut.js';
 
 export const korttiAvain = (layout, nro) => `${layout}:${nro}`;
 export const tyhjat = (kohteita) => '-'.repeat(kohteita);
@@ -316,7 +316,8 @@ function muutaKorttia({ kortit, historia }, layout, { nro, i }, { merkki, tapaht
   const vanhatTap = vanha?.tapahtumat || '';
   const uusiMerkki = merkki ?? merkit[i];
   const uudetTap = tapahtumat ?? vanhatTap;
-  if (i < 0 || i >= layout.kohteita || (uusiMerkki === merkit[i] && uudetTap === vanhatTap)) return { kortit, historia };
+  // Kaikilta poistettu kiekko on aina nolla: siihen ei merkitä (korjaus, peru), eikä hyväksyntä poistu.
+  if (i < 0 || i >= layout.kohteita || (uusiMerkki === merkit[i] && uudetTap === vanhatTap) || layout.poistetut?.includes(i)) return { kortit, historia };
   // Kaikilta poistetut kiekot (layout.poistetut) merkitään samalla nollaksi.
   const uudet = taytaPoistetut(merkit.slice(0, i) + uusiMerkki + merkit.slice(i + 1), layout.poistetut);
   const piste = pisteet(layout)[pisteKiekolle(layout, i)];
@@ -369,7 +370,12 @@ export function peru({ kortit, historia }, layoutit, nyt = Date.now()) {
   const viimeinen = historia[historia.length - 1];
   const layout = viimeinen && layoutit.find((l) => l.nro === viimeinen.layout);
   if (!layout) return null;
-  const { kortit: uudet } = muutaKorttia({ kortit, historia: [] }, layout, viimeinen, { merkki: viimeinen.ennen, tapahtumat: viimeinen.tapEnnen }, nyt);
+  let { kortit: uudet } = muutaKorttia({ kortit, historia: [] }, layout, viimeinen, { merkki: viimeinen.ennen, tapahtumat: viimeinen.tapEnnen }, nyt);
+  // Ensimmäisen merkinnän peruminen: kortti ilman omia merkintöjä ja hyväksyntöjä ei näytä aloitetulta (poistettujen nollat pois).
+  const avain = korttiAvain(layout.nro, viimeinen.nro);
+  const kortti = uudet[avain];
+  const tyhjennetty = kortti && !kortti.kuitatut?.length ? tyhjennaAloittamaton(kortti.merkit, layout.poistetut) : kortti?.merkit;
+  if (kortti && tyhjennetty !== kortti.merkit) uudet = { ...uudet, [avain]: { ...kortti, merkit: tyhjennetty } };
   return { kortit: uudet, historia: historia.slice(0, -1), kohta: viimeinen };
 }
 
@@ -389,12 +395,21 @@ export const asemaKuitattu = (kortit, layout, nro, asema) => {
 
 // Ampuja hyväksyy aseman tuloksensa (vain täysi asema). Kun kaikki asemat on hyväksytty, koko kortti on hyväksytty.
 // Uusi versio, jotta hyväksyntä lähtee taulukkoon.
+// Kaikilta poistetut kiekot (layout.poistetut) asemalla merkitään samalla nollaksi: kokonaan poistettu asema (heittolaite
+// rikki) hyväksytään ilman merkintöjä, ja kortti syntyy, jos sitä ei vielä ole.
 export function kuittaaAsema(kortit, layout, nro, asema, nyt = Date.now()) {
   const avain = korttiAvain(layout.nro, nro);
-  const kortti = kortit[avain];
   const vali = ampujanVali(layout, asema, nro);
   const piste = vali && pisteet(layout)[vali.asema];
-  if (!kortti || !piste || kortti.merkit.slice(piste.alku, piste.loppu).includes('-')) return kortit;
+  if (!piste) return kortit;
+  const poisAsemalla = (layout.poistetut || []).filter((i) => i >= piste.alku && i < piste.loppu);
+  const alku = kortit[avain] || (poisAsemalla.length ? {
+    layout: layout.nro, nro, merkit: tyhjat(layout.kohteita), versio: 0, lahetetty: true, kuitatut: [], hyvaksytty: null
+  } : null);
+  if (!alku) return kortit;
+  const merkit = [...alku.merkit].map((m, i) => (poisAsemalla.includes(i) ? 'O' : m)).join('');
+  const kortti = merkit === alku.merkit ? alku : { ...alku, merkit };
+  if (kortti.merkit.slice(piste.alku, piste.loppu).includes('-')) return kortit;
   const vanhat = kuitatutOf(kortti, layout);
   if (vanhat.includes(piste.id)) return kortit;
   const kuitatut = [...vanhat, piste.id];
@@ -411,6 +426,42 @@ export function sovellaPoistetut(kortit, layoutit, nyt = Date.now()) {
     if (!layout?.poistetut?.length || k.merkit?.length !== layout.kohteita) continue;
     const merkit = taytaPoistetut(k.merkit, layout.poistetut);
     if (merkit !== k.merkit) tulos = { ...tulos, [avain]: { ...k, merkit, versio: uusiVersio(k.versio, nyt), lahetetty: false } };
+  }
+  return tulos;
+}
+
+// Kilpailutoimisto palautti kiekkoja (palautetut: { [layout]: [indeksi] }, laitteen soveltamat, joita taulukossa ei enää ole):
+// avauksessa kortin O niissä saa taulukon merkin. Muuttunut kortti lähtee uudella versiolla.
+export function palautaPalvelimelta(kortit, palvelimen, palautetut, nyt = Date.now()) {
+  let tulos = kortit;
+  for (const p of palvelimen || []) {
+    const indeksit = palautetut?.[p.layout];
+    const avain = korttiAvain(p.layout, p.nro);
+    const oma = tulos[avain];
+    if (!indeksit?.length || !oma) continue;
+    const merkit = palautaTaulukosta(oma.merkit, p.merkit, indeksit);
+    if (merkit !== oma.merkit) tulos = { ...tulos, [avain]: { ...oma, merkit, versio: uusiVersio(oma.versio, nyt), lahetetty: false } };
+  }
+  return tulos;
+}
+
+// Laitteen soveltamat poistot layouteittain (tallennuksen runko): layoutien poistetut ja palautetut, kunnes avataan uudelleen.
+export function laitteenPoistetut(layoutit, palautetut = {}) {
+  const tulos = {};
+  for (const l of layoutit || []) {
+    const p = [...new Set([...(l.poistetut || []), ...(palautetut[l.nro] || [])])].sort((a, b) => a - b);
+    if (p.length) tulos[l.nro] = p;
+  }
+  return tulos;
+}
+
+// Layoutien palautetut kiekot: vanhojen layoutien poistetut, joita uusissa ei ole ({ [layout]: [indeksi] }), lisättynä aiempiin.
+export function palautetutKiekot(vanhat, uudet, aiemmat = {}) {
+  const tulos = { ...aiemmat };
+  for (const v of vanhat || []) {
+    const u = (uudet || []).find((l) => l.nro === v.nro);
+    const pois = (v.poistetut || []).filter((i) => !(u?.poistetut || []).includes(i));
+    if (pois.length) tulos[v.nro] = [...new Set([...(tulos[v.nro] || []), ...pois])].sort((a, b) => a - b);
   }
   return tulos;
 }

@@ -18,7 +18,18 @@
 // vain kun kortin valmis tulos muuttuu (tavallinen tallennus pysyy yhdessä luvussa).
 // Kaikilta poistetut kiekot (KISANSPEKSIT POISTETUT_KIEKOT, src/kirjaus/poistetut.js): avaus kertoo ne laitteelle, ja
 // tallennus merkitsee ne aloitetulla kortilla nollaksi (O) ja palauttaa muuttuneen kortin laitteelle (uudemmat, sama versio).
+// Loki pitää laitteen lähettämät merkit (LÄHETETTY), joista ScoringLibin palautus saa nollatun osuman takaisin. Laite lähettää
+// soveltamansa listan: kiekko, jonka toimisto on sen jälkeen palauttanut, saa taulukon merkin laitteen vanhan nollan tilalle.
 const POISTO_HUOM = 'POISTETUT KIEKOT NOLLATTU';
+const PALAUTUS_HUOM = 'PALAUTETUT KIEKOT TAULUKOSTA';
+// Tallennettavat merkit: laitteen vanhentuneet poistonollat taulukon merkeiksi, sitten poistetut nollaksi. Palauttaa
+// { merkit, huom } (huom tyhjä, kun laitteen merkit kelpasivat sellaisinaan).
+function poistojenMerkit(lahetetyt, vanhat, poistetut, laitteen) {
+  const palautetut = palautaTaulukosta(lahetetyt, vanhat, erotus(laitteen, poistetut));
+  const merkit = taytaPoistetut(palautetut, poistetut);
+  if (merkit === lahetetyt) return { merkit, huom: '' };
+  return { merkit, huom: `${merkit !== palautetut ? POISTO_HUOM : PALAUTUS_HUOM}, LÄHETETTY ${lahetetyt}` };
+}
 import dotenv from 'dotenv';
 dotenv.config();
 
@@ -41,7 +52,7 @@ import {
   onkoRyhmaMerkit, ryhmaKoko, ryhmaKorttiOtsikko, ryhmaKorttiRivi, ryhmanAmpujat, ryhmanVuorot, tarkistaRyhmaTallennus
 } from './_lib/kirjausRyhma.js';
 import { hairioRaja, hairiotAsemittain } from '../src/kirjaus/tapahtumat.js';
-import { radanPoistetut, taytaPoistetut } from '../src/kirjaus/poistetut.js';
+import { erotus, palautaTaulukosta, radanPoistetut, taytaPoistetut } from '../src/kirjaus/poistetut.js';
 import {
   asemaTulokset, kaavaSarakkeet, kompakTulos, muuttuvat, onSuoraan, paaSolut, paperiTulokset, suoraTulos, tulosSolut
 } from './_lib/kirjausTulokset.js';
@@ -347,7 +358,7 @@ async function korvatunTallennus(request, { sheetId, sarake }, tabit, laite, kor
   } };
 }
 
-async function tallennaKerran(request, { sheetId, sarake }, { laite, haltija, kortit, linja }) {
+async function tallennaKerran(request, { sheetId, sarake }, { laite, haltija, kortit, linja, poistetut: laitteenPoistetut = [] }) {
   const tabit = await varmistaValilehdet(request, sheetId, sarake);
   const korttiAlue = (nro) => `${valilehtiAlue(tabit.kortit.nimi)}!A${nro + 1}:${VIIMEINEN_SARAKE}${nro + 1}`;
   const speksiTab = perusValilehdet(tabit.meta).speksit;
@@ -373,15 +384,15 @@ async function tallennaKerran(request, { sheetId, sarake }, { laite, haltija, ko
   const requests = [];
   const kirjattavat = [];
   const poistetut = radanPoistetut(speksiArvo(speksit, 'POISTETUT_KIEKOT'), sarake, KOHTEITA);
-  const pakotetut = new Set();
+  const pakotetut = new Map();
   kortit.forEach((kortti, i) => {
     const vanha = lueKorttiRivi((tallessa[i] || [])[0]);
     // Sovellus ennen tapahtumia ei lähetä niitä: taulukon tapahtumat säilyvät.
     if (kortti.tapahtumat === undefined) kortti.tapahtumat = vanha?.tapahtumat || '';
-    // Poistetut kiekot nollaksi: laite saa muuttuneen kortin takaisin samalla versiolla (taulukko voittaa).
-    const lahetetyt = kortti.merkit;
-    kortti.merkit = taytaPoistetut(kortti.merkit, poistetut);
-    const pakotettu = kortti.merkit !== lahetetyt;
+    // Poistetut kiekot nollaksi (ja palautetut taulukosta): laite saa muuttuneen kortin takaisin samalla versiolla.
+    const korjaus = poistojenMerkit(kortti.merkit, vanha?.merkit, poistetut, laitteenPoistetut);
+    kortti.merkit = korjaus.merkit;
+    const pakotettu = Boolean(korjaus.huom);
     const palauta = (k) => uudemmat.push({
       nro: kortti.nro, merkit: k.merkit, versio: k.versio, ...(k.tapahtumat ? { tapahtumat: k.tapahtumat } : {}), muuLaite: false, aika: k.aika
     });
@@ -403,7 +414,7 @@ async function tallennaKerran(request, { sheetId, sarake }, { laite, haltija, ko
     kirjattavat.push({ kortti, vanha });
     tallennetut.push(kortti.nro);
     if (pakotettu) {
-      pakotetut.add(kortti.nro);
+      pakotetut.set(kortti.nro, korjaus.huom);
       palauta({ ...kortti, aika });
     }
   });
@@ -417,7 +428,7 @@ async function tallennaKerran(request, { sheetId, sarake }, { laite, haltija, ko
     : eiTuloksia();
   const lokirivit = (huomio) => kirjattavat.map(({ kortti, vanha }) => [aika, sarake, kortti.nro, laite, kortti.versio,
     vanha?.merkit || '', kortti.merkit,
-    [...tapahtumaHuomio(vanha, kortti), ...(pakotetut.has(kortti.nro) ? [POISTO_HUOM] : []), ...huomio(kortti.nro)].join(', ')]);
+    [...tapahtumaHuomio(vanha, kortti), ...(pakotetut.has(kortti.nro) ? [pakotetut.get(kortti.nro)] : []), ...huomio(kortti.nro)].join(', ')]);
   await kirjoitaTuloksin(request, sheetId, tabit.loki, requests, tulokset, lokirivit);
   const taydennykset = Object.keys(rivi.taydennykset).length > 0 ? { taydennykset: rivi.taydennykset } : {};
   // paperilla: kilpailutoimisto on voinut siirtää radan paperille; laite näkee sen seuraavassa tallennuksessa tai tarkistuksessa.
@@ -642,13 +653,13 @@ function layoutinJasenyys(sarake) {
   };
 }
 
-async function tallennaRyhmaKerran(request, avain, { laite, haltija, kortit }) {
+async function tallennaRyhmaKerran(request, avain, { laite, haltija, kortit, poistetut }) {
   const kohde = kohdeOf(avain);
   return tallennaRyhmakortit(request, avain.sheetId, kohde, avain.ryhmittain ? layoutinJasenyys(avain.sarake) : ryhmanJasenyys(avain.ryhma),
-    { laite, haltija, kortit });
+    { laite, haltija, kortit, poistetut });
 }
 
-async function tallennaRyhmakortit(request, sheetId, kohde, jasenyys, { laite, haltija, kortit }) {
+async function tallennaRyhmakortit(request, sheetId, kohde, jasenyys, { laite, haltija, kortit, poistetut: laitteenPoistetut = {} }) {
   let meta = await metatiedot(request, sheetId);
   const perus = perusValilehdet(meta);
   if (puuttuvaPerus(perus)) return { status: 409, body: { error: puuttuvaPerus(perus) } };
@@ -725,13 +736,13 @@ async function tallennaRyhmakortit(request, sheetId, kohde, jasenyys, { laite, h
   const tallennetut = [];
   const uudemmat = [];
   const kirjattavat = [];
-  const pakotetut = new Set();
+  const pakotetut = new Map();
   for (const { kortti, layout, vanha } of kelvot) {
     if (kortti.tapahtumat === undefined) kortti.tapahtumat = vanha?.tapahtumat || '';
-    // Poistetut kiekot nollaksi (kuten radan tallennuksessa): muuttunut kortti palautetaan samalla versiolla.
-    const lahetetyt = kortti.merkit;
-    kortti.merkit = taytaPoistetut(kortti.merkit, layout.poistetut);
-    const pakotettu = kortti.merkit !== lahetetyt;
+    // Poistetut kiekot nollaksi ja palautetut taulukosta (kuten radan tallennuksessa): muuttunut kortti palautetaan samalla versiolla.
+    const korjaus = poistojenMerkit(kortti.merkit, vanha?.merkit, layout.poistetut || [], laitteenPoistetut[layout.nro]);
+    kortti.merkit = korjaus.merkit;
+    const pakotettu = Boolean(korjaus.huom);
     const palauta = (k, muuLaite) => uudemmat.push({
       layout: layout.nro, nro: kortti.nro, merkit: k.merkit, versio: k.versio, kuitatut: k.kuitatut || [],
       ...(k.tapahtumat ? { tapahtumat: k.tapahtumat } : {}),
@@ -766,7 +777,7 @@ async function tallennaRyhmakortit(request, sheetId, kohde, jasenyys, { laite, h
     kirjattavat.push({ kortti, layout, vanha, hyvaksytty });
     tallennetut.push({ layout: layout.nro, nro: kortti.nro });
     if (pakotettu) {
-      pakotetut.add(ryhmanTunnus(kortti));
+      pakotetut.set(ryhmanTunnus(kortti), korjaus.huom);
       palauta({ ...kortti, hyvaksytty, aika }, false);
     }
   }
@@ -782,7 +793,7 @@ async function tallennaRyhmakortit(request, sheetId, kohde, jasenyys, { laite, h
   const lokirivit = (huomio) => [...vieraat, ...kirjattavat.map(({ kortti, layout, vanha }) => [aika, `Layout ${layout.nro}`,
     kortti.nro, laite, kortti.versio, vanha?.merkit || '', kortti.merkit,
     [`RYHMÄ ${ryhmassa.get(kortti.nro).ryhma}`, ...(kortti.hyvaksytty ? ['HYVÄKSYTTY'] : []), ...tapahtumaHuomio(vanha, kortti),
-      ...(pakotetut.has(ryhmanTunnus(kortti)) ? [POISTO_HUOM] : []), ...huomio(ryhmanTunnus(kortti))].join(', ')])];
+      ...(pakotetut.has(ryhmanTunnus(kortti)) ? [pakotetut.get(ryhmanTunnus(kortti))] : []), ...huomio(ryhmanTunnus(kortti))].join(', ')])];
   await kirjoitaTuloksin(request, sheetId, tabit.loki, requests, tulokset, lokirivit);
   if (levennetyt.size > 0) metaMuisti.delete(sheetId);
   const taydennykset = Object.keys(rivi.taydennykset).length > 0 ? { taydennykset: rivi.taydennykset } : {};

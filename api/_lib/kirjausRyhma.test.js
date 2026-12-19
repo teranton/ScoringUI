@@ -128,7 +128,9 @@ test('tallennuksen tarkistus', () => {
   const laite = (l) => /^[a-z0-9-]{4,}$/.test(l);
   const kortti = { layout: 1, nro: 4, merkit: 'XO-', versio: 10 };
   assert.deepEqual(tarkistaRyhmaTallennus({ laite: 'laite-1', haltija: 'h', kortit: [kortti] }, laite),
-    { laite: 'laite-1', haltija: 'h', kortit: [{ ...kortti, hyvaksytty: null, kuitatut: [], tapahtumat: undefined }] });
+    { laite: 'laite-1', haltija: 'h', kortit: [{ ...kortti, hyvaksytty: null, kuitatut: [], tapahtumat: undefined }], poistetut: {} });
+  assert.deepEqual(tarkistaRyhmaTallennus({ laite: 'laite-1', kortit: [], poistetut: { 1: [0, 0, 2], x: [1], 2: 'a' } }, laite).poistetut,
+    { 1: [0, 2], 2: [] });
   assert.equal(tarkistaRyhmaTallennus({ laite: 'laite-1', kortit: [{ ...kortti, tapahtumat: 'V3 Ase' }] }, laite).kortit[0].tapahtumat, 'V3 Ase');
   assert.ok(tarkistaRyhmaTallennus({ laite: 'laite-1', kortit: [{ ...kortti, tapahtumat: 'V4' }] }, laite).virhe, 'kiekko kortin ulkopuolella');
   assert.deepEqual(tarkistaRyhmaTallennus({ laite: 'laite-1', kortit: [{ ...kortti, kuitatut: ['1', 'P 3', '1'] }] }, laite).kortit[0].kuitatut, ['1', 'P 3']);

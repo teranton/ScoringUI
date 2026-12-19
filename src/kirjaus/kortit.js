@@ -2,7 +2,7 @@
 // Kortti: { merkit: 25 merkkiä X/O/-, versio: kasvava luku, lahetetty: onko tämä versio tallessa taulukossa,
 // tapahtumat: toimintahäiriöt ja varoitukset tekstinä (tapahtumat.js; puuttuu = ei tapahtumia) }.
 import { hairiot, lisaa } from './tapahtumat.js';
-import { taytaPoistetut } from './poistetut.js';
+import { palautaTaulukosta, taytaPoistetut, tyhjennaAloittamaton } from './poistetut.js';
 
 export const KOHTEITA = 25;
 export const ASEMAN_KOHTEET = 5;
@@ -27,7 +27,8 @@ function muutaKorttia({ kortit, historia, poistetut }, { nro, i }, { merkki, tap
   const vanhatTap = tapahtumatOf(kortit, nro);
   const uusiMerkki = merkki ?? merkit[i];
   const uudetTap = tapahtumat ?? vanhatTap;
-  if (i < 0 || i >= KOHTEITA || (uusiMerkki === merkit[i] && uudetTap === vanhatTap)) return { kortit, historia };
+  // Kaikilta poistettu kiekko on aina nolla: siihen ei merkitä (korjaus, peru).
+  if (i < 0 || i >= KOHTEITA || (uusiMerkki === merkit[i] && uudetTap === vanhatTap) || poistetut?.includes(i)) return { kortit, historia };
   const uudet = taytaPoistetut(merkit.slice(0, i) + uusiMerkki + merkit.slice(i + 1), poistetut);
   return {
     kortit: { ...kortit, [nro]: { merkit: uudet, versio: uusiVersio(vanha?.versio, nyt), lahetetty: false, ...(uudetTap ? { tapahtumat: uudetTap } : {}) } },
@@ -57,6 +58,20 @@ export function hairio(tila, kohta, raja, nyt = Date.now()) {
   return muutaKorttia(tila, kohta, yli ? { merkki: 'O', tapahtumat: lisaa(tap, { t: 'N', i: kohta.i }) } : { tapahtumat: lisaa(tap, { t: 'H', i: kohta.i }) }, nyt);
 }
 
+// Kilpailutoimisto palautti kiekkoja (palautetut = laitteen soveltamat, joita taulukossa ei enää ole): avauksessa kortin O
+// niissä saa taulukon merkin (toimisto palautti sen lokista). Muuttunut kortti lähtee uudella versiolla.
+export function palautaPalvelimelta(kortit, palvelimen, palautetut, nyt = Date.now()) {
+  if (!palautetut?.length) return kortit;
+  let tulos = kortit;
+  for (const p of palvelimen || []) {
+    const oma = tulos[p.nro];
+    if (!oma) continue;
+    const merkit = palautaTaulukosta(oma.merkit, p.merkit, palautetut);
+    if (merkit !== oma.merkit) tulos = { ...tulos, [p.nro]: { ...oma, merkit, versio: uusiVersio(oma.versio, nyt), lahetetty: false } };
+  }
+  return tulos;
+}
+
 // Kaikilta poistetut kiekot aloitetuille korteille (kilpailutoimisto poisti kiekon kesken kisan): muuttuneet kortit saavat
 // uuden version ja lähtevät taulukkoon. Palauttaa saman olion, jos mikään ei muutu.
 export function sovellaPoistetut(kortit, poistetut, nyt = Date.now()) {
@@ -69,11 +84,15 @@ export function sovellaPoistetut(kortit, poistetut, nyt = Date.now()) {
 }
 
 // Peruu viimeisimmän merkinnän tai tapahtuman. Palauttaa { kortit, historia, kohta } tai null, jos ei ole perumista.
-export function peru({ kortit, historia }, nyt = Date.now()) {
+// Ensimmäisen merkinnän peruminen jättää kortin ilman omia merkintöjä: poistettujen nollat tyhjiksi (poistetut tilassa).
+export function peru({ kortit, historia, poistetut }, nyt = Date.now()) {
   const viimeinen = historia[historia.length - 1];
   if (!viimeinen) return null;
   const { nro, i, ennen, tapEnnen } = viimeinen;
-  const { kortit: uudet } = muutaKorttia({ kortit, historia: [] }, { nro, i }, { merkki: ennen, tapahtumat: tapEnnen }, nyt);
+  let { kortit: uudet } = muutaKorttia({ kortit, historia: [] }, { nro, i }, { merkki: ennen, tapahtumat: tapEnnen }, nyt);
+  const kortti = uudet[nro];
+  const tyhjennetty = kortti ? tyhjennaAloittamaton(kortti.merkit, poistetut) : null;
+  if (kortti && tyhjennetty !== kortti.merkit) uudet = { ...uudet, [nro]: { ...kortti, merkit: tyhjennetty } };
   return { kortit: uudet, historia: historia.slice(0, -1), kohta: { nro, i } };
 }
 

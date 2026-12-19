@@ -914,3 +914,21 @@ test('poistetut kiekot: ryhmäpuhelimen avaus ja tallennus', async () => {
   assert.deepEqual(rivi.slice(2, 3), [22]);
   assert.deepEqual(rivi.slice(8, 10), [7, 15], 'aseman 1 tulos ilman poistettua osumaa');
 });
+
+test('palautettu kiekko: laitteen vanhentunut poistonolla saa taulukon merkin, loki pitää lähetetyt merkit', async () => {
+  alusta();
+  const h = await ota('laite-1');
+  // Taulukossa (toimisto palautti kiekon 2): osuma. Laite sovelsi vielä poistoa [1] ja lähettää siinä O:n.
+  await tallenna({ laite: 'laite-1', haltija: h, kortit: [{ nro: 3, merkit: 'XX' + '-'.repeat(23), versio: VERSIO }] });
+  const res = await tallenna({ laite: 'laite-1', haltija: h, poistetut: [1], kortit: [{ nro: 3, merkit: 'XOX' + '-'.repeat(22), versio: VERSIO + 1 }] });
+  assert.deepEqual(res.body.tallennetut, [3]);
+  assert.equal(res.body.uudemmat[0].merkit, 'XXX' + '-'.repeat(22));
+  assert.equal(taulukko['MOBIILI Rata 2'].rivit[3][6 + 1], 'X');
+  assert.match(taulukko.MOBIILI_LOKI.rivit.at(-1)[7], /^PALAUTETUT KIEKOT TAULUKOSTA, LÄHETETTY XOX-/);
+
+  // Poisto: lähetetty osuma jää lokiin.
+  taulukko.KISANSPEKSIT.rivit.push(['POISTETUT_KIEKOT', '2/3']);
+  await tallenna({ laite: 'laite-1', haltija: h, kortit: [{ nro: 3, merkit: 'XXXX' + '-'.repeat(21), versio: VERSIO + 2 }] });
+  assert.match(taulukko.MOBIILI_LOKI.rivit.at(-1)[7], /^POISTETUT KIEKOT NOLLATTU, LÄHETETTY XXXX-/);
+  assert.equal(taulukko['MOBIILI Rata 2'].rivit[3][6 + 2], 'O');
+});

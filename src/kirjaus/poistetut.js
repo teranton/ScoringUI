@@ -69,3 +69,35 @@ export function ensimmainenAuki(merkit, alku, loppu, indeksit) {
   for (let i = alku; i < loppu; i++) if (onAuki(merkit, i, indeksit)) return i;
   return -1;
 }
+
+// Palautettu kiekko (kilpailutoimisto poisti kiekon listalta ja palautti korttien merkit): laitteen O indeksissä, joka ei
+// ole enää poistettu, voi olla vanhentunut poiston nolla. merkit saa niihin taulukon merkin (vertailu), jos se ei ole O.
+// indeksit = laitteen soveltamat poistot, joita taulukossa ei enää ole.
+export function palautaTaulukosta(merkit, vertailu, indeksit) {
+  if (typeof merkit !== 'string' || typeof vertailu !== 'string' || vertailu.length !== merkit.length || !indeksit?.length) return merkit;
+  let tulos = merkit;
+  for (const i of indeksit) {
+    if (i >= 0 && i < tulos.length && tulos[i] === 'O' && vertailu[i] !== 'O') tulos = tulos.slice(0, i) + vertailu[i] + tulos.slice(i + 1);
+  }
+  return tulos;
+}
+
+// Kortti ilman omia merkintöjä (vain poistettujen nollat, esim. ensimmäinen merkintä peruttiin): poistetut tyhjiksi, jotta
+// ampuja ei näytä aloittaneelta.
+export function tyhjennaAloittamaton(merkit, indeksit) {
+  if (typeof merkit !== 'string' || !indeksit?.length) return merkit;
+  const omia = [...merkit].some((m, i) => m !== '-' && !indeksit.includes(i));
+  if (omia) return merkit;
+  return [...merkit].map((m, i) => (indeksit.includes(i) ? '-' : m)).join('');
+}
+
+// Indeksit, jotka ovat a:ssa mutta eivät b:ssä.
+export const erotus = (a, b) => (a || []).filter((i) => !(b || []).includes(i));
+
+// Kaksi indeksilistaa yhteen (järjestyksessä, ilman toistoja).
+export const yhdistaIndeksit = (a, b) => [...new Set([...(a || []), ...(b || [])])].sort((x, y) => x - y);
+
+// Laitteen lähettämä poistolista (tallennuksen runko): kokonaisluvut 0..kohteita-1, tai [] (vanha sovellus ei lähetä).
+export const lueLaitteenPoistetut = (arvo, kohteita) => (Array.isArray(arvo)
+  ? [...new Set(arvo.filter((i) => Number.isInteger(i) && i >= 0 && i < kohteita))].slice(0, kohteita)
+  : []);

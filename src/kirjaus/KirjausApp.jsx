@@ -11,11 +11,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ASEMAN_KOHTEET, KOHTEITA, hairio, kuittaa, lahettamattomat, lueKoodi as lueKoodinSisalto, merkitOf, merkitse,
-  muutaTapahtumia, osumat, peru, sovellaPoistetut, tapahtumatOf, taytetyt, varoitus, yhdistaPalvelimelta
+  muutaTapahtumia, osumat, palautaPalvelimelta, peru, sovellaPoistetut, tapahtumatOf, taytetyt, varoitus, yhdistaPalvelimelta
 } from './kortit.js';
 import { OLETUS_HAIRIORAJA, hairiot, kiekonSelite, kiekonTapahtumat, poista, taynna, taynnaViesti, tapahtumaMuutos, varoitukset } from './tapahtumat.js';
 import { haeTekstit, tayta } from '../i18n.js';
-import { poistoPeruttu } from './poistetut.js';
+import { erotus, poistoPeruttu, yhdistaIndeksit } from './poistetut.js';
 import {
   ASEMIA, OHJELMAT, jasennaOhjelma, laskeVuorot, linjanJono, linjanTilanne, ohjelmaTekstiksi, seuraavatAmpujat, valmiitAmpujat
 } from './linja.js';
@@ -200,6 +200,8 @@ function RataNakyma({ koodi, onVaihda, locale = 'fi' }) {
   const akku = useAkku();
 
   const [tila, setTila] = useState(() => alkutila(lueRata(info.sheetId, info.sarake)));
+  // Viimeisin poistolistan lyhenemä, jonka takia rata avattiin uudelleen (sama muutos vain kerran).
+  const poistoLatausRef = useRef('');
   const [lataus, setLataus] = useState({ tila: 'ladataan', viesti: '', pysyva: false });
   // katkesi: ensimmäisen epäonnistuneen lähetyksen aika viimeisen onnistuneen jälkeen (otsikon "ei yhteyttä 12 min").
   const [synk, setSynk] = useState({ virhe: '', viimeksi: null, katkesi: null });
@@ -320,9 +322,13 @@ function RataNakyma({ koodi, onVaihda, locale = 'fi' }) {
             {
               ...t,
               avaus: data,
-              // Kaikilta poistetut kiekot (POISTETUT_KIEKOT): aloitetuilla korteilla nollaksi, linja ohittaa ne.
+              // Kaikilta poistetut kiekot (POISTETUT_KIEKOT): aloitetuilla korteilla nollaksi, linja ohittaa ne. Palautettujen
+              // kiekkojen vanhat nollat saavat taulukon merkin (kilpailutoimisto palautti ne lokista).
               poistetut: Array.isArray(data.poistetut) ? data.poistetut : [],
-              kortit: sovellaPoistetut(yhdistaPalvelimelta(t.kortit, data.kortit, { kaikki: true }),
+              palautetut: [],
+              kortit: sovellaPoistetut(
+                palautaPalvelimelta(yhdistaPalvelimelta(t.kortit, data.kortit, { kaikki: true }), data.kortit,
+                  yhdistaIndeksit(erotus(t.poistetut, data.poistetut), t.palautetut)),
                 Array.isArray(data.poistetut) ? data.poistetut : []),
               // Taulukon paperitila, paitsi kun tämän laitteen oma siirto paperille odottaa yhteyttä.
               ...(t.paperiPaikallinen ? {} : { paperilla: data.paperilla || '' }),
@@ -429,6 +435,8 @@ function RataNakyma({ koodi, onVaihda, locale = 'fi' }) {
           laite,
           haltija,
           kortit: lahetetyt.map((k) => ({ ...k, nimi: nimiRef.current(k.nro) })),
+          // Laitteen soveltamat poistot (myös palautetut, kunnes rata avataan uudelleen): palvelin korjaa vanhentuneet nollat.
+          poistetut: yhdistaIndeksit(tilaRef.current.poistetut, tilaRef.current.palautetut),
           ...(linjaMuuttui ? { linja: linjaTilasta(tilaRef.current) } : {})
         })
       });
@@ -445,13 +453,19 @@ function RataNakyma({ koodi, onVaihda, locale = 'fi' }) {
       }
       if (!res.ok) throw new Error(data.error || `Virhe ${res.status}`);
       tarkistettuRef.current = Date.now();
-      // Kilpailutoimisto palautti poistetun kiekon: kortit haetaan uudelleen (toimisto palautti niiden merkinnät).
+      // Kilpailutoimisto palautti poistetun kiekon: kortit haetaan uudelleen (toimisto palautti niiden merkinnät). Sama muutos
+      // haetaan vain kerran, vaikka avaus ja tallennus lukisivat asetuksen eri tavoin (päivämääräksi muuttunut solu).
       const poistetut = Array.isArray(data.poistetut) ? data.poistetut : null;
-      if (poistetut && poistoPeruttu(tilaRef.current.poistetut, poistetut)) setLatausKierros((n) => n + 1);
+      const peruttu = poistetut && poistoPeruttu(tilaRef.current.poistetut, poistetut);
+      const muutos = peruttu ? `${tilaRef.current.poistetut}>${poistetut}` : '';
+      if (peruttu && poistoLatausRef.current !== muutos) {
+        poistoLatausRef.current = muutos;
+        setLatausKierros((n) => n + 1);
+      }
       setTila((t) => ({
         ...taydennettyna({
           ...t,
-          ...(poistetut ? { poistetut } : {}),
+          ...(poistetut ? { poistetut, palautetut: yhdistaIndeksit(t.palautetut, erotus(t.poistetut, poistetut)) } : {}),
           kortit: sovellaPoistetut(kuittaa(t.kortit, lahetetyt, data), poistetut || t.poistetut || [])
         }, data.taydennykset, t.avaus?.kohteita),
         ...(linjaMuuttui ? { lahetettyLinja: linja } : {}),
@@ -665,6 +679,12 @@ function RataNakyma({ koodi, onVaihda, locale = 'fi' }) {
   // Korjaus vaihtaa jo merkityn kiekon osumasta nollaksi tai päinvastoin; ampumattomaan ei voi merkitä.
   const korjaa = () => {
     if (!valinta || liianPian()) return;
+    // Kaikilta poistettu kiekko on aina nolla: sitä ei korjata.
+    if ((tila.poistetut || []).includes(valinta.i)) {
+      setKuittaus(`${kohdeTeksti(valinta)} on poistettu kaikilta (kilpailutoimisto): se on nolla.`);
+      setValinta(null);
+      return;
+    }
     const vanha = merkitOf(tila.kortit, valinta.nro)[valinta.i];
     const uusi = vanha === 'X' ? 'O' : 'X';
     kirjaa('korjaus', valinta, vanha, uusi);
@@ -1357,7 +1377,7 @@ function alkutila(tallessa) {
     kortit: {}, historia: [], lisatyt: [], ohitetut: [], tauot: [], tauotPois: [], keskeyttaneet: [], ohjelma: null, avaus: null,
     haltija: null, siirtoAvain: null, korvattu: null, luovutettu: false, lahetettyLinja: null, tarkistaLinja: false,
     sovelletutTaydennykset: {}, taydennysIlmoitus: 0, paperilla: '', paperiPaikallinen: false, paperiValmiit: [], paperiPalattu: null,
-    poistetut: [],
+    poistetut: [], palautetut: [],
     ...tallessa
   };
   return { ...t, lisatyt: t.lisatyt.map((l) => (typeof l === 'number' ? { nro: l } : l)) };

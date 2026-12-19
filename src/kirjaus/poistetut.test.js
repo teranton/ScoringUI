@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  ensimmainenAuki, jasennaPoistetut, layoutinPoistetut, onAuki, poistoPeruttu, radanPoistetut, samatPoistetut, taytaPoistetut
+  ensimmainenAuki, erotus, jasennaPoistetut, lueLaitteenPoistetut, palautaTaulukosta, tyhjennaAloittamaton, yhdistaIndeksit, layoutinPoistetut, onAuki, poistoPeruttu, radanPoistetut, samatPoistetut, taytaPoistetut
 } from './poistetut.js';
 
 test('jäsennys: tulossarake/kiekko pilkuilla, tuntemattomat ohitetaan', () => {
@@ -38,4 +38,16 @@ test('auki-kiekot ja muutokset', () => {
   assert.ok(poistoPeruttu([1, 2], [2]));
   assert.ok(!poistoPeruttu([1], [1, 2]));
   assert.ok(!poistoPeruttu(undefined, []));
+});
+
+test('palautus taulukosta ja aloittamaton kortti', () => {
+  assert.equal(palautaTaulukosta('XOO--', 'XX-X-', [1, 2, 4]), 'XX---');
+  assert.equal(palautaTaulukosta('XO', 'XO', [1]), 'XO');
+  assert.equal(palautaTaulukosta('XO', undefined, [1]), 'XO', 'ei taulukon korttia');
+  assert.equal(tyhjennaAloittamaton('O-O--', [0, 2]), '-----');
+  assert.equal(tyhjennaAloittamaton('OXO--', [0, 2]), 'OXO--');
+  assert.deepEqual(erotus([1, 2, 3], [2]), [1, 3]);
+  assert.deepEqual(yhdistaIndeksit([3, 1], [1, 2]), [1, 2, 3]);
+  assert.deepEqual(lueLaitteenPoistetut([2, 2, 30, -1, 'a'], 25), [2]);
+  assert.deepEqual(lueLaitteenPoistetut(undefined, 25), []);
 });

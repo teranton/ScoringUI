@@ -6,7 +6,7 @@ import { normalisoiAsetus } from '../../src/utils/kisaAsetukset.js';
 import { MAKS_NRO, puhdasTeksti, speksiArvo } from './kirjausData.js';
 import { normalisoi, onkoTapahtumat } from '../../src/kirjaus/tapahtumat.js';
 import { jasennaOhjelma } from '../../src/kirjaus/linja.js';
-import { layoutinPoistetut } from '../../src/kirjaus/poistetut.js';
+import { layoutinPoistetut, lueLaitteenPoistetut } from '../../src/kirjaus/poistetut.js';
 
 export const PAA_VALILEHTI = 'OSALLISTUJAT+TULOKSET';
 export const RYHMAT_VALILEHTI = 'MOBIILI_RYHMAT';
@@ -324,7 +324,11 @@ export function tarkistaRyhmaTallennus(runko, onLaitetunnus) {
       kuitatut: [...new Set((k.kuitatut || []).map((x) => x.trim()).filter(Boolean))], ...(k.jako ? { jako: k.jako } : {}),
       // Puuttuva kenttä (sovellus ennen tapahtumia) = taulukon tapahtumat ennallaan (api/kirjaus.js).
       tapahtumat: k.tapahtumat === undefined ? undefined : normalisoi(k.tapahtumat)
-    }))
+    })),
+    // Laitteen soveltamat kaikilta poistetut kiekot layouteittain { [layout]: [indeksi] }; vanha sovellus ei lähetä.
+    poistetut: Object.fromEntries(Object.entries(runko?.poistetut && typeof runko.poistetut === 'object' ? runko.poistetut : {})
+      .filter(([l]) => /^\d{1,2}$/.test(l)).slice(0, MAKS_LAYOUT)
+      .map(([l, p]) => [Number(l), lueLaitteenPoistetut(p, MAKS_KOHTEITA)]))
   };
 }
 
