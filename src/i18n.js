@@ -187,6 +187,7 @@ const TEKSTIT = jaadyta({
       shotsPaper: 'mobiilikortti kesken, tuloksissa {tulos} (esim. paperikortilta)',
       stageInProgress: 'Kirjaus käynnissä, tulos tulee kortin valmistuttua',
       stageInProgressShots: 'kesken, ammuttu {ammuttu}/{kiekkoja}',
+      stageCardDone: 'kortti valmis, tulos ei vielä tuloksissa',
       layout: 'Rata'
     },
     rankingTulokset: {
@@ -559,6 +560,7 @@ const TEKSTIT = jaadyta({
       shotsPaper: 'mobile card unfinished, results show {tulos} (e.g. from a paper card)',
       stageInProgress: 'Scoring in progress, the score is added when the card is complete',
       stageInProgressShots: 'in progress, {ammuttu}/{kiekkoja} shot',
+      stageCardDone: 'card complete, score not in the results yet',
       layout: 'Layout'
     },
     rankingTulokset: {

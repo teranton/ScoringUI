@@ -381,7 +381,8 @@ export default function HenkiloTulokset({ rawCsv, speksitCsv, rawRows, parsedSpe
               .map((s) => [s.numero, asemanKesken(kiekot.kortit, ampuja.nimi, s.numero, s.tulos)])
               .filter(([, kesken]) => kesken))
             : {};
-          const ampujaKesken = !ampujaValmis && Object.keys(keskenAsemat).length > 0;
+          // Kirjaus käynnissä vain, jos jokin kortti on vielä vajaa (täysi kortti odottaa vain tuloksiin siirtoa).
+          const ampujaKesken = !ampujaValmis && Object.values(keskenAsemat).some((k) => !k.valmis);
           const sijoitusNumero = parseInt(ampuja.laskettuSija || '0', 10);
           const sijoitusKorostusLuokka = sijoitusNumero === 1
             ? 'border-l-4 border-l-[hsl(var(--rank-1))]'
@@ -536,7 +537,7 @@ export default function HenkiloTulokset({ rawCsv, speksitCsv, rawRows, parsedSpe
                               )}
                             >
                               <div className="flex items-center gap-0.5 text-[10px] text-slate-500">
-                                {kesken && (
+                                {kesken && !kesken.valmis && (
                                   <span
                                     aria-hidden="true"
                                     className="inline-block h-1.5 w-1.5 rounded-full bg-[hsl(var(--status-live))] animate-pulse motion-reduce:animate-none"
@@ -545,7 +546,7 @@ export default function HenkiloTulokset({ rawCsv, speksitCsv, rawRows, parsedSpe
                                 S{s.numero}
                               </div>
                               <div
-                                title={kesken ? tx.stageInProgressShots.replace('{ammuttu}', kesken.ammuttu).replace('{kiekkoja}', kesken.kiekkoja) : undefined}
+                                title={kesken ? keskenTeksti(kesken, tx) : undefined}
                                 className={cn(
                                   'text-sm font-bold',
                                   kesken
@@ -586,6 +587,10 @@ export default function HenkiloTulokset({ rawCsv, speksitCsv, rawRows, parsedSpe
   );
 }
 
+const keskenTeksti = (kesken, tx) => (kesken.valmis
+  ? tx.stageCardDone
+  : tx.stageInProgressShots.replace('{ammuttu}', kesken.ammuttu).replace('{kiekkoja}', kesken.kiekkoja));
+
 const kiekkoRyhmat = ({ merkit, compak }) => (compak
   ? Array.from({ length: Math.ceil(merkit.length / 5) }, (_, i) => ({ alku: i * 5, merkit: merkit.slice(i * 5, i * 5 + 5) }))
   : [{ alku: 0, merkit }]);
@@ -623,7 +628,7 @@ function AsemanKiekot({ asema, tulos, kiekot, kesken, tila, tx }) {
           </div>
           <div className="mt-1 text-xs text-slate-500">
             {kiekot.osumat} / {kiekot.merkit.length}
-            {kesken && ` · ${tx.stageInProgressShots.replace('{ammuttu}', kesken.ammuttu).replace('{kiekkoja}', kesken.kiekkoja)}`}
+            {kesken && ` · ${keskenTeksti(kesken, tx)}`}
             {!Number.isNaN(tulosNum) && (kiekot.merkit.includes('-')
               ? ` · ${tx.shotsPaper.replace('{tulos}', tulosNum)}`
               : tulosNum !== kiekot.osumat && ` · ${tx.shotsDiffer.replace('{tulos}', tulosNum)}`)}

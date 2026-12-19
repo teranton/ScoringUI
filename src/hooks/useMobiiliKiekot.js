@@ -38,12 +38,14 @@ export function useMobiiliKiekot(sheetId, valilehdet, uudelleenhakuMs = UUDELLEE
   const lataa = useCallback(async () => {
     const haettu = haetutRef.current[sheetId] || { aika: 0, kesken: false };
     if (!sheetId || !avain || haettu.kesken || Date.now() - haettu.aika < uudelleenhakuMs) return;
+    const alku = Date.now();
     haetutRef.current[sheetId] = { aika: haettu.aika, kesken: true };
     setTila((t) => (t.sheetId === sheetId && t.kortit ? t : { sheetId, kortit: null, tila: 'ladataan' }));
     try {
       const csvByName = await haeValilehdet(sheetId, avain.split('|'));
       setTila({ sheetId, kortit: lueMobiiliKortit(csvByName), tila: 'ok' });
-      haetutRef.current[sheetId] = { aika: Date.now(), kesken: false };
+      // Haun alku, jotta säännöllinen haku (uudelleenhakuMs välein) ei jää haun keston verran jälkeen ja ohita kierrosta.
+      haetutRef.current[sheetId] = { aika: alku, kesken: false };
     } catch (error) {
       console.error('[KIEKOT] Mobiilikorttien haku epäonnistui:', error?.message);
       setTila((t) => (t.sheetId === sheetId && t.kortit ? t : { sheetId, kortit: null, tila: 'virhe' }));

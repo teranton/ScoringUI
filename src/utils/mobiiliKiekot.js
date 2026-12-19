@@ -83,11 +83,13 @@ export function asemanKiekot(kortit, nimi, asema) {
 const onkoTulosTyhja = (tulos) => ['', '-', '—', 'N/A'].includes(String(tulos ?? '').trim().toUpperCase());
 
 // Kesken oleva asema: tuloksissa ei vielä ole aseman tulosta, mutta mobiilikortilla on kiekkoja (tulos kirjoitetaan
-// vasta kortin valmistuttua). { osumat, ammuttu, kiekkoja, compak } tai null.
+// vasta kortin valmistuttua). valmis: kortti on täynnä, mutta tulos ei vielä ole tuloksissa (MOBIILI_TULOKSET = TOIMISTO:
+// toimisto tuo sen, tai SUORAAN-kirjoitus on vielä matkalla). { osumat, ammuttu, kiekkoja, valmis, compak } tai null.
 export function asemanKesken(kortit, nimi, asema, tulos) {
   if (!onkoTulosTyhja(tulos)) return null;
   const kiekot = asemanKiekot(kortit, nimi, asema);
   if (!kiekot) return null;
   const ammuttu = [...kiekot.merkit].filter((m) => m !== '-').length;
-  return { osumat: kiekot.osumat, ammuttu, kiekkoja: kiekot.merkit.length, compak: kiekot.compak };
+  const kiekkoja = kiekot.merkit.length;
+  return { osumat: kiekot.osumat, ammuttu, kiekkoja, valmis: ammuttu === kiekkoja, compak: kiekot.compak };
 }
