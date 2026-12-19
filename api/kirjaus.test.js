@@ -220,7 +220,7 @@ test('tallenna: haltija ottaa radan, kortti ja loki yhdellä kirjoituksella; van
   const body = { laite: 'laite-1', haltija: h1, kortit: [{ nro: 3, nimi: 'Cederberg C', merkit: MERKIT, versio: VERSIO }] };
   const res = await tallenna(body);
   assert.equal(res.statusCode, 200);
-  assert.deepEqual(res.body, { tallennetut: [3], uudemmat: [], paperilla: '' });
+  assert.deepEqual(res.body, { tallennetut: [3], uudemmat: [], paperilla: '', poistetut: [] });
   assert.equal(lukuja, 1, 'haltija ja kortit yhdellä luvulla');
   assert.equal(kirjoitukset, 1);
   const tab = taulukko['MOBIILI Rata 2'].rivit;
@@ -232,7 +232,7 @@ test('tallenna: haltija ottaa radan, kortti ja loki yhdellä kirjoituksella; van
 
   // Sama lähetys uudelleen: kuitataan, ei kirjoiteta eikä lokiteta.
   const uudelleen = await kutsu({ method: 'POST', toiminto: 'tallenna', body: JSON.stringify(body) });
-  assert.deepEqual(uudelleen.body, { tallennetut: [3], uudemmat: [], paperilla: '' });
+  assert.deepEqual(uudelleen.body, { tallennetut: [3], uudemmat: [], paperilla: '', poistetut: [] });
   assert.equal(taulukko.MOBIILI_LOKI.rivit.length, 3);
 
   // Vanhempi versio: palautetaan taulukon kortti.
@@ -873,4 +873,44 @@ test('paperi: haltija siirtää radan paperille ja takaisin; avaus kertoo paperi
   assert.equal(pois.body.paperilla, '');
   assert.equal(taulukko.MOBIILI_LAITTEET.rivit[2][10], '');
   assert.match(taulukko.MOBIILI_LOKI.rivit.at(-1)[7], /^RATA JATKUU MOBIILINA/);
+});
+
+test('poistetut kiekot: avaus kertoo ne, tallennus nollaa ne aloitetulla kortilla ja palauttaa kortin laitteelle', async () => {
+  alusta();
+  taulukko.KISANSPEKSIT.rivit.push(['POISTETUT_KIEKOT', '2/2, 2/25, 1/3']);
+  const h = await ota('laite-1');
+  const avattu = await kutsu({ laite: 'laite-1', haltija: h });
+  assert.deepEqual(avattu.body.poistetut, [1, 24]);
+
+  const res = await tallenna({ laite: 'laite-1', haltija: h, kortit: [{ nro: 3, merkit: MERKIT, versio: VERSIO }] });
+  const nollattu = 'XOXXO' + '-'.repeat(19) + 'O';
+  assert.deepEqual(res.body.tallennetut, [3]);
+  assert.deepEqual(res.body.uudemmat.map(({ nro, merkit, versio, muuLaite }) => ({ nro, merkit, versio, muuLaite })),
+    [{ nro: 3, merkit: nollattu, versio: VERSIO, muuLaite: false }]);
+  assert.deepEqual(res.body.poistetut, [1, 24]);
+  const rivi = taulukko['MOBIILI Rata 2'].rivit[3];
+  assert.equal(rivi[2], 3, 'TULOS ilman poistettua osumaa');
+  assert.equal(rivi[6 + 1], 'O');
+  assert.match(taulukko.MOBIILI_LOKI.rivit.at(-1)[7], /POISTETUT KIEKOT NOLLATTU/);
+
+  // Sama versio uudelleen (laite ei vielä saanut vastausta): kuitataan ja palautetaan taulukon kortti.
+  const uudelleen = await tallenna({ laite: 'laite-1', haltija: h, kortit: [{ nro: 3, merkit: MERKIT, versio: VERSIO }] });
+  assert.deepEqual(uudelleen.body.tallennetut, [3]);
+  assert.equal(uudelleen.body.uudemmat[0].merkit, nollattu);
+});
+
+test('poistetut kiekot: ryhmäpuhelimen avaus ja tallennus', async () => {
+  alustaRyhma();
+  taulukko.KISANSPEKSIT.rivit.push(['POISTETUT_KIEKOT', '1/1']);
+  const h = await otaRyhma();
+  const avattu = await ryhmaKutsu({ laite: 'puhelin-1', haltija: h });
+  assert.deepEqual(avattu.body.layoutit[0].poistetut, [0]);
+  assert.equal('poistetut' in avattu.body.layoutit[1], false);
+  const res = await tallennaRyhma({ laite: 'puhelin-1', haltija: h, kortit: [{ layout: 1, nro: 4, merkit: RYHMA_MERKIT, versio: VERSIO }] });
+  assert.deepEqual(res.body.tallennetut, [{ layout: 1, nro: 4 }]);
+  assert.equal(res.body.uudemmat[0].merkit, 'O' + RYHMA_MERKIT.slice(1));
+  assert.deepEqual(res.body.poistetut, { 1: [0], 2: [] });
+  const rivi = taulukko['MOBIILI Layout 1'].rivit[4];
+  assert.deepEqual(rivi.slice(2, 3), [22]);
+  assert.deepEqual(rivi.slice(8, 10), [7, 15], 'aseman 1 tulos ilman poistettua osumaa');
 });

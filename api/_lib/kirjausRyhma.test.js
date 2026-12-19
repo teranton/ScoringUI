@@ -167,3 +167,10 @@ test('layoutienRadat: RATOJA_RINNAKKAIN ja LAYOUT/PÄIVÄ kuten ScoringLibin Luo
   // Kaksi päivää rinnakkain: päivän radat alkavat alusta
   assert.deepEqual(layoutienRadat(4, 2, ''), { 1: 0, 2: 1, 3: 0, 4: 1 });
 });
+
+test('layoutit: kaikilta poistetut kiekot (POISTETUT_KIEKOT) layoutin indekseinä', () => {
+  const { layoutit } = lueLayoutit([...SPEKSIT, ['POISTETUT_KIEKOT', '2/3, 3/12, 3/13, 4/1']]);
+  assert.deepEqual(layoutit[0].poistetut, [12]);
+  assert.deepEqual(layoutit[1].poistetut, [11, 12]);
+  assert.equal('poistetut' in lueLayoutit(SPEKSIT).layoutit[0], false);
+});

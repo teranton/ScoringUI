@@ -5,6 +5,7 @@
 // Kortit ovat oliossa avaimella "<layout>:<nro>". Puhtaat funktiot (ryhma.test.js).
 import { uusiVersio } from './kortit.js';
 import { hairiot, jasennaTapahtumat, lisaa, tapahtumaTeksti } from './tapahtumat.js';
+import { ensimmainenAuki, taytaPoistetut } from './poistetut.js';
 
 export const korttiAvain = (layout, nro) => `${layout}:${nro}`;
 export const tyhjat = (kohteita) => '-'.repeat(kohteita);
@@ -12,6 +13,9 @@ export const osumat = (merkit) => [...merkit].filter((m) => m === 'X').length;
 export const taytetyt = (merkit) => [...merkit].filter((m) => m !== '-').length;
 
 export const merkitOf = (kortit, layout, nro) => kortit[korttiAvain(layout.nro, nro)]?.merkit || tyhjat(layout.kohteita);
+
+// Ampujan kiekkoja auki välillä (ampumatta, eikä kiekkoa ole poistettu kaikilta: layout.poistetut, src/kirjaus/poistetut.js).
+const valillaAuki = (kortit, layout, nro, { alku, loppu }) => ensimmainenAuki(merkitOf(kortit, layout, nro), alku, loppu, layout.poistetut) !== -1;
 
 // Aseman kiekot kortilla: { alku, loppu } (loppu ei mukana).
 export function asemanVali(layout, asema) {
@@ -197,13 +201,13 @@ export function asemanSiirto(layout, asema) {
 export const asemaKesken = (layout, asema, ampujat, kortit, keskeyttaneet = []) => ampujat.some((amp) => {
   const vali = ampujanVali(layout, asema, amp.nro);
   return vali && !keskeyttaneet.includes(amp.nro)
-    && (merkitOf(kortit, layout, amp.nro).slice(vali.alku, vali.loppu).includes('-') || !asemaKuitattu(kortit, layout, amp.nro, asema));
+    && (valillaAuki(kortit, layout, amp.nro, vali) || !asemaKuitattu(kortit, layout, amp.nro, asema));
 });
 
 // Vaihe ammuttu: jokaisella mukana olevalla on vaiheen kiekot merkitty.
 export const vaiheAmmuttu = (layout, vaihe, ampujat, kortit) => ampujat.every((amp) => {
   const vali = ampujanVali(layout, vaihe, amp.nro);
-  return !vali || !merkitOf(kortit, layout, amp.nro).slice(vali.alku, vali.loppu).includes('-');
+  return !vali || !valillaAuki(kortit, layout, amp.nro, vali);
 });
 
 // Ensimmäinen kesken oleva asema ammuntajärjestyksessä (muuten viimeinen). Tyhjä layout avautuu lähtöasemalta.
@@ -223,10 +227,8 @@ export function seuraavaAsema(layout, asema, ampujat, kortit) {
   return null;
 }
 
-const kesken = (layout, nro, kortit, { alku, loppu }) => {
-  const tyhja = merkitOf(kortit, layout, nro).indexOf('-', alku);
-  return tyhja !== -1 && tyhja < loppu ? tyhja : -1;
-};
+// Ampujan ensimmäinen merkitsemätön kiekko välillä (kaikilta poistetut ohitetaan), tai -1.
+const kesken = (layout, nro, kortit, { alku, loppu }) => ensimmainenAuki(merkitOf(kortit, layout, nro), alku, loppu, layout.poistetut);
 
 // Aseman osa, jota ammutaan: ensimmäinen, jossa jollakulla on tyhjä kiekko (FITASC: sinkut ennen tuplia). Ampujat
 // aseman järjestyksessä; osan järjestys siirtyy osan siirron verran. Palauttaa { osa, mukana } tai null (asema valmis).
@@ -315,7 +317,8 @@ function muutaKorttia({ kortit, historia }, layout, { nro, i }, { merkki, tapaht
   const uusiMerkki = merkki ?? merkit[i];
   const uudetTap = tapahtumat ?? vanhatTap;
   if (i < 0 || i >= layout.kohteita || (uusiMerkki === merkit[i] && uudetTap === vanhatTap)) return { kortit, historia };
-  const uudet = merkit.slice(0, i) + uusiMerkki + merkit.slice(i + 1);
+  // Kaikilta poistetut kiekot (layout.poistetut) merkitään samalla nollaksi.
+  const uudet = taytaPoistetut(merkit.slice(0, i) + uusiMerkki + merkit.slice(i + 1), layout.poistetut);
   const piste = pisteet(layout)[pisteKiekolle(layout, i)];
   const tulosMuuttui = uusiMerkki !== merkit[i];
   const kuitatut = tulosMuuttui ? kuitatutOf(vanha, layout).filter((id) => id !== piste?.id) : kuitatutOf(vanha, layout);
@@ -397,6 +400,40 @@ export function kuittaaAsema(kortit, layout, nro, asema, nyt = Date.now()) {
   const kuitatut = [...vanhat, piste.id];
   const kaikki = pisteet(layout).every((p) => kuitatut.includes(p.id)) && taytetyt(kortti.merkit) === layout.kohteita;
   return { ...kortit, [avain]: { ...kortti, kuitatut, versio: uusiVersio(kortti.versio, nyt), lahetetty: false, hyvaksytty: kaikki ? nyt : null } };
+}
+
+// Kaikilta poistetut kiekot (layoutit[].poistetut) aloitetuille korteille: muuttuneet saavat uuden version ja lähtevät
+// taulukkoon. Hyväksyntä pysyy: kiekon poisti kilpailutoimisto, ei ampujan tulos muuttunut kirjaajan merkinnästä.
+export function sovellaPoistetut(kortit, layoutit, nyt = Date.now()) {
+  let tulos = kortit;
+  for (const [avain, k] of Object.entries(kortit || {})) {
+    const layout = (layoutit || []).find((l) => l.nro === k.layout);
+    if (!layout?.poistetut?.length || k.merkit?.length !== layout.kohteita) continue;
+    const merkit = taytaPoistetut(k.merkit, layout.poistetut);
+    if (merkit !== k.merkit) tulos = { ...tulos, [avain]: { ...k, merkit, versio: uusiVersio(k.versio, nyt), lahetetty: false } };
+  }
+  return tulos;
+}
+
+// Tallennuksen vastauksen poistetut ({ [layout]: [indeksi, ...] }) layouteille. Palauttaa { layoutit, peruttu } (peruttu:
+// kiekko palautettiin, jolloin kortit haetaan uudelleen) tai null, jos mikään ei muutu.
+export function paivitaPoistetut(layoutit, poistetut) {
+  if (!poistetut || typeof poistetut !== 'object' || !Array.isArray(layoutit)) return null;
+  let muuttui = false;
+  let peruttu = false;
+  const uudet = layoutit.map((l) => {
+    const p = poistetut[l.nro];
+    if (!Array.isArray(p)) return l;
+    const vanhat = l.poistetut || [];
+    const sama = vanhat.length === p.length && vanhat.every((v, i) => v === p[i]);
+    if (sama) return l;
+    muuttui = true;
+    if (vanhat.some((i) => !p.includes(i))) peruttu = true;
+    const uusi = { ...l, poistetut: p };
+    if (p.length === 0) delete uusi.poistetut;
+    return uusi;
+  });
+  return muuttui ? { layoutit: uudet, peruttu } : null;
 }
 
 // Palvelimen kortit paikallisiin (kuten kortit.js yhdistaPalvelimelta): uudempi versio voittaa, sama versio merkitään

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- New `KISANSPEKSIT` key `POISTETUT_KIEKOT` (section "Mobiilikirjaus ja tuloskortit"): targets removed from every card
+  (`<result column>/<target>`, comma separated), written by ScoringLib's 📱 Mobiilikirjaus › Poista kiekko kaikilta.
+  The Compak device and the squad phone skip them and mark them `O`, and every mobile save writes them as `O`.
+  Additive: without the key nothing changes.
+
 - Compak mobile entry reads `NRO` and `NIMI` from `OSALLISTUJAT+TULOKSET` when a layout is opened: shooters numbered above
   the timetable's highest number join the end of the layout's queue (late entries without editing `Aikataulu`).
   Additive: no sheet change.

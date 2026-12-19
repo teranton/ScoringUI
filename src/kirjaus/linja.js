@@ -7,6 +7,7 @@
 // keskeyttäneet), joten seuraava vuoro selviää merkinnöistä myös uudelleenlatauksen ja perumisen jälkeen.
 // Laitteen muutokset ovat vain tällä laitteella; laitteen vaihto on oma vaiheensa (design-dokumentin vaihe 4).
 import { ASEMAN_KOHTEET, KOHTEITA, merkitOf, taytetyt } from './kortit.js';
+import { ensimmainenAuki } from './poistetut.js';
 
 export const ASEMIA = KOHTEITA / ASEMAN_KOHTEET;
 const SARJAT = { S: 1, Y: 1, D: 2, T: 2 };
@@ -96,22 +97,17 @@ export function laskeVuorot(jono, ohjelma) {
   return vuorot;
 }
 
-const vuoroValmis = (vuoro, kortit) => {
-  const merkit = merkitOf(kortit, vuoro.nro);
-  for (let i = vuoro.alku; i < vuoro.loppu; i++) if (merkit[i] === '-') return false;
-  return true;
-};
+// Vuoron ensimmäinen merkitsemätön kiekko, tai -1. Kaikilta poistetut kiekot (poistetut, kortin indeksit) ohitetaan.
+const vuoronKohta = (vuoro, kortit, poistetut) => ensimmainenAuki(merkitOf(kortit, vuoro.nro), vuoro.alku, vuoro.loppu, poistetut);
 
-// Tilanne merkinnöistä: ensimmäinen vuoro, jonka kiekot eivät ole kaikki merkitty (keskeyttäneiden vuorot ohitetaan).
-// Palauttaa { vuoro, kohta: { nro, i }, linja: [{ nro, asema }] } tai null (kaikki ammuttu).
-export function linjanTilanne(vuorot, kortit, keskeyttaneet = []) {
+// Tilanne merkinnöistä: ensimmäinen vuoro, jonka kiekot eivät ole kaikki merkitty (keskeyttäneiden vuorot ohitetaan,
+// samoin kaikilta poistetut kiekot). Palauttaa { vuoro, kohta: { nro, i }, linja: [{ nro, asema }] } tai null (kaikki ammuttu).
+export function linjanTilanne(vuorot, kortit, keskeyttaneet = [], poistetut = []) {
   const pois = new Set(keskeyttaneet);
-  const indeksi = vuorot.findIndex((v) => !pois.has(v.nro) && !vuoroValmis(v, kortit));
+  const indeksi = vuorot.findIndex((v) => !pois.has(v.nro) && vuoronKohta(v, kortit, poistetut) !== -1);
   if (indeksi === -1) return null;
   const vuoro = vuorot[indeksi];
-  const merkit = merkitOf(kortit, vuoro.nro);
-  let i = vuoro.alku;
-  while (merkit[i] !== '-') i++;
+  const i = vuoronKohta(vuoro, kortit, poistetut);
 
   const linja = [];
   const nahty = new Set();

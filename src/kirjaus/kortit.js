@@ -2,6 +2,7 @@
 // Kortti: { merkit: 25 merkkiä X/O/-, versio: kasvava luku, lahetetty: onko tämä versio tallessa taulukossa,
 // tapahtumat: toimintahäiriöt ja varoitukset tekstinä (tapahtumat.js; puuttuu = ei tapahtumia) }.
 import { hairiot, lisaa } from './tapahtumat.js';
+import { taytaPoistetut } from './poistetut.js';
 
 export const KOHTEITA = 25;
 export const ASEMAN_KOHTEET = 5;
@@ -19,14 +20,15 @@ export const uusiVersio = (edellinen, nyt = Date.now()) => Math.max(nyt, (edelli
 export const tapahtumatOf = (kortit, nro) => kortit[nro]?.tapahtumat || '';
 
 // Muuttaa kiekon i merkin ja/tai kortin tapahtumat (tapahtumat.js); historia muistaa molemmat perumista varten.
-function muutaKorttia({ kortit, historia }, { nro, i }, { merkki, tapahtumat }, nyt) {
+// poistetut (tilassa: kaikilta poistetut kiekot, src/kirjaus/poistetut.js) merkitään samalla nollaksi.
+function muutaKorttia({ kortit, historia, poistetut }, { nro, i }, { merkki, tapahtumat }, nyt) {
   const vanha = kortit[nro];
   const merkit = merkitOf(kortit, nro);
   const vanhatTap = tapahtumatOf(kortit, nro);
   const uusiMerkki = merkki ?? merkit[i];
   const uudetTap = tapahtumat ?? vanhatTap;
   if (i < 0 || i >= KOHTEITA || (uusiMerkki === merkit[i] && uudetTap === vanhatTap)) return { kortit, historia };
-  const uudet = merkit.slice(0, i) + uusiMerkki + merkit.slice(i + 1);
+  const uudet = taytaPoistetut(merkit.slice(0, i) + uusiMerkki + merkit.slice(i + 1), poistetut);
   return {
     kortit: { ...kortit, [nro]: { merkit: uudet, versio: uusiVersio(vanha?.versio, nyt), lahetetty: false, ...(uudetTap ? { tapahtumat: uudetTap } : {}) } },
     // ennen vain, kun merkki muuttui: pelkän tapahtuman peruminen ei palauta kiekkoon vanhaa merkkiä (täydennys välissä).
@@ -53,6 +55,17 @@ export function hairio(tila, kohta, raja, nyt = Date.now()) {
   const tap = tapahtumatOf(tila.kortit, kohta.nro);
   const yli = hairiot(tap) >= raja;
   return muutaKorttia(tila, kohta, yli ? { merkki: 'O', tapahtumat: lisaa(tap, { t: 'N', i: kohta.i }) } : { tapahtumat: lisaa(tap, { t: 'H', i: kohta.i }) }, nyt);
+}
+
+// Kaikilta poistetut kiekot aloitetuille korteille (kilpailutoimisto poisti kiekon kesken kisan): muuttuneet kortit saavat
+// uuden version ja lähtevät taulukkoon. Palauttaa saman olion, jos mikään ei muutu.
+export function sovellaPoistetut(kortit, poistetut, nyt = Date.now()) {
+  let tulos = kortit;
+  for (const [nro, k] of Object.entries(kortit || {})) {
+    const merkit = taytaPoistetut(k.merkit, poistetut);
+    if (merkit !== k.merkit) tulos = { ...tulos, [nro]: { ...k, merkit, versio: uusiVersio(k.versio, nyt), lahetetty: false } };
+  }
+  return tulos;
 }
 
 // Peruu viimeisimmän merkinnän tai tapahtuman. Palauttaa { kortit, historia, kohta } tai null, jos ei ole perumista.

@@ -173,7 +173,7 @@ The master template groups the keys into sections by function (heading rows in t
 | Ilmoittautuminen ja saapuminen | `ILMOITTAUTUMISTAPA`, `ILMOITTAUTUMINEN_PAATTYY`, `ILMOITTAUTUMISEN_SARJAT`, `ILMOITTAUTUMISEN_MAKSIMI`, `ILMOITTAUTUMISEN_VARASIJAT`; `MAKSU_KISAPAIKALLA`, `OSALLISTUMISMAKSU` | sign-up keys UI and Lib, payment keys Lib |
 | Aikataulu ja ryhmät | `ALOITUS_AIKA`, `AMPUJAN_AIKA`, `LAYOUT/PÄIVÄ`, `AIKATAULU_MALLI`, `AIKATAULURYHMAKOKO`, `ALKUPAIVA`, `RYHMAVALI`, `ISTUNTOTAUKO`, `ALOITUSTAPA`, `RATOJA_RINNAKKAIN` | `LAYOUT/PÄIVÄ`, `AIKATAULU_MALLI`, `AIKATAULURYHMAKOKO`, `RATOJA_RINNAKKAIN` UI, all Lib |
 | Tuomarointi ja korostukset | `Ei tuomaroivat:`, `Bib tuomaroivat`, `Korostukset päällä`, `Syötössä korostukset`, `Isäntäseura`, `Järjestävät seurat:` | `Ei tuomaroivat:` UI (squad editor), all Lib or sheet formulas |
-| Mobiilikirjaus ja tuloskortit | `MOBIILI_TULOKSET`, `TOIMINTAHAIRIOT`, `Tyhjän ruudun symboli` | `MOBIILI_TULOKSET` UI and Lib, `TOIMINTAHAIRIOT` UI, the symbol Lib |
+| Mobiilikirjaus ja tuloskortit | `MOBIILI_TULOKSET`, `TOIMINTAHAIRIOT`, `POISTETUT_KIEKOT`, `Tyhjän ruudun symboli` | `MOBIILI_TULOKSET` and `POISTETUT_KIEKOT` UI and Lib, `TOIMINTAHAIRIOT` UI, the symbol Lib |
 | Tulokset ja palkintojako | `RATKO_PALKINTO_SIJA`, `OPEN_SARJA`, `HIGH_GUN`, `HIGH_GUN_POIS_SARJOISTA` | UI and Lib (`RATKO_PALKINTO_SIJA` UI only) |
 | Tuonnit | `Vain päivätulokset` | Lib |
 | Logot ja ohjeet | `LOGO:` / `OHJE:` rows, always last | UI |
@@ -399,6 +399,18 @@ the card. Each belongs to a target of the card (the device shows it as a shaded 
   (English Sporting), where the limit is per stand. Without the key: 1 for `COMPAK` and `FITASC` (FITASC rules: one per
   25-target layout; the Compak device reads it as `COMPAK`) and 2 otherwise (ESP: 2 per stand). The device asks before
   the next one is scored lost (`N`).
+- `KISANSPEKSIT` key `POISTETUT_KIEKOT` (section "Mobiilikirjaus ja tuloskortit", text): targets removed from every card,
+  e.g. when a trap breaks or a target's trajectory changes too much. Comma separated `<result column>/<target>`
+  (`3/12, 3/13, 7/4`): on a Compak sheet the result column is the layout (`MOBIILI Rata N`, targets 1..25; by squads
+  `MOBIILI Layout N`), on a squad card station k (`MOBIILI Layout N` header `k/<target>`). Unknown parts are ignored, and
+  so is a cell Sheets turned into a date (ScoringLib writes it as text). A removed target is `O` on every started card
+  (one with any `X` or `O`): ScoringLib's 📱 Mobiilikirjaus › Poista kiekko kaikilta writes the key, rewrites the cards
+  already marked (new `VERSIO`, `TULOS` and `ASEMA <k>`, `MOBIILI_LOKI` row with `HUOM` `KIEKKO POISTETTU …`) and offers to
+  correct the main-tab results that came from them; Palauta poistettu kiekko undoes it from the log. The device and the
+  squad phone get the list on opening (`poistetut`: card indexes; squad phone: each layout's `poistetut`) and in every
+  save response, skip removed targets, and mark them `O` when they change a card. Every save also writes them as `O`
+  (log `HUOM` `POISTETUT KIEKOT NOLLATTU`) and returns such a card in `uudemmat` with the same version, so an older app
+  follows the sheet. When a target is restored, the device reopens the layout to get the restored cards.
 - Warnings: the first is only recorded. From the second warning on the same card the device asks whether to mark the
   target `O` (the usual ruling); undo removes the warning and the mark together. A changed mark on a squad card clears
   that station's confirmation as any correction does; a warning or malfunction alone does not.

@@ -3,6 +3,7 @@
 // sarakkeet RATA, LINJA, LINJA PÄIVITETTY ja PAPERILLA), aikataulut ja KISANSPEKSIT. Puhtaita funktioita (mobiiliLive.test.js).
 import { parseCsvRows } from './csv.js';
 import { lisaaMyohaiset, radanJono, speksiArvo, tarkistaLinja } from './radanJono.js';
+import { radanPoistetut } from '../kirjaus/poistetut.js';
 import { KOHTEITA, taytetyt } from '../kirjaus/kortit.js';
 import {
   jasennaOhjelma, laskeVuorot, linjanJono, linjanTilanne, ohjelmaTekstiksi, seuraavatAmpujat, valmiitAmpujat
@@ -122,7 +123,8 @@ export function radanLiveTila({ speksitRivit = [], aikataulut = [], sarake, kort
     };
   }
   const vuorot = laskeVuorot(jono, ohjelma);
-  const tilanne = linjanTilanne(vuorot, kortit, ohitettavat);
+  // Kaikilta poistetut kiekot (POISTETUT_KIEKOT) ohitetaan kuten laitteella.
+  const tilanne = linjanTilanne(vuorot, kortit, ohitettavat, radanPoistetut(speksiArvo(speksitRivit, 'POISTETUT_KIEKOT'), sarake, KOHTEITA));
   return {
     ...perus,
     ohjelma: ohjelmaTekstiksi(ohjelma),

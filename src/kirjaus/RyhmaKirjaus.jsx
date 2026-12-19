@@ -15,7 +15,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   aloitusAsema, aloitusLayout, ampujanVali, asemaJarjestys, compakLayout, onCompak, vaiheAmmuttu, vaiheet, vaiheenJarjestys, vaiheKiekolle, asemaKesken, asemaKuitattu, asemanSiirto, kierrata, kuittaaAsema, kohdanOsa, pisteet, pisteKiekolle, seuraavaAsema, korttiAvain, kuittaa, lahettamattomat,
   layoutHyvaksytty, layoutJarjestys, ryhmatKorteista, layoutinTila, napinToimenpide, merkitOf, merkitse, osumat, otaTaydennykset, peru, seuraavaKohta, sovitaPituudet, taytetyt,
-  hairio, hairioVali, muutaTapahtumia, tapahtumatOf, varoitus, yhdistaPalvelimelta
+  hairio, hairioVali, muutaTapahtumia, paivitaPoistetut, sovellaPoistetut, tapahtumatOf, varoitus, yhdistaPalvelimelta
 } from './ryhma.js';
 import {
   OLETUS_HAIRIORAJA, hairiot, jasennaTapahtumat, kiekonKorostus, kiekonSelite, kiekonTapahtumat, korostusNimi, korostusTyyli, poista, taynna, taynnaViesti, varoitukset
@@ -222,7 +222,11 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi', layoutNro 
         }
         const korvattu = Boolean(tilaRef.current.haltija) && !data.haltija?.oma && !data.haltija?.tamaLaite;
         setTila((t) => {
-          const kortit = sovitaPituudet(yhdistaPalvelimelta(t.kortit, data.kortit, { kaikki: true }), data.layoutit || [], t.avaus?.layoutit || []);
+          // Kaikilta poistetut kiekot (layoutit[].poistetut, POISTETUT_KIEKOT) aloitetuilla korteilla nollaksi.
+          const kortit = sovellaPoistetut(
+            sovitaPituudet(yhdistaPalvelimelta(t.kortit, data.kortit, { kaikki: true }), data.layoutit || [], t.avaus?.layoutit || []),
+            data.layoutit || []
+          );
           // Layoutin puhelin: taulukon kortin ryhmä, jos tällä puhelimella ei ole omaa (puhelin vaihtui kesken layoutin).
           let korttiRyhmat = t.korttiRyhmat || {};
           if (layoutTila) {
@@ -303,13 +307,22 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi', layoutNro 
       if (!res.ok) throw new Error(data.error || `Virhe ${res.status}`);
       tarkistettuRef.current = Date.now();
       const hylatyt = (data.hylatyt || []).filter((h) => h.syy === 'ryhma' || h.syy === 'layout').length;
-      setTila((t) => ({
-        ...taydennettyna({ ...t, kortit: kuittaa(t.kortit, lahetetyt, data) }, data.taydennykset, t.avaus?.layoutit),
-        hylattyIlmoitus: (t.hylattyIlmoitus || 0) + hylatyt,
-        // Kilpailutoimisto on voinut siirtää ryhmän paperille (tai takaisin) ScoringLibin valikosta. Ennen puhelimen omaa
-        // paperimuutosta lähteneen pyynnön vastaus ei kumoa sitä.
-        ...paperiVastauksesta(t, data.paperilla, paperiVersioRef.current !== paperiVersio)
-      }));
+      // Kilpailutoimisto poisti kiekon kaikilta tai palautti sen kesken kisan: layoutit päivittyvät, ja palautuksen jälkeen
+      // kortit haetaan uudelleen (toimisto palautti niiden merkinnät).
+      const poistot = paivitaPoistetut(tilaRef.current.avaus?.layoutit, data.poistetut);
+      if (poistot?.peruttu) setLatausKierros((n) => n + 1);
+      setTila((t) => {
+        const muutos = paivitaPoistetut(t.avaus?.layoutit, data.poistetut);
+        const avaus = muutos && t.avaus ? { ...t.avaus, layoutit: muutos.layoutit } : t.avaus;
+        const kortit = sovellaPoistetut(kuittaa(t.kortit, lahetetyt, data), avaus?.layoutit || []);
+        return {
+          ...taydennettyna({ ...t, avaus, kortit }, data.taydennykset, avaus?.layoutit),
+          hylattyIlmoitus: (t.hylattyIlmoitus || 0) + hylatyt,
+          // Kilpailutoimisto on voinut siirtää ryhmän paperille (tai takaisin) ScoringLibin valikosta. Ennen puhelimen omaa
+          // paperimuutosta lähteneen pyynnön vastaus ei kumoa sitä.
+          ...paperiVastauksesta(t, data.paperilla, paperiVersioRef.current !== paperiVersio)
+        };
+      });
       // Layoutin asemajako muuttui taulukossa: ryhmän tiedot haetaan uudelleen ja kortit sovitetaan.
       if ((data.hylatyt || []).some((h) => h.syy === 'kohteet')) setLatausKierros((n) => n + 1);
       setSynk({ virhe: '', viimeksi: Date.now(), katkesi: null });

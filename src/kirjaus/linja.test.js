@@ -119,3 +119,16 @@ test('lisätty, jonka ankkuri lisätään myöhemmin, löytää paikkansa', () =
   const j = radanLinjajono(pohja, { lisatyt: [{ nro: 41, jalkeen: 40 }, { nro: 40, jalkeen: 1 }] });
   assert.deepEqual(j.map((a) => a.nro), [1, 40, 41, 2]);
 });
+
+test('kaikilta poistetut kiekot ohitetaan ja merkitään nollaksi kortin muuttuessa', () => {
+  const v = laskeVuorot([{ nro: 1 }], SSSD);
+  // Kiekot 1 ja 3 poistettu: ensimmäinen vuoro alkaa kiekosta 2.
+  const poistetut = [0, 2];
+  let tila = { kortit: {}, historia: [], poistetut };
+  assert.deepEqual(linjanTilanne(v, tila.kortit, [], poistetut).kohta, { nro: 1, i: 1 });
+  tila = { ...tila, ...merkitse(tila, { nro: 1, i: 1 }, 'X', 1000) };
+  assert.equal(tila.kortit[1].merkit.slice(0, 5), 'OXO--');
+  assert.deepEqual(linjanTilanne(v, tila.kortit, [], poistetut).kohta, { nro: 1, i: 3 });
+  // Ilman poistoja linja kysyy ensimmäistä kiekkoa.
+  assert.deepEqual(linjanTilanne(v, {}, []).kohta, { nro: 1, i: 0 });
+});

@@ -11,10 +11,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ASEMAN_KOHTEET, KOHTEITA, hairio, kuittaa, lahettamattomat, lueKoodi as lueKoodinSisalto, merkitOf, merkitse,
-  muutaTapahtumia, osumat, peru, tapahtumatOf, taytetyt, varoitus, yhdistaPalvelimelta
+  muutaTapahtumia, osumat, peru, sovellaPoistetut, tapahtumatOf, taytetyt, varoitus, yhdistaPalvelimelta
 } from './kortit.js';
 import { OLETUS_HAIRIORAJA, hairiot, kiekonSelite, kiekonTapahtumat, poista, taynna, taynnaViesti, tapahtumaMuutos, varoitukset } from './tapahtumat.js';
 import { haeTekstit, tayta } from '../i18n.js';
+import { poistoPeruttu } from './poistetut.js';
 import {
   ASEMIA, OHJELMAT, jasennaOhjelma, laskeVuorot, linjanJono, linjanTilanne, ohjelmaTekstiksi, seuraavatAmpujat, valmiitAmpujat
 } from './linja.js';
@@ -319,7 +320,10 @@ function RataNakyma({ koodi, onVaihda, locale = 'fi' }) {
             {
               ...t,
               avaus: data,
-              kortit: yhdistaPalvelimelta(t.kortit, data.kortit, { kaikki: true }),
+              // Kaikilta poistetut kiekot (POISTETUT_KIEKOT): aloitetuilla korteilla nollaksi, linja ohittaa ne.
+              poistetut: Array.isArray(data.poistetut) ? data.poistetut : [],
+              kortit: sovellaPoistetut(yhdistaPalvelimelta(t.kortit, data.kortit, { kaikki: true }),
+                Array.isArray(data.poistetut) ? data.poistetut : []),
               // Taulukon paperitila, paitsi kun tämän laitteen oma siirto paperille odottaa yhteyttä.
               ...(t.paperiPaikallinen ? {} : { paperilla: data.paperilla || '' }),
               // null = tuloksia ei luettu (ei paperia tai luku epäonnistui): aiemmat jäävät.
@@ -441,8 +445,15 @@ function RataNakyma({ koodi, onVaihda, locale = 'fi' }) {
       }
       if (!res.ok) throw new Error(data.error || `Virhe ${res.status}`);
       tarkistettuRef.current = Date.now();
+      // Kilpailutoimisto palautti poistetun kiekon: kortit haetaan uudelleen (toimisto palautti niiden merkinnät).
+      const poistetut = Array.isArray(data.poistetut) ? data.poistetut : null;
+      if (poistetut && poistoPeruttu(tilaRef.current.poistetut, poistetut)) setLatausKierros((n) => n + 1);
       setTila((t) => ({
-        ...taydennettyna({ ...t, kortit: kuittaa(t.kortit, lahetetyt, data) }, data.taydennykset, t.avaus?.kohteita),
+        ...taydennettyna({
+          ...t,
+          ...(poistetut ? { poistetut } : {}),
+          kortit: sovellaPoistetut(kuittaa(t.kortit, lahetetyt, data), poistetut || t.poistetut || [])
+        }, data.taydennykset, t.avaus?.kohteita),
         ...(linjaMuuttui ? { lahetettyLinja: linja } : {}),
         // Kilpailutoimisto on voinut siirtää radan paperille (tai takaisin) ScoringLibin valikosta. Ennen laitteen omaa
         // paperimuutosta lähteneen pyynnön vastaus ei kumoa sitä.
@@ -588,7 +599,8 @@ function RataNakyma({ koodi, onVaihda, locale = 'fi' }) {
   const vuorot = useMemo(() => (ohjelma ? laskeVuorot(jono, ohjelma) : []), [jono, ohjelma]);
   // Linjalla ohitetaan keskeyttäneet ja paperikortilla radan päättäneet (tulos jo pääsivulla).
   const ohitettavat = useMemo(() => [...tila.keskeyttaneet, ...(tila.paperiValmiit || [])], [tila.keskeyttaneet, tila.paperiValmiit]);
-  const tilanne = useMemo(() => linjanTilanne(vuorot, tila.kortit, ohitettavat), [vuorot, tila.kortit, ohitettavat]);
+  const poistetut = tila.poistetut;
+  const tilanne = useMemo(() => linjanTilanne(vuorot, tila.kortit, ohitettavat, poistetut || []), [vuorot, tila.kortit, ohitettavat, poistetut]);
   // Seuraavaksi: kierroksen uusi tulija asemalla 1, jos hän ei ole vielä ampunut (voi ohittaa tai pitää tauon), ja jono.
   const tulevat = useMemo(
     () => seuraavatAmpujat(jono, vuorot, tilanne, tila.kortit, ohitettavat),
@@ -928,6 +940,11 @@ function RataNakyma({ koodi, onVaihda, locale = 'fi' }) {
         <div className="truncate font-bold sm:text-lg">
           {kohde}
           {ohjelmaTeksti && <span className="font-normal opacity-80 sm:hidden"> · {ohjelmaTeksti}</span>}
+          {poistetut?.length > 0 && (
+            <span className="font-normal text-amber-200" title="Kilpailutoimisto poisti nämä kiekot kaikilta: ne ovat nollia ja ohitetaan">
+              {' '}· poistettu {poistetut.map((i) => i + 1).join(', ')}
+            </span>
+          )}
         </div>
         <div className="hidden truncate text-xs opacity-80 sm:block">{avaus.kisa}{ohjelmaTeksti ? ` · ohjelma ${ohjelmaTeksti}` : ''}</div>
       </div>
@@ -1340,6 +1357,7 @@ function alkutila(tallessa) {
     kortit: {}, historia: [], lisatyt: [], ohitetut: [], tauot: [], tauotPois: [], keskeyttaneet: [], ohjelma: null, avaus: null,
     haltija: null, siirtoAvain: null, korvattu: null, luovutettu: false, lahetettyLinja: null, tarkistaLinja: false,
     sovelletutTaydennykset: {}, taydennysIlmoitus: 0, paperilla: '', paperiPaikallinen: false, paperiValmiit: [], paperiPalattu: null,
+    poistetut: [],
     ...tallessa
   };
   return { ...t, lisatyt: t.lisatyt.map((l) => (typeof l === 'number' ? { nro: l } : l)) };
