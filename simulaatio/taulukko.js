@@ -8,9 +8,10 @@
 const sarakeNumero = (kirjaimet) => [...kirjaimet].reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0) - 1;
 
 function alueenTiedot(alue) {
-  const m = decodeURIComponent(alue).match(/^'((?:[^']|'')+)'(?:!([A-Z]+)(\d+)(?::([A-Z]+)(\d+))?)?$/);
+  // Myös avoin loppu (A1:J = sarakkeet A–J kaikilta riveiltä), kuten api/kirjaus.js:n pääsivun luku.
+  const m = decodeURIComponent(alue).match(/^'((?:[^']|'')+)'(?:!([A-Z]+)(\d+)(?::([A-Z]+)(\d+)?)?)?$/);
   if (!m) throw googleVirhe(400, `Unable to parse range: ${alue}`);
-  const solu = Boolean(m[2]) && !m[5];
+  const solu = Boolean(m[2]) && !m[4];
   return {
     tab: m[1].replace(/''/g, "'"),
     alku: m[3] ? Number(m[3]) : 1,

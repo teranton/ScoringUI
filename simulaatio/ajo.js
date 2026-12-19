@@ -18,6 +18,7 @@ const LAHETYS_VIIVE_MS = 1500;
 const KESKEN_VIIVE_MS = 10000;
 const TARKISTUS_VALI_MS = 60000;
 const SYNKRONOINTI_VALI_MS = 15000;
+const JONON_PAIVITYS_MS = 2 * 60 * 1000;
 // Kirjaajan tahti: yksi kiekko keskimäärin näin usein (Compak: noin 25 kiekkoa 3 minuutissa linjalla).
 const KIEKKO_MS = 7000;
 
@@ -204,6 +205,11 @@ export class Simulaatio {
         await laite.avaa();
       }
       return;
+    }
+    // Jono ajan tasalle 2 min välein (KirjausApp JONON_PAIVITYS_MS: aikatauluun tai pääsivulle lisätyt ampujat).
+    if (Date.now() - (k.jonoLuettu || 0) >= JONON_PAIVITYS_MS) {
+      k.jonoLuettu = Date.now();
+      await laite.avaa();
     }
     const muutoksesta = laite.viimeisinMuutos === null ? Infinity : Date.now() - laite.viimeisinMuutos;
     const odottavat = laite.lahettamatta();
@@ -394,6 +400,20 @@ export class Simulaatio {
     }
     if (!tulos.ok) throw new Error(`Rata ${sarake}: mobiiliin palaaminen epäonnistui (${tulos.virhe})`);
     this.kirjaa(`Rata ${sarake}: jatkuu mobiilina, paperiValmiit ${JSON.stringify(k.laite.tila.paperiValmiit)}`);
+  }
+
+  // Myöhään ilmoittautunut: kilpailutoimisto lisää ampujan pääsivulle (suurin numero + 1); laite lisää hänet jokaisen
+  // radan jonon perään (radanJono lisaaMyohaiset), joten hän ampuu kaikki radat.
+  myohainen() {
+    const paa = this.taulukko.rivit('OSALLISTUJAT+TULOKSET');
+    const nro = Math.max(...paa.slice(1).map((r) => Number(r[0]) || 0)) + 1;
+    const nimi = `Myöhäinen ${nro}`;
+    paa.push([nro, false, nimi, 'Y', 'SimSA', { kaava: '=SUM(G:H)', arvo: 0 }, ...Array(this.kisa.radat).fill('')]);
+    for (let s = 1; s <= this.kisa.radat; s++) {
+      this.kisa.totuus[s][nro] = Array.from({ length: 25 }, () => (this.rnd() < 0.8 ? 'X' : 'O')).join('');
+    }
+    this.kisa.ampujat.push({ nro, nimi, sarja: 'Y' });
+    return nro;
   }
 
   verkko(sarake, paalla) {

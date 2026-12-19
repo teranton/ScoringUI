@@ -123,3 +123,8 @@ test('keskeyttänyt ampuja, vapaat paikat ja tauko aikataulussa', async () => {
   ]);
   assert.deepEqual(r.virheet, []);
 });
+
+test('myöhään ilmoittautunut pääsivulle kesken kisan: laite lisää hänet jokaisen radan jonon perään', async () => {
+  const r = await aja({ siemen: 12 }, [{ aika: 15 * MIN, kuvaus: 'myöhäinen pääsivulle', toimi: async (sim) => sim.myohainen() }]);
+  assert.deepEqual(r.virheet, []);
+});
