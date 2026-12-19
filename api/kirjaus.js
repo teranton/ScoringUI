@@ -26,7 +26,7 @@ import { kohdistaValilehdet, valilehtiAlue } from './_lib/sheetsData.js';
 import { MAKS_SARAKE, tarkistaAvain } from './_lib/kirjausAvain.js';
 import {
   AIKATAULU_VALILEHDET, KOHTEITA, KORTTI_OTSIKKO, LOKI_OTSIKKO, LOKI_VALILEHTI, MAKS_NRO, VIIMEINEN_SARAKE,
-  aikaleima, kiekkoSarakkeidenLeveys, korttiRivi, lueKorttiRivi, mobiiliValilehti, onLaitetunnus, radanJono, solu, speksiArvo, taydenna,
+  aikaleima, kiekkoSarakkeidenLeveys, korttiRivi, lisaaMyohaiset, lueKorttiRivi, mobiiliValilehti, onLaitetunnus, radanJono, solu, speksiArvo, taydenna,
   tarkistaTallennus
 } from './_lib/kirjausData.js';
 import {
@@ -135,10 +135,16 @@ async function avaa(request, { sheetId, sarake, voimassaAsti }, { laite, haltija
     mobiili ? `${valilehtiAlue(mobiili.nimi)}!A2:${VIIMEINEN_SARAKE}${MAKS_NRO + 1}` : null,
     laitteet ? laiteAlue(laitteet, sarake) : null
   ];
-  const [arvot, omat] = await Promise.all([
-    batchGet(request, sheetId, kohteet.map((k) => valilehtiAlue(k.todellinen)), 'FORMATTED_VALUE'),
+  // Pääsivun numerot ja nimet (myöhään ilmoittautuneet, lisaaMyohaiset): sama luku kuin aikataulut.
+  // Alue ei saa ylittää välilehden leveyttä (koko luku kaatuisi): enintään J tai välilehden viimeinen sarake.
+  const paaLeveys = Math.min(10, Number.isInteger(paa?.sarakkeita) && paa.sarakkeita > 0 ? paa.sarakkeita : 10);
+  const paaAlue = paa ? [`${valilehtiAlue(paa.nimi)}!A1:${String.fromCharCode(64 + paaLeveys)}`] : [];
+  const [kaikkiArvot, omat] = await Promise.all([
+    batchGet(request, sheetId, [...kohteet.map((k) => valilehtiAlue(k.todellinen)), ...paaAlue], 'FORMATTED_VALUE'),
     batchGet(request, sheetId, omatAlueet.filter(Boolean), 'UNFORMATTED_VALUE')
   ]);
+  const arvot = kaikkiArvot.slice(0, kohteet.length);
+  const paaRivit = paa ? kaikkiArvot[kohteet.length] || [] : [];
   const [korttiRivit, laiteRivit] = omatAlueet.map((alue) => (alue ? omat[omatAlueet.filter(Boolean).indexOf(alue)] : []));
 
   const speksit = arvot[kohteet.findIndex((k) => k.pyydetty === 'KISANSPEKSIT')] || [];
@@ -146,7 +152,7 @@ async function avaa(request, { sheetId, sarake, voimassaAsti }, { laite, haltija
     .map((k, i) => ({ nimi: k.todellinen, rivit: arvot[i], pyydetty: k.pyydetty }))
     .filter((k) => k.pyydetty !== 'KISANSPEKSIT');
   const ratojaPaivassa = Number.parseInt(speksiArvo(speksit, 'LAYOUT/PÄIVÄ'), 10) || 0;
-  const tiedot = radanJono({ aikataulut, sarake, ratojaPaivassa });
+  const tiedot = lisaaMyohaiset(radanJono({ aikataulut, sarake, ratojaPaivassa }), paaRivit);
   const kortit = (korttiRivit || []).map(lueKorttiRivi).filter((k) => k && k.versio > 0);
   const rivi = lueLaiteRivi((laiteRivit || [])[0]);
   const julkinen = julkinenHaltija(rivi, laite);
