@@ -16,8 +16,8 @@ concurrency:
 
 jobs:
   perf:
-    # Muut nimikkeet eivät vaikuta mittaukseen.
-    if: (github.event.action != 'labeled' && github.event.action != 'unlabeled') || github.event.label.name == 'perf-ok'
+    # Myös muun nimikkeen lisäys mittaa uudelleen: ohitettu ajo näkyisi läpäistynä tarkistuksena ja peruisi
+    # kesken olevan mittauksen. Nimikkeitä lisätään harvoin, joten ylimääräinen mittaus on halvempi kuin väärä vihreä.
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:

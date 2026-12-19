@@ -4,6 +4,7 @@
 import { createServer } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 
 const TYYPIT = {
@@ -18,7 +19,8 @@ export function kaynnistaPalvelin(distHakemisto, aineisto) {
   const gzipKoot = new Map();
   const juuri = path.resolve(distHakemisto);
 
-  const kirjaa = (url, tyyppi, runko) => {
+  const kirjaa = (url, tyyppi, runko, status = 200) => {
+    if (status === 304) { loki.push({ url, tyyppi, status, raaka: 0, gzip: 0 }); return; }
     const raaka = Buffer.byteLength(runko);
     let gzip = raaka;
     if (tyyppi === 'api' || PAKATTAVAT.test(url.split('?')[0])) {
@@ -26,13 +28,16 @@ export function kaynnistaPalvelin(distHakemisto, aineisto) {
       gzip = avain && gzipKoot.has(avain) ? gzipKoot.get(avain) : gzipSync(runko).length;
       if (avain) gzipKoot.set(avain, gzip);
     }
-    loki.push({ url, tyyppi, raaka, gzip });
+    loki.push({ url, tyyppi, status, raaka, gzip });
   };
 
   const vastaaApi = (req, res, url) => {
     let runko;
     let status = 200;
     let tyyppi = 'application/json';
+    // Kuten api/kisa.js: heikko ETag datasta ja 304, kun selain kysyy samalla (selain tarkistaa ETagilla, koska
+    // Vercel poistaa s-maxagen eikä selaimelle jää tuoreusaikaa).
+    let etag = null;
     if (url.pathname === '/api/rekisteri') {
       runko = aineisto.rekisteri;
       tyyppi = 'text/csv; charset=utf-8';
@@ -46,15 +51,23 @@ export function kaynnistaPalvelin(distHakemisto, aineisto) {
         const csvByName = {};
         const notFound = [];
         nimet.forEach((n) => { if (kisa.valilehdet[n] !== undefined) csvByName[n] = kisa.valilehdet[n]; else notFound.push(n); });
-        runko = JSON.stringify({ csvByName, notFound, timing: { source: 'perf' } });
+        const versio = createHash('sha1').update(JSON.stringify(csvByName)).digest('hex').slice(0, 16);
+        etag = `W/"${versio}"`;
+        runko = JSON.stringify({ csvByName, notFound: notFound.length ? notFound : undefined, versio, timing: { source: 'perf' } });
       }
     } else {
       // api/saa.js, logot ym.: aineistossa ei ole niitä tarvitsevia kisoja.
       status = 404;
       runko = JSON.stringify({ error: 'Ei mitattavassa aineistossa' });
     }
-    kirjaa(url.pathname + url.search, 'api', runko);
-    res.writeHead(status, { 'Content-Type': tyyppi, 'Cache-Control': 'no-store' });
+    if (etag && req.headers['if-none-match'] === etag) {
+      kirjaa(url.pathname + url.search, 'api', '', 304);
+      res.writeHead(304, { ETag: etag, 'Cache-Control': 'public' });
+      res.end();
+      return;
+    }
+    kirjaa(url.pathname + url.search, 'api', runko, status);
+    res.writeHead(status, { 'Content-Type': tyyppi, 'Cache-Control': etag ? 'public' : 'no-store', ...(etag ? { ETag: etag } : {}) });
     res.end(runko);
   };
 
@@ -93,6 +106,8 @@ export function kaynnistaPalvelin(distHakemisto, aineisto) {
         osoite: `http://127.0.0.1:${port}`,
         loki,
         nollaaLoki: () => { loki.length = 0; },
+        // Pyynnöt lokin kohdasta alkaen (toimenpiteen omat lataukset).
+        lokiAlkaen: (kohta) => loki.slice(kohta),
         sulje: () => new Promise((r) => palvelin.close(r))
       });
     });

@@ -46,6 +46,7 @@ export function raportti(tulokset, pohja, uusi, { hyvaksytty = false } = {}) {
   };
 
   const avausRivit = [];
+  const toimiRivit = [];
   const liveRivit = [];
   const aikaRivit = [];
   for (const { nimi, kuvaus } of tulokset.skenaariot) {
@@ -56,11 +57,18 @@ export function raportti(tulokset, pohja, uusi, { hyvaksytty = false } = {}) {
     tarkista(virheet, `${kuvaus}, JS+CSS`, pAvaus, uAvaus, RAJAT.avausTavut, kt);
     tarkista(virheet, `${kuvaus}, API-haut avauksessa`, p?.avaus.apiPyynnot, u.avaus.apiPyynnot, { suhde: 0, maara: 0 }, luku);
     tarkista(virheet, `${kuvaus}, API-data avauksessa`, p?.avaus.apiGzip, u.avaus.apiGzip, RAJAT.avausApiTavut, kt);
+    if (u.toimi) {
+      const pT = p?.toimi ? p.toimi.jsGzip + p.toimi.cssGzip : null;
+      tarkista(virheet, `${kuvaus}, välilehden JS+CSS`, pT, u.toimi.jsGzip + u.toimi.cssGzip, RAJAT.avausTavut, kt);
+      tarkista(virheet, `${kuvaus}, API-haut välilehdellä`, p?.toimi?.apiPyynnot, u.toimi.apiPyynnot, { suhde: 0, maara: 0 }, luku);
+      tarkista(virheet, `${kuvaus}, API-data välilehdellä`, p?.toimi?.apiGzip, u.toimi.apiGzip, RAJAT.avausApiTavut, kt);
+      toimiRivit.push(`| ${kuvaus} | ${muutos(pT, u.toimi.jsGzip + u.toimi.cssGzip, kt)} | ${muutos(p?.toimi?.apiPyynnot, u.toimi.apiPyynnot, luku)} | ${muutos(p?.toimi?.apiGzip, u.toimi.apiGzip, kt)} |`);
+    }
     avausRivit.push(`| ${kuvaus} | ${muutos(pAvaus, uAvaus, kt)} | ${muutos(p?.avaus.apiPyynnot, u.avaus.apiPyynnot, luku)} | ${muutos(p?.avaus.apiGzip, u.avaus.apiGzip, kt)} |`);
     if (u.live) {
       tarkista(virheet, `${kuvaus}, API-haut / min`, p?.live?.apiPyynnotMin, u.live.apiPyynnotMin, RAJAT.liveHaut, luku);
       tarkista(virheet, `${kuvaus}, API-data / min`, p?.live?.apiGzipMin, u.live.apiGzipMin, RAJAT.liveTavut, kt);
-      liveRivit.push(`| ${kuvaus} | ${muutos(p?.live?.apiPyynnotMin, u.live.apiPyynnotMin, luku)} | ${muutos(p?.live?.apiGzipMin, u.live.apiGzipMin, kt)} |`);
+      liveRivit.push(`| ${kuvaus} | ${muutos(p?.live?.apiPyynnotMin, u.live.apiPyynnotMin, luku)} | ${muutos(p?.live?.api304Min, u.live.api304Min, luku)} | ${muutos(p?.live?.apiGzipMin, u.live.apiGzipMin, kt)} |`);
     }
     tarkista(varoitukset, `${kuvaus}, valmis`, p?.valmisMs, u.valmisMs, RAJAT.aika, ms);
     tarkista(varoitukset, `${kuvaus}, pääsäikeen työ`, p?.tehtavatMs, u.tehtavatMs, RAJAT.aika, ms);
@@ -84,10 +92,11 @@ export function raportti(tulokset, pohja, uusi, { hyvaksytty = false } = {}) {
     '| Skenaario | JS + CSS | API-haut | API-data |',
     '|---|---|---|---|',
     ...avausRivit,
+    ...(toimiRivit.length ? ['', '### Välilehden vaihto (lataukset vaihdon aikana)', '| Skenaario | JS + CSS | API-haut | API-data |', '|---|---|---|---|', ...toimiRivit] : []),
     '',
     `### Sivu auki ${tulokset.liveMin} min (yksi katsoja)`,
-    '| Skenaario | API-haut / min | API-data / min |',
-    '|---|---|---|',
+    '| Skenaario | API-haut / min | joista 304 | API-data / min |',
+    '|---|---|---|---|',
     ...liveRivit,
     '',
     `### Ajat (mediaani ${tulokset.toistot} ajosta, CPU ${tulokset.cpuHidastus}x hidastettu)`,
@@ -98,6 +107,7 @@ export function raportti(tulokset, pohja, uusi, { hyvaksytty = false } = {}) {
     `<sub>Kuvitteellinen aineisto ja kello ${tulokset.kello} (scripts/perf/aineisto.mjs), API vastaa ilman viivettä. `
       + `Rajat: JS+CSS +${RAJAT.avausTavut.suhde * 100} % ja yli ${RAJAT.avausTavut.tavut / 1024} kt, API-haut avauksessa ei kasvua, `
       + `API-haut minuutissa +${RAJAT.liveHaut.suhde * 100} % ja yli ${RAJAT.liveHaut.maara}, API-data +${RAJAT.liveTavut.suhde * 100} % ja yli ${RAJAT.liveTavut.tavut / 1024} kt. `
+      + 'Aineisto ei muutu, joten toistuva haku on 304 (ETag kuten api/kisa.js); välimuistin ohittava haku näkyy datana. '
       + `Ajoista vain varoitus (+${RAJAT.aika.suhde * 100} % ja yli ${RAJAT.aika.ms} ms).</sub>`
   ].join('\n');
   return { teksti, virheet, varoitukset };

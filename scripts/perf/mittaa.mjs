@@ -59,20 +59,22 @@ function yhteenveto(loki) {
     pyynnot: loki.length,
     jsGzip: sum(js, 'gzip'), jsRaaka: sum(js, 'raaka'),
     cssGzip: sum(css, 'gzip'),
-    apiPyynnot: loki.filter(api).length, apiGzip: sum(api, 'gzip')
+    apiPyynnot: loki.filter(api).length, apiGzip: sum(api, 'gzip'),
+    // 304: selain tarkisti ETagilla, eikä data muuttunut (aineisto ei muutu, joten toistuva haku on yleensä 304).
+    api304: loki.filter((r) => api(r) && r.status === 304).length
   };
 }
 
 async function ajaSkenaario(selain, palvelin, skenaario, { live }) {
   const konteksti = await selain.newContext({ viewport: { width: 412, height: 915 }, serviceWorkers: 'block', locale: 'fi-FI', timezoneId: 'Europe/Helsinki' });
+  // Ulkoiset osoitteet (analytiikka ym.) estää selaimen nimipalvelusääntö (chromium.launch); route() poistaisi
+  // HTTP-välimuistin ja siten ETag-tarkistukset käytöstä.
   let ulkoiset = 0;
-  // Ulkoiset osoitteet (analytiikka ym.) estetään, jotta mittaus ei riipu verkosta.
-  await konteksti.route((url) => !url.href.startsWith(palvelin.osoite), (r) => { ulkoiset++; return r.abort(); });
   const sivu = await konteksti.newPage();
   let kesken = 0;
   sivu.on('request', () => { kesken++; });
   sivu.on('requestfinished', () => { kesken--; });
-  sivu.on('requestfailed', () => { kesken--; });
+  sivu.on('requestfailed', (r) => { kesken--; if (!r.url().startsWith(palvelin.osoite)) ulkoiset++; });
   const hiljaista = async () => {
     for (let hiljaa = 0; hiljaa < 3;) {
       await new Promise((r) => setTimeout(r, 20));
@@ -101,10 +103,13 @@ async function ajaSkenaario(selain, palvelin, skenaario, { live }) {
     keko: m1.JSHeapUsedSize / 1024
   };
   if (skenaario.toimi) {
+    const kohta = palvelin.loki.length;
     const t0 = performance.now();
     await skenaario.toimi(sivu);
     tulos.toimiMs = performance.now() - t0;
     await hiljaista();
+    // Välilehden omat lataukset (laiska JS-paketti, API-haut).
+    tulos.toimi = yhteenveto(palvelin.lokiAlkaen(kohta));
     const m2 = await mittarit();
     tulos.toimiTehtavatMs = (m2.TaskDuration - m1.TaskDuration) * 1000;
   }
@@ -116,7 +121,7 @@ async function ajaSkenaario(selain, palvelin, skenaario, { live }) {
       await hiljaista();
     }
     const y = yhteenveto(palvelin.loki);
-    tulos.live = { apiPyynnotMin: y.apiPyynnot / LIVE_MIN, apiGzipMin: y.apiGzip / LIVE_MIN };
+    tulos.live = { apiPyynnotMin: y.apiPyynnot / LIVE_MIN, apiGzipMin: y.apiGzip / LIVE_MIN, api304Min: y.api304 / LIVE_MIN };
   }
   tulos.ulkoiset = ulkoiset;
   await konteksti.close();
@@ -130,7 +135,7 @@ const mediaani = (luvut) => {
 
 async function main() {
   const palvelimet = await Promise.all(versiot.map((v) => kaynnistaPalvelin(v.dist, aineisto)));
-  const selain = await chromium.launch();
+  const selain = await chromium.launch({ args: ['--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1'] });
   const ajot = versiot.map(() => Object.fromEntries(SKENAARIOT.map((s) => [s.nimi, []])));
   try {
     for (let toisto = 0; toisto < toistot; toisto++) {
@@ -154,11 +159,14 @@ async function main() {
     skenaariot: SKENAARIOT.map(({ nimi, kuvaus }) => ({ nimi, kuvaus })),
     versiot: Object.fromEntries(versiot.map((v, i) => [v.nimi, Object.fromEntries(SKENAARIOT.map((s) => {
       const lista = ajot[i][s.nimi];
-      const ensimmainen = lista[0];
+      // Tavut ja haut ajosta, jossa API-hakuja oli vähiten: hidas kone voi ehtiä laukaista ajastimen avauksen aikana.
+      const hauin = (r) => r.avaus.apiPyynnot + (r.toimi?.apiPyynnot || 0);
+      const vahiten = lista.reduce((a, r) => (hauin(r) < hauin(a) ? r : a), lista[0]);
       return [s.nimi, {
-        avaus: ensimmainen.avaus,
-        live: ensimmainen.live || null,
-        ulkoiset: ensimmainen.ulkoiset,
+        avaus: vahiten.avaus,
+        toimi: vahiten.toimi || null,
+        live: lista[0].live || null,
+        ulkoiset: lista[0].ulkoiset,
         valmisMs: mediaani(lista.map((r) => r.valmisMs)),
         tehtavatMs: mediaani(lista.map((r) => r.tehtavatMs)),
         skriptiMs: mediaani(lista.map((r) => r.skriptiMs)),
