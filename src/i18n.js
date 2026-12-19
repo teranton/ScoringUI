@@ -185,6 +185,8 @@ const TEKSTIT = jaadyta({
       shotsError: 'Kiekkojen haku epäonnistui. Yritä hetken päästä uudelleen.',
       shotsDiffer: 'tuloksissa {tulos}',
       shotsPaper: 'mobiilikortti kesken, tuloksissa {tulos} (esim. paperikortilta)',
+      stageInProgress: 'Kirjaus käynnissä, tulos tulee kortin valmistuttua',
+      stageInProgressShots: 'kesken, ammuttu {ammuttu}/{kiekkoja}',
       layout: 'Rata'
     },
     rankingTulokset: {
@@ -555,6 +557,8 @@ const TEKSTIT = jaadyta({
       shotsNone: 'No mobile scoring targets for this stage.',
       shotsDiffer: 'results show {tulos}',
       shotsPaper: 'mobile card unfinished, results show {tulos} (e.g. from a paper card)',
+      stageInProgress: 'Scoring in progress, the score is added when the card is complete',
+      stageInProgressShots: 'in progress, {ammuttu}/{kiekkoja} shot',
       layout: 'Layout'
     },
     rankingTulokset: {

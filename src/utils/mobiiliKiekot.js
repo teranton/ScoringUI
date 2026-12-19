@@ -79,3 +79,15 @@ export function asemanKiekot(kortit, nimi, asema) {
   // Compak-kortti: 5 asemaa × 5 kohdetta, näytetään asemittain.
   return { merkit, osumat: [...merkit].filter((m) => m === 'X').length, compak: kortti.compak };
 }
+
+const onkoTulosTyhja = (tulos) => ['', '-', '—', 'N/A'].includes(String(tulos ?? '').trim().toUpperCase());
+
+// Kesken oleva asema: tuloksissa ei vielä ole aseman tulosta, mutta mobiilikortilla on kiekkoja (tulos kirjoitetaan
+// vasta kortin valmistuttua). { osumat, ammuttu, kiekkoja, compak } tai null.
+export function asemanKesken(kortit, nimi, asema, tulos) {
+  if (!onkoTulosTyhja(tulos)) return null;
+  const kiekot = asemanKiekot(kortit, nimi, asema);
+  if (!kiekot) return null;
+  const ammuttu = [...kiekot.merkit].filter((m) => m !== '-').length;
+  return { osumat: kiekot.osumat, ammuttu, kiekkoja: kiekot.merkit.length, compak: kiekot.compak };
+}

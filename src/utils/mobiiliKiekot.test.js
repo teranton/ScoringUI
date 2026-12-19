@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { asemanKiekot, compakKorttiValilehdet, lueMobiiliKortit, onkoRyhmaKortteja } from './mobiiliKiekot.js';
+import { asemanKesken, asemanKiekot, compakKorttiValilehdet, lueMobiiliKortit, onkoRyhmaKortteja } from './mobiiliKiekot.js';
 
 test('lueMobiiliKortit: asemien kiekot nimen mukaan eri layouteilta', () => {
   const kortit = lueMobiiliKortit({
@@ -44,4 +44,17 @@ test('lueMobiiliKortit: Compak-radan kortit tulossarakkeen mukaan', () => {
   assert.equal(asemanKiekot(kortit, 'Aalto Antti', '1'), null);
   assert.deepEqual(compakKorttiValilehdet(2), ['MOBIILI Rata 1', 'MOBIILI Rata 2']);
   assert.equal(compakKorttiValilehdet(40).length, 24);
+});
+
+test('asemanKesken: kortilla kiekkoja, tuloksissa ei vielä tulosta', () => {
+  const otsikko = ['NRO', 'NIMI', 'TULOS', 'PÄIVITETTY', ...Array.from({ length: 25 }, (_, i) => i + 1)].join(',');
+  const kortit = lueMobiiliKortit({ 'MOBIILI Rata 1': `${otsikko}\n1,Aalto Antti,3,,X,O,X,X` });
+  assert.deepEqual(asemanKesken(kortit, 'Aalto Antti', '1', '-'), { osumat: 3, ammuttu: 4, kiekkoja: 25, compak: true });
+  assert.deepEqual(asemanKesken(kortit, 'Aalto Antti', '1', ''), { osumat: 3, ammuttu: 4, kiekkoja: 25, compak: true });
+  // Tulos on jo tuloksissa (kortti valmis tai paperilta): ei kesken.
+  assert.equal(asemanKesken(kortit, 'Aalto Antti', '1', '3'), null);
+  assert.equal(asemanKesken(kortit, 'Aalto Antti', '1', '0'), null);
+  // Ei korttia.
+  assert.equal(asemanKesken(kortit, 'Aalto Antti', '2', '-'), null);
+  assert.equal(asemanKesken(kortit, 'Berg Bertta', '1', '-'), null);
 });
