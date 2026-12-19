@@ -136,7 +136,9 @@ async function avaa(request, { sheetId, sarake, voimassaAsti }, { laite, haltija
     laitteet ? laiteAlue(laitteet, sarake) : null
   ];
   // Pääsivun numerot ja nimet (myöhään ilmoittautuneet, lisaaMyohaiset): sama luku kuin aikataulut.
-  const paaAlue = paa ? [`${valilehtiAlue(paa.nimi)}!A1:J`] : [];
+  // Alue ei saa ylittää välilehden leveyttä (koko luku kaatuisi): enintään J tai välilehden viimeinen sarake.
+  const paaLeveys = Math.min(10, Number.isInteger(paa?.sarakkeita) && paa.sarakkeita > 0 ? paa.sarakkeita : 10);
+  const paaAlue = paa ? [`${valilehtiAlue(paa.nimi)}!A1:${String.fromCharCode(64 + paaLeveys)}`] : [];
   const [kaikkiArvot, omat] = await Promise.all([
     batchGet(request, sheetId, [...kohteet.map((k) => valilehtiAlue(k.todellinen)), ...paaAlue], 'FORMATTED_VALUE'),
     batchGet(request, sheetId, omatAlueet.filter(Boolean), 'UNFORMATTED_VALUE')

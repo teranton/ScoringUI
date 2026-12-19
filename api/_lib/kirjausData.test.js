@@ -169,7 +169,7 @@ test('lisaaMyohaiset: aikataulun suurinta numeroa suuremmat pääsivulta jonon p
   const tiedot = { aikataulu: 'Aikataulu', kaista: 2, kierros: 0, jono: [{ nro: 3, nimi: 'C' }, { nro: 1, nimi: 'A' }], nimet: { 1: 'A', 3: 'C' } };
   const paa = [
     ['NRO', 'Ilmoittautunut', 'NIMI'], ['1', '', 'A'], ['2', '', 'Peruttu P'], ['3', '', 'C'],
-    ['5', '', 'Myöhä M\u200B'], ['4', '', 'Kolmas K'], ['6', '', '6'], ['7', '', ''], ['x', '', 'Ei numeroa']
+    ['5', '', 'Myöhä M\u200B'], ['4', '', 'Kolmas K'], ['6', '', '6'], ['7', '', ''], ['x', '', 'Ei numeroa'], ['8', 'Peruttu', 'Pois P']
   ];
   const tulos = lisaaMyohaiset(tiedot, paa);
   // 2 on aikataulun suurinta (3) pienempi: ei palaa jonoon, mutta nimi löytyy numerolla lisäystä varten.
@@ -180,6 +180,7 @@ test('lisaaMyohaiset: aikataulun suurinta numeroa suuremmat pääsivulta jonon p
   ]);
   assert.equal(tulos.nimet[2], 'Peruttu P');
   assert.equal(tulos.nimet[6], undefined);
+  // Myöhäinen, joka perui (Ilmoittautunut = PERUTTU): ei jonoon.
   // Rata puuttuu (tyhjä jono): ei koko pääsivua jonoon.
   assert.deepEqual(lisaaMyohaiset({ ...tiedot, jono: [] }, paa).jono, []);
   // Ei pääsivua: ennallaan.
