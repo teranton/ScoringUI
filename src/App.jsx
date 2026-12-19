@@ -69,6 +69,20 @@ const LiveLayoutit = lazy(() => import('./LiveLayoutit'));
 // jälkeen eikä React.lazy ehdi renderöidä ensimmäisellä kerralla.
 const ladatutModuulit = {};
 
+// Esiladattu näkymä renderöidään suoraan moduulista: React.lazy keskeyttää ensimmäisen renderöinnin, vaikka pala
+// olisi jo ladattu, ja React 19 pidättää Suspensen sisällön näyttämistä noin 300 ms (Taulukko-välilehti oli hitaampi).
+// Valinta tehdään kerran avauksessa, ettei esilatauksen valmistuminen auki olevan laiskan näkymän aikana vaihda
+// komponenttia (se aloittaisi näkymän alusta: suodatin, järjestys ja koko näyttö nollautuisivat).
+function esiladattuNakyma(avain, Laiska) {
+  return function EsiladattuNakyma(props) {
+    const [Nakyma] = useState(() => ladatutModuulit[avain]?.default || Laiska);
+    return <Nakyma {...props} />;
+  };
+}
+const Taulukko = esiladattuNakyma('taulukko', HenkiloTaulukko);
+const Aikataulu = esiladattuNakyma('aikataulu', AikatauluNakyma);
+const RyhmaAikataulu = esiladattuNakyma('ryhmaAikataulu', AikatauluRyhmaNakyma);
+
 function statusToBadgeVariant(status) {
   if (status === 'kaynnissa') return 'ongoing';
   if (status === 'tauolla') return 'paused';
@@ -97,12 +111,6 @@ export default function App() {
   const [ladatutPalat, setLadatutPalat] = useState({});
   const tulostusLatautuuRef = useRef(false);
   const TulosteTulokset = ladatutPalat.tulosteTulokset ? ladatutModuulit.tulosteTulokset.default : null;
-  // Esiladattu näkymä renderöidään suoraan moduulista: React.lazy keskeyttää ensimmäisen renderöinnin, vaikka pala
-  // olisi jo ladattu, ja React 19 pidättää Suspensen sisällön näyttämistä noin 300 ms (Taulukko-välilehti oli hitaampi).
-  // Jos pala valmistuu, kun näkymä on jo auki laiskana, se renderöidään kerran uudelleen.
-  const Taulukko = ladatutPalat.taulukko ? ladatutModuulit.taulukko.default : HenkiloTaulukko;
-  const Aikataulu = ladatutPalat.aikataulu ? ladatutModuulit.aikataulu.default : AikatauluNakyma;
-  const RyhmaAikataulu = ladatutPalat.ryhmaAikataulu ? ladatutModuulit.ryhmaAikataulu.default : AikatauluRyhmaNakyma;
   // Taulukkonäkymän tulosteen juurielementti; HenkiloTaulukko renderöi tulosteen siihen (portaali).
   const [taulukkoTulosteJuuri, setTaulukkoTulosteJuuri] = useState(null);
 
