@@ -1,5 +1,5 @@
 // src/HenkiloTulokset.jsx
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { onkoCsvVirheellinen, parseCsvRows } from './utils/csv';
 import {
   KAIKKI_SARJAT,
@@ -21,7 +21,7 @@ import { Card, CardContent } from './components/ui/card';
 import { Badge } from './components/ui/badge';
 import { cn } from './lib/utils';
 import { haeTekstit } from './i18n';
-import { RYHMAKORTTI_VALILEHDET, asemanKiekot, compakKorttiValilehdet, nimiAvaimeksi } from './utils/mobiiliKiekot';
+import { RYHMAKORTTI_VALILEHDET, asemanKesken, asemanKiekot, compakKorttiValilehdet, nimiAvaimeksi } from './utils/mobiiliKiekot';
 import { useMobiiliKiekot } from './hooks/useMobiiliKiekot';
 
 // Aseman tulosta napauttamalla näkyvät sen kiekot mobiilikirjauksen kortilta. kiekkoLahteet: { ryhma, compak },
@@ -29,6 +29,8 @@ import { useMobiiliKiekot } from './hooks/useMobiiliKiekot';
 // false = ei, null = ei tiedossa (päättynyt kisa): kortit haetaan, kun ampujan kortti avataan, ja vain asemat,
 // joilla on kiekkoja, ovat napautettavia.
 const EI_KIEKKOJA = { ryhma: false, compak: false };
+// Käynnissä olevassa kisassa kortit haetaan itse tällä välillä, jotta kesken olevat asemat näkyvät.
+const KESKEN_HAKUVALI_MS = 30 * 1000;
 
 export default function HenkiloTulokset({ rawCsv, speksitCsv, rawRows, parsedSpeksit, kisaStatus, sheetId, kiekkoLahteet = EI_KIEKKOJA, locale = 'fi' }) {
   const tx = haeTekstit('henkiloTulokset', locale);
@@ -104,7 +106,19 @@ export default function HenkiloTulokset({ rawCsv, speksitCsv, rawRows, parsedSpe
     ...(kiekkoLahteet.ryhma !== false ? RYHMAKORTTI_VALILEHDET : []),
     ...(kiekkoLahteet.compak !== false ? compakKorttiValilehdet(kisanRatojenMaara) : [])
   ], [kiekkoLahteet.ryhma, kiekkoLahteet.compak, kisanRatojenMaara]);
-  const kiekot = useMobiiliKiekot(kiekotKaytossa !== false ? sheetId : null, kiekkoValilehdet);
+  // Kesken olevat asemat (kortilla kiekkoja, tulos vasta kortin valmistuttua) näytetään käynnissä olevassa kisassa.
+  const seurataanKesken = kisaStatus === 'kaynnissa' && kiekotKaytossa === true;
+  const kiekot = useMobiiliKiekot(kiekotKaytossa !== false ? sheetId : null, kiekkoValilehdet,
+    seurataanKesken ? KESKEN_HAKUVALI_MS : undefined);
+  const lataaKiekot = kiekot.lataa;
+  useEffect(() => {
+    if (!seurataanKesken) return undefined;
+    lataaKiekot();
+    const ajastin = setInterval(() => {
+      if (typeof document === 'undefined' || !document.hidden) lataaKiekot();
+    }, KESKEN_HAKUVALI_MS);
+    return () => clearInterval(ajastin);
+  }, [seurataanKesken, lataaKiekot]);
 
   // Ensisijaisesti etsitään RATKO otsikosta, koska rata-/speksimäärä voi vaihdella eri kisoissa.
   const idxRatkoOtsikko = etsiSarakkeenIndeksi([(h) => h === 'RATKO', (h) => h.startsWith('RATKO')]);
@@ -361,6 +375,14 @@ export default function HenkiloTulokset({ rawCsv, speksitCsv, rawRows, parsedSpe
           const naytaRatko = naytaRatkoIds.has(ampuja.id) && Boolean(ratkoNakyma.teksti);
           const naytaRatkoStatus = ratkoNakyma.statusEtiketit.length > 0;
           const ampujaValmis = onkoAmpujaValmis(ampuja);
+          const nimiYksiselitteinen = !nimiMonesti.has(nimiAvaimeksi(ampuja.nimi));
+          const keskenAsemat = seurataanKesken && nimiYksiselitteinen && kiekot.kortit
+            ? Object.fromEntries((ampuja.sarjat || [])
+              .map((s) => [s.numero, asemanKesken(kiekot.kortit, ampuja.nimi, s.numero, s.tulos)])
+              .filter(([, kesken]) => kesken))
+            : {};
+          // Kirjaus käynnissä vain, jos jokin kortti on vielä vajaa (täysi kortti odottaa vain tuloksiin siirtoa).
+          const ampujaKesken = !ampujaValmis && Object.values(keskenAsemat).some((k) => !k.valmis);
           const sijoitusNumero = parseInt(ampuja.laskettuSija || '0', 10);
           const sijoitusKorostusLuokka = sijoitusNumero === 1
             ? 'border-l-4 border-l-[hsl(var(--rank-1))]'
@@ -395,9 +417,13 @@ export default function HenkiloTulokset({ rawCsv, speksitCsv, rawRows, parsedSpe
                       <span
                         className={cn(
                           'inline-block h-2.5 w-2.5 rounded-full ring-1 ring-black/10',
-                          ampujaValmis ? 'bg-[hsl(var(--status-ready))]' : 'bg-[hsl(var(--status-missing))]'
+                          ampujaValmis
+                            ? 'bg-[hsl(var(--status-ready))]'
+                            : ampujaKesken
+                              ? 'bg-[hsl(var(--status-live))] animate-pulse motion-reduce:animate-none'
+                              : 'bg-[hsl(var(--status-missing))]'
                         )}
-                        title={ampujaValmis ? tx.allStagesReady : tx.stagesMissing}
+                        title={ampujaValmis ? tx.allStagesReady : ampujaKesken ? tx.stageInProgress : tx.stagesMissing}
                       />
                     )}
                   </div>
@@ -456,6 +482,7 @@ export default function HenkiloTulokset({ rawCsv, speksitCsv, rawRows, parsedSpe
                     const avattu = avattuAsema?.ampujaId === ampuja.id ? avattuAsema.asema : null;
                     const avatunTulos = avattu ? ampuja.sarjat.find((s) => s.numero === avattu)?.tulos : '';
                     const avatunKiekot = avattu ? asemanKiekot(kiekot.kortit, ampuja.nimi, avattu) : null;
+                    const avatunKesken = avattu ? keskenAsemat[avattu] || null : null;
 
                     return (
                       <>
@@ -483,8 +510,9 @@ export default function HenkiloTulokset({ rawCsv, speksitCsv, rawRows, parsedSpe
 
                           // Ennen korttien latausta napautettavissa vain, jos kisassa tiedetään olevan mobiilikortteja;
                           // latauksen jälkeen vain asemat, joilla on kiekkoja (ei tyhjiä paneeleja).
-                          const kiekotNapautettavissa = kiekotKaytossa !== false && !isNaN(ampujaTulosNum) && !nimiMonesti.has(nimiAvaimeksi(ampuja.nimi))
-                            && (kiekot.kortit ? Boolean(asemanKiekot(kiekot.kortit, ampuja.nimi, s.numero)) : kiekotKaytossa === true);
+                          const kesken = keskenAsemat[s.numero] || null;
+                          const kiekotNapautettavissa = Boolean(kesken) || (kiekotKaytossa !== false && !isNaN(ampujaTulosNum) && nimiYksiselitteinen
+                            && (kiekot.kortit ? Boolean(asemanKiekot(kiekot.kortit, ampuja.nimi, s.numero)) : kiekotKaytossa === true));
                           const Solu = kiekotNapautettavissa ? 'button' : 'div';
                           return (
                             <Solu
@@ -508,18 +536,29 @@ export default function HenkiloTulokset({ rawCsv, speksitCsv, rawRows, parsedSpe
                                 avattu === s.numero && 'border-slate-700 ring-1 ring-slate-700'
                               )}
                             >
-                              <div className="text-[10px] text-slate-500">S{s.numero}</div>
+                              <div className="flex items-center gap-0.5 text-[10px] text-slate-500">
+                                {kesken && !kesken.valmis && (
+                                  <span
+                                    aria-hidden="true"
+                                    className="inline-block h-1.5 w-1.5 rounded-full bg-[hsl(var(--status-live))] animate-pulse motion-reduce:animate-none"
+                                  />
+                                )}
+                                S{s.numero}
+                              </div>
                               <div
+                                title={kesken ? keskenTeksti(kesken, tx) : undefined}
                                 className={cn(
                                   'text-sm font-bold',
-                                  onkoMaksimiOsuma
+                                  kesken
+                                    ? 'italic text-slate-400'
+                                    : onkoMaksimiOsuma
                                     ? 'text-[hsl(var(--score-best-fg))]'
                                     : onkoToiseksiParasOsuma
                                       ? 'text-[hsl(var(--score-second-fg))]'
                                       : 'text-slate-900'
                                 )}
                               >
-                                {s.tulos}
+                                {kesken ? kesken.osumat : s.tulos}
                               </div>
                             </Solu>
                           );
@@ -530,6 +569,7 @@ export default function HenkiloTulokset({ rawCsv, speksitCsv, rawRows, parsedSpe
                           asema={avattu}
                           tulos={avatunTulos}
                           kiekot={avatunKiekot}
+                          kesken={avatunKesken}
                           tila={kiekot.tila}
                           tx={tx}
                         />
@@ -547,13 +587,17 @@ export default function HenkiloTulokset({ rawCsv, speksitCsv, rawRows, parsedSpe
   );
 }
 
+const keskenTeksti = (kesken, tx) => (kesken.valmis
+  ? tx.stageCardDone
+  : tx.stageInProgressShots.replace('{ammuttu}', kesken.ammuttu).replace('{kiekkoja}', kesken.kiekkoja));
+
 const kiekkoRyhmat = ({ merkit, compak }) => (compak
   ? Array.from({ length: Math.ceil(merkit.length / 5) }, (_, i) => ({ alku: i * 5, merkit: merkit.slice(i * 5, i * 5 + 5) }))
   : [{ alku: 0, merkit }]);
 
 // Aseman kiekot ryhmäpuhelimen tai Compak-kirjauslaitteen kortilta: X osuma, 0 ohi. Jos taulukon tulos on eri kuin kortin osumat
 // (esim. tulos korjattu paperikortilta), molemmat näytetään. Keskeneräinen kortti, jolla on tulos, jatkui paperilla.
-function AsemanKiekot({ asema, tulos, kiekot, tila, tx }) {
+function AsemanKiekot({ asema, tulos, kiekot, kesken, tila, tx }) {
   const tulosNum = Number.parseInt(tulos, 10);
   return (
     <div className="mt-2 rounded border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-2 text-sm" aria-live="polite">
@@ -584,6 +628,7 @@ function AsemanKiekot({ asema, tulos, kiekot, tila, tx }) {
           </div>
           <div className="mt-1 text-xs text-slate-500">
             {kiekot.osumat} / {kiekot.merkit.length}
+            {kesken && ` · ${keskenTeksti(kesken, tx)}`}
             {!Number.isNaN(tulosNum) && (kiekot.merkit.includes('-')
               ? ` · ${tx.shotsPaper.replace('{tulos}', tulosNum)}`
               : tulosNum !== kiekot.osumat && ` · ${tx.shotsDiffer.replace('{tulos}', tulosNum)}`)}
