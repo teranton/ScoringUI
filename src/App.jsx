@@ -69,6 +69,20 @@ const LiveLayoutit = lazy(() => import('./LiveLayoutit'));
 // jälkeen eikä React.lazy ehdi renderöidä ensimmäisellä kerralla.
 const ladatutModuulit = {};
 
+// Esiladattu näkymä renderöidään suoraan moduulista: React.lazy keskeyttää ensimmäisen renderöinnin, vaikka pala
+// olisi jo ladattu, ja React 19 pidättää Suspensen sisällön näyttämistä noin 300 ms (Taulukko-välilehti oli hitaampi).
+// Valinta tehdään kerran avauksessa, ettei esilatauksen valmistuminen auki olevan laiskan näkymän aikana vaihda
+// komponenttia (se aloittaisi näkymän alusta: suodatin, järjestys ja koko näyttö nollautuisivat).
+function esiladattuNakyma(avain, Laiska) {
+  return function EsiladattuNakyma(props) {
+    const [Nakyma] = useState(() => ladatutModuulit[avain]?.default || Laiska);
+    return <Nakyma {...props} />;
+  };
+}
+const Taulukko = esiladattuNakyma('taulukko', HenkiloTaulukko);
+const Aikataulu = esiladattuNakyma('aikataulu', AikatauluNakyma);
+const RyhmaAikataulu = esiladattuNakyma('ryhmaAikataulu', AikatauluRyhmaNakyma);
+
 function statusToBadgeVariant(status) {
   if (status === 'kaynnissa') return 'ongoing';
   if (status === 'tauolla') return 'paused';
@@ -662,7 +676,7 @@ export default function App() {
           {aktiivinenSivu === 'taulukko' && onkoTaulukkoSallittu && nykyisenKisanData && (
             <NakymaVirheRaja tx={tx}>
             <Suspense fallback={<IlmoitusLaatikko>{tx.loadingView}</IlmoitusLaatikko>}>
-            <HenkiloTaulukko
+            <Taulukko
               data={nykyisenKisanData}
               parsedRows={nykyisenKisanParsitutRivit}
               parsedSpeksit={nykyisenKisanSpeksit}
@@ -714,7 +728,7 @@ export default function App() {
                 <NakymaVirheRaja tx={tx} key={valittuAikatauluCsv.key}>
                 <Suspense fallback={<IlmoitusLaatikko>{tx.loadingView}</IlmoitusLaatikko>}>
                 {kaytaRyhmaAikatauluNakymaa ? (
-                  <AikatauluRyhmaNakyma
+                  <RyhmaAikataulu
                     rawCsv={valittuAikatauluCsv?.raw || ''}
                     locale={locale}
                     sponsorLogos={kisanSponsorit}
@@ -723,7 +737,7 @@ export default function App() {
                     competitionStartDate={valittuKisa?.onkoTesti ? '' : (valittuKisa?.alkuPvm || '')}
                   />
                 ) : (
-                  <AikatauluNakyma
+                  <Aikataulu
                     rawCsv={valittuAikatauluCsv?.raw || ''}
                     locale={locale}
                     sponsorLogos={kisanSponsorit}
