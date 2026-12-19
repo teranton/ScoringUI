@@ -26,7 +26,8 @@ if (versiot.length === 0) versiot.push({ nimi: 'head', dist: 'dist' });
 
 const aineisto = luoAineisto();
 
-// Skenaariot: polku, milloin sivu on valmis, ja mahdollinen toimenpide avauksen jälkeen (mitataan erikseen).
+// Skenaariot: polku, milloin sivu on valmis, ja mahdollinen välilehden vaihto avauksen jälkeen (nappi ja milloin
+// vaihto on valmis, mitataan erikseen).
 const SKENAARIOT = [
   { nimi: 'etusivu', kuvaus: 'Etusivu (64 kisaa, 2 käynnissä)', polku: '/',
     valmis: (s) => s.getByText('Perf Sporting (käynnissä)').first().waitFor() },
@@ -34,16 +35,12 @@ const SKENAARIOT = [
     valmis: (s) => s.getByText(nimi(1)).first().waitFor() },
   { nimi: 'taulukko', kuvaus: 'Käynnissä: Taulukko (Sporting, 24 asemaa)', polku: '/#kisa-S1',
     valmis: (s) => s.getByText(nimi(1)).first().waitFor(),
-    toimi: async (s) => {
-      await s.getByRole('button', { name: 'Taulukko' }).click();
-      await s.locator('table').first().waitFor();
-    } },
+    nappi: (s) => s.getByRole('button', { name: 'Taulukko' }),
+    vaihdettu: (s) => s.locator('table').first().waitFor() },
   { nimi: 'radat-live', kuvaus: 'Käynnissä: Radat live (Compak, 6 rataa)', polku: '/#kisa-C1',
     valmis: (s) => s.getByRole('button', { name: 'Radat live' }).waitFor(),
-    toimi: async (s) => {
-      await s.getByRole('button', { name: 'Radat live' }).click();
-      await s.getByText('Rata 1', { exact: false }).first().waitFor();
-    } },
+    nappi: (s) => s.getByRole('button', { name: 'Radat live' }),
+    vaihdettu: (s) => s.getByText('Rata 1', { exact: false }).first().waitFor() },
   { nimi: 'paattynyt', kuvaus: 'Päättynyt: Tulokset (Sporting, 180 ampujaa)', polku: '/#kisa-P1',
     valmis: (s) => s.getByText(nimi(1)).first().waitFor() },
   { nimi: 'kirjaus', kuvaus: 'Mobiilikirjaus (kirjaus.html, ilman koodia)', polku: '/kirjaus.html',
@@ -102,10 +99,13 @@ async function ajaSkenaario(selain, palvelin, skenaario, { live }) {
     tehtavatMs: m1.TaskDuration * 1000,
     keko: m1.JSHeapUsedSize / 1024
   };
-  if (skenaario.toimi) {
+  if (skenaario.nappi) {
+    // Nappi haetaan ennen kellon käynnistystä: roolihaku laskee koko sivun saavutettavat nimet (iso sivu, satoja ms).
+    const nappi = await skenaario.nappi(sivu).elementHandle();
     const kohta = palvelin.loki.length;
     const t0 = performance.now();
-    await skenaario.toimi(sivu);
+    await nappi.click();
+    await skenaario.vaihdettu(sivu);
     tulos.toimiMs = performance.now() - t0;
     await hiljaista();
     // Välilehden omat lataukset (laiska JS-paketti, API-haut).
