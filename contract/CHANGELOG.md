@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Mobile entry reset: new optional `KISANSPEKSIT` key `MOBIILI_NOLLATTU` (written by ScoringLib's reset menu item).
+  Devices drop their local data when it changes, and saves from a device that hasn't seen it are refused (409).
+  Additive: sheets without the key behave as before.
+
 - Compak mobile entry reads `NRO` and `NIMI` from `OSALLISTUJAT+TULOKSET` when a layout is opened: shooters numbered above
   the timetable's highest number join the end of the layout's queue (late entries without editing `Aikataulu`).
   Additive: no sheet change.
