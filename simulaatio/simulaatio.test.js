@@ -191,3 +191,18 @@ for (const suurin of [false, true]) {
     assert.deepEqual(r.virheet, []);
   });
 }
+
+test('toimisto merkitsee vahingossa PERUTTU ampujalle, joka ampuu: laite pitää hänet, ja peruutuksen poisto palauttaa muut radat', async () => {
+  const r = await aja({ siemen: 19, ampujia: 30 }, [
+    { aika: 30 * MIN, kuvaus: 'väärä peruutus', toimi: async (sim) => {
+      // Ampuja, jonka kortti on kesken jollakin radalla.
+      const nro = sim.kisa.ampujat.map((a) => a.nro).find((n) => sim.kirjaajat.some((k) => /[XO]/.test(k.laite.tila.kortit[n]?.merkit || '')
+        && (k.laite.tila.kortit[n]?.merkit || '').includes('-')));
+      assert.ok(nro, 'ampuja, joka on kesken');
+      sim.vaaraNro = nro;
+      sim.vaaraPeruutus(nro);
+    } },
+    { aika: 36 * MIN, kuvaus: 'peruutus pois', toimi: async (sim) => sim.vaaraPeruutus(sim.vaaraNro, true) }
+  ]);
+  assert.deepEqual(r.virheet, []);
+});

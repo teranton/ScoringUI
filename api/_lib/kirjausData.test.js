@@ -193,6 +193,9 @@ test('lisaaMyohaiset: aikataulun ampuja, joka on pääsivulla PERUTTU, poistuu j
   assert.deepEqual(tulos.jono.map((a) => a.nro), [1, 3]);
   // Nimi jää numerolla lisäystä varten (peruutus voi olla virhe).
   assert.equal(tulos.nimet[2], 'B');
+  // Jo aloittanut jää jonoon (laitteella hänet merkitään keskeyttäneeksi, jos hän lähti).
+  const paa = [['NRO', 'Ilmoittautunut', 'NIMI'], ['1', '', 'A'], ['2', 'PERUTTU', 'B'], ['3', 'OK', 'C']];
+  assert.deepEqual(lisaaMyohaiset(tiedot, paa, { aloittaneet: new Set([2]) }).jono.map((a) => a.nro), [1, 2, 3]);
 });
 
 test('lisaaMyohaiset: otsikon NRO ja NIMI muualla kuin A ja C', () => {

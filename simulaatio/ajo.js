@@ -500,6 +500,14 @@ export class Simulaatio {
     this.kirjaa(`Toimisto perui ampujan ${nro}`);
   }
 
+  // Toimisto merkitsee vahingossa PERUTTU ampujalle, joka ampuu (tai poistaa merkinnän: pois). Totuus ei muutu: laitteen
+  // pitää pitää ampuja, jolla on jo merkintöjä radalla.
+  vaaraPeruutus(nro, pois = false) {
+    const paaRivi = this.taulukko.rivit('OSALLISTUJAT+TULOKSET').find((r, i) => i > 0 && Number(r[0]) === nro);
+    paaRivi[1] = pois ? false : 'PERUTTU';
+    this.kirjaa(`Toimisto ${pois ? 'poisti vahingossa tehdyn peruutuksen' : 'perui vahingossa'} ampujan ${nro}`);
+  }
+
   // Kilpailutoimisto poistaa saapumatta jääneen aikataulusta (nimen paikalle jää numero, tai tyhjä) ja merkitsee hänet
   // pääsivulla perutuksi (saapumisen Peru). Laitteet pudottavat hänet jonosta seuraavassa luvussa. Pelkkä aikataulusta
   // poisto ei riitä aikataulun suurimmalle numerolle: pääsivulla hän olisi myöhäinen (lisaaMyohaiset). peruttu: false

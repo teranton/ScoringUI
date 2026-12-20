@@ -44,9 +44,10 @@ export function laitteenNimi(laite, ua = (typeof navigator === 'undefined' ? '' 
 // Kortit: "nro.versio(36-kantainen).merkit[.tapahtumat]" alaviivalla erotettuna, merkeistä lopun ampumattomat (-) pois;
 // tapahtumat (tapahtumat.js) base64url-muodossa ('_' → '~', koska '_' erottaa kortit) vain, kun kortilla on niitä.
 // Linja: base64url-JSON. Vain lähettämättömät kortit, jotta QR-koodi pysyy luettavana.
-// Nollaus: vanhan laitteen näkemä kilpailutoimiston nollaus (MOBIILI_NOLLATTU, nollaus.js). Uusi laite ottaa sen, jottei sen
-// ensimmäinen avaus pidä siirrettyjä kortteja ja siirtoavainta vanhoina testitietoina; ilman sitä (vanhempi linkki, tai vanha
-// laite ei nähnyt viimeisintä nollausta) avaus poistaa ne, kuten vanhalta laitteelta itseltään.
+// Nollaus: vanhan laitteen näkemä kilpailutoimiston nollaus (MOBIILI_NOLLATTU, nollaus.js), aina mukana (tyhjä = ei nähty).
+// Uusi laite ottaa sen, jottei sen ensimmäinen avaus pidä siirrettyjä kortteja ja siirtoavainta vanhoina testitietoina; jos
+// vanha laite ei nähnyt viimeisintä nollausta, avaus poistaa ne, kuten vanhalta laitteelta itseltään. Vanhemman version
+// linkissä ei ole n:ää: uusi laite pitää silloin oman nähdyn nollauksensa.
 
 const base64url = (teksti) => btoa(String.fromCharCode(...new TextEncoder().encode(teksti)))
   .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -59,7 +60,7 @@ export function siirtoLinkki({ perus, koodi, haltija, kortit, linja, nollaus }) 
   const osat = [`k=${koodi}`, `h=${haltija}`];
   if (c) osat.push(`c=${c}`);
   if (linja) osat.push(`t=${base64url(JSON.stringify(linja))}`);
-  if (nollaus) osat.push(`n=${encodeURIComponent(nollaus)}`);
+  osat.push(`n=${encodeURIComponent(nollaus || '')}`);
   return `${perus}#${osat.join('&')}`;
 }
 
@@ -88,7 +89,7 @@ export function lueSiirto(hash, kohteita = 25) {
   } catch {
     linja = null;
   }
-  const nollaus = String(p.get('n') || '').trim().slice(0, 40);
+  const nollaus = p.has('n') ? String(p.get('n')).trim().slice(0, 40) : null;
   return { koodi, siirto: { haltija, kortit, linja, nollaus } };
 }
 
@@ -104,7 +105,7 @@ export function yhdistaSiirto(tila, siirto) {
   // Laitteen oma vanha avain pois: rata otetaan siirtoavaimella, ei mahdollisesti vanhentuneella avaimella.
   return {
     ...otaLinja(tila, siirto.linja), kortit, haltija: null, siirtoAvain: siirto.haltija, luovutettu: false, korvattu: null,
-    nollaus: siirto.nollaus || ''
+    nollaus: siirto.nollaus ?? (tila.nollaus || '')
   };
 }
 

@@ -29,7 +29,8 @@ test('tavallinen ratalinkki ei ole siirto; rikkinäiset osat ohitetaan', () => {
   const { siirto } = lueSiirto('#k=v1.a.b&h=h1.1.x&c=0.5.X_2.zz.XQ_4.5.X&t=%%%');
   assert.deepEqual(siirto.kortit, [{ nro: 4, versio: 5, merkit: 'X'.padEnd(25, '-') }]);
   assert.equal(siirto.linja, null);
-  assert.equal(siirto.nollaus, '');
+  // Vanhemman version linkki: ei n:ää.
+  assert.equal(siirto.nollaus, null);
 });
 
 test('siirron yhdistäminen: uudempi versio voittaa, siirretyt lähetetään, linja tulee mukaan', () => {
@@ -46,8 +47,11 @@ test('siirron yhdistäminen: uudempi versio voittaa, siirretyt lähetetään, li
   assert.equal(uusi.siirtoAvain, 'h1.2.x');
   assert.equal(uusi.luovutettu, false);
   assert.equal(uusi.haltija, null);
-  // Vanhan laitteen näkemä nollaus tulee mukaan, joten uuden laitteen avaus ei poista siirrettyjä kortteja.
+  // Vanhan laitteen näkemä nollaus tulee mukaan, joten uuden laitteen avaus ei poista siirrettyjä kortteja. Ilman n:ää
+  // (vanhempi versio) laite pitää omansa; tyhjä n = vanha laite ei nähnyt nollausta.
   assert.equal(uusi.nollaus, '');
+  assert.equal(yhdistaSiirto({ ...tila, nollaus: 'x' }, { haltija: 'h1.2.x', kortit: [], linja: null, nollaus: null }).nollaus, 'x');
+  assert.equal(yhdistaSiirto({ ...tila, nollaus: 'x' }, { haltija: 'h1.2.x', kortit: [], linja: null, nollaus: '' }).nollaus, '');
   assert.equal(yhdistaSiirto(tila, { haltija: 'h1.2.x', kortit: [], linja: null, nollaus: '2026-12-21 18:05:00' }).nollaus, '2026-12-21 18:05:00');
 });
 

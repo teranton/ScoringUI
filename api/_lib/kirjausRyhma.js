@@ -121,7 +121,7 @@ export const asemaJako = (layout) => layout.asemat.map((a) => a.kohteita).join('
 // jo kirjatun korttinsa (peruutus voi olla virhe, joka korjataan).
 export function ryhmanAmpujat(rivit, ryhma, ryhmaKoko = OLETUS_RYHMAKOKO, { perututMukana = false } = {}) {
   return [...ampujienRyhmat(rivit, ryhmaKoko)].filter(([, a]) => a.ryhma === ryhma && (perututMukana || !a.peruttu))
-    .map(([nro, a]) => ({ nro, nimi: a.nimi })).sort((a, b) => a.nro - b.nro);
+    .map(([nro, a]) => ({ nro, nimi: a.nimi, ...(perututMukana && a.peruttu ? { peruttu: true } : {}) })).sort((a, b) => a.nro - b.nro);
 }
 
 // Ryhmäkoko KISANSPEKSIT-avaimesta AIKATAULURYHMAKOKO (luku), muuten oletus.

@@ -63,7 +63,7 @@ test('ryhmän ampujat: Ryhmä-sarake, muuten numero / ryhmäkoko; vapaa paikka o
   // PERUTTU (Ilmoittautunut, muuten MAKSU) jää pois ryhmästä; tallennuksen tarkistus ottaa hänet mukaan.
   const perutut = [['NRO', 'MAKSU', 'NIMI'], ['4', 'PERUTTU', 'Dahl D'], ['5', '', 'Ek E']];
   assert.deepEqual(ryhmanAmpujat(perutut, 2, 3), [{ nro: 5, nimi: 'Ek E' }]);
-  assert.deepEqual(ryhmanAmpujat(perutut, 2, 3, { perututMukana: true }).map((a) => a.nro), [4, 5]);
+  assert.deepEqual(ryhmanAmpujat(perutut, 2, 3, { perututMukana: true }), [{ nro: 4, nimi: 'Dahl D', peruttu: true }, { nro: 5, nimi: 'Ek E' }]);
   // Muotoiltu ("Ryhmä 2") ja muotoilematon (2) Ryhmä antavat saman ryhmän.
   const muotoiltu = [['NRO', 'Ryhmä', 'NIMI'], ['1', 'Ryhmä 2', 'Aalto A'], [2, 2, 'Berg B'], ['3', '2,00', 'Ek E']];
   assert.deepEqual(ryhmanAmpujat(muotoiltu, 2, 3).map((a) => a.nro), [1, 2, 3]);
