@@ -187,6 +187,17 @@ test('lisaaMyohaiset: aikataulun suurinta numeroa suuremmat pääsivulta jonon p
   assert.equal(lisaaMyohaiset(tiedot, []), tiedot);
 });
 
+test('lisaaMyohaiset: aikataulun ampuja, joka on pääsivulla PERUTTU, poistuu jonosta', () => {
+  const tiedot = { kaista: 1, jono: [{ nro: 1, nimi: 'A' }, { nro: 2, nimi: 'B' }, { nro: 3, nimi: 'C' }], nimet: { 1: 'A', 2: 'B', 3: 'C' } };
+  const tulos = lisaaMyohaiset(tiedot, [['NRO', 'Ilmoittautunut', 'NIMI'], ['1', '', 'A'], ['2', 'PERUTTU', 'B'], ['3', 'OK', 'C']]);
+  assert.deepEqual(tulos.jono.map((a) => a.nro), [1, 3]);
+  // Nimi jää numerolla lisäystä varten (peruutus voi olla virhe).
+  assert.equal(tulos.nimet[2], 'B');
+  // Jo aloittanut jää jonoon (laitteella hänet merkitään keskeyttäneeksi, jos hän lähti).
+  const paa = [['NRO', 'Ilmoittautunut', 'NIMI'], ['1', '', 'A'], ['2', 'PERUTTU', 'B'], ['3', 'OK', 'C']];
+  assert.deepEqual(lisaaMyohaiset(tiedot, paa, { aloittaneet: new Set([2]) }).jono.map((a) => a.nro), [1, 2, 3]);
+});
+
 test('lisaaMyohaiset: otsikon NRO ja NIMI muualla kuin A ja C', () => {
   const tiedot = { kaista: 1, jono: [{ nro: 1, nimi: 'A' }], nimet: { 1: 'A' } };
   const tulos = lisaaMyohaiset(tiedot, [['Sija', 'NIMI', 'NRO'], ['', 'A', '1'], ['', 'Uusi U', '2']]);

@@ -152,8 +152,11 @@ async function avaa(request, { sheetId, sarake, voimassaAsti }, { laite, haltija
     .map((k, i) => ({ nimi: k.todellinen, rivit: arvot[i], pyydetty: k.pyydetty }))
     .filter((k) => k.pyydetty !== 'KISANSPEKSIT');
   const ratojaPaivassa = Number.parseInt(speksiArvo(speksit, 'LAYOUT/PÄIVÄ'), 10) || 0;
-  const tiedot = lisaaMyohaiset(radanJono({ aikataulut, sarake, ratojaPaivassa }), paaRivit);
   const kortit = (korttiRivit || []).map(lueKorttiRivi).filter((k) => k && k.versio > 0);
+  // PERUTTU pääsivulla poistaa ampujan jonosta, paitsi jos hänellä on jo merkintöjä tällä radalla (peruutus voi olla virhe;
+  // kesken jättänyt merkitään laitteella keskeyttäneeksi).
+  const aloittaneet = new Set(kortit.filter((k) => /[XO]/.test(k.merkit || '')).map((k) => k.nro));
+  const tiedot = lisaaMyohaiset(radanJono({ aikataulut, sarake, ratojaPaivassa }), paaRivit, { aloittaneet });
   const rivi = lueLaiteRivi((laiteRivit || [])[0]);
   const julkinen = julkinenHaltija(rivi, laite);
 
@@ -415,10 +418,10 @@ const ryhmaKorttiAlue = (nimi, nro) => `${valilehtiAlue(nimi)}!A${nro + 1}:${RYH
 const ryhmanTunnus = (k) => `${k.layout}:${k.nro}`;
 
 // Ryhmän perustiedot pääsivun ja KISANSPEKSIT-välilehden arvoista: { layoutit, ampujat } tai { virhe }.
-function ryhmanTiedot(paaRivit, speksit, ryhma) {
+function ryhmanTiedot(paaRivit, speksit, ryhma, valinnat) {
   const { layoutit, virhe } = lueLayoutit(speksit);
   if (virhe) return { virhe };
-  return { layoutit, ampujat: ryhmanAmpujat(paaRivit, ryhma, ryhmaKoko(speksit)) };
+  return { layoutit, ampujat: ryhmanAmpujat(paaRivit, ryhma, ryhmaKoko(speksit), valinnat) };
 }
 
 function perusValilehdet(meta) {
@@ -447,7 +450,8 @@ async function avaaRyhma(request, { sheetId, ryhma, voimassaAsti }, { laite, hal
   // muotoilemattomina (13-numeroinen VERSIO; rivi = NRO + 1).
   const [paaRivit, speksit, ...aikatauluRivit] = await batchGet(request, sheetId,
     [perus.paa, perus.speksit, ...aikataulut].map(valilehtiAlue), 'FORMATTED_VALUE');
-  const tiedot = ryhmanTiedot(paaRivit, speksit, ryhma);
+  // Perututkin luetaan: ampuja, jolla on jo merkintöjä, jää ryhmään (alla).
+  const tiedot = ryhmanTiedot(paaRivit, speksit, ryhma, { perututMukana: true });
   if (tiedot.virhe) return laheta(res, 409, { error: tiedot.virhe });
   const { layoutit, ampujat } = tiedot;
   const vuorot = ryhmanVuorot(aikataulut.map((nimi, i) => ({ nimi, rivit: aikatauluRivit[i] })), layoutit, ryhma);
@@ -471,13 +475,16 @@ async function avaaRyhma(request, { sheetId, ryhma, voimassaAsti }, { laite, hal
   });
   const rivi = lueLaiteRivi(haltijaTab ? (omat[luettavat.length] || [])[0] : null, { ryhma: true });
   const julkinen = julkinenHaltija(rivi, laite);
+  // Peruttu (PERUTTU pääsivulla) pois ryhmästä, paitsi jos hänellä on jo merkintöjä.
+  const merkinneet = new Set(kortit.filter((k) => /[XO]/.test(k.merkit || '')).map((k) => k.nro));
+  const naytettavat = ampujat.filter((a) => !a.peruttu || merkinneet.has(a.nro)).map(({ nro, nimi }) => ({ nro, nimi }));
 
   return laheta(res, 200, {
     // Kilpailutoimiston viimeisin nollaus: laite, joka ei ole nähnyt sitä, poistaa paikalliset tietonsa (src/kirjaus/nollaus.js).
     nollattu: kirjauksenNollaus(speksit),
     kisa: meta.otsikko,
     ryhma,
-    ampujat,
+    ampujat: naytettavat,
     layoutit: layoutit.map((l) => ({ ...l, ...(vuorot[l.nro] || {}) })),
     kortit,
     hairioRaja: hairioRaja(speksiArvo(speksit, 'TOIMINTAHAIRIOT'), speksiArvo(speksit, 'KILPAILUTYYPPI')),
@@ -507,11 +514,11 @@ async function avaaLayout(request, { sheetId, sarake, voimassaAsti }, { laite, h
   if (!layout) return laheta(res, 409, { error: `Layoutia ${sarake} ei ole kisan asetuksissa` });
   if (!layout.compak) return laheta(res, 409, { error: 'Layoutkoodi ryhmittäin toimii vain Compakissa (25 kiekon layout, KILPAILUTYYPPI COMPAK)' });
   const kaikki = ampujienRyhmat(paaRivit, ryhmaKoko(speksit));
-  const ampujatRyhmalle = (ryhma) => [...kaikki].filter(([, a]) => a.ryhma === ryhma).map(([nro, a]) => ({ nro, nimi: a.nimi }))
+  // Peruttu (PERUTTU pääsivulla) ei ole ryhmässä, paitsi jos hänellä on jo merkintöjä tällä layoutilla (merkinneet, alla);
+  // tallennuksen tarkistus (layoutinJasenyys) hyväksyy hänen korttinsa.
+  const merkinneet = new Set();
+  const ampujatRyhmalle = (ryhma) => [...kaikki].filter(([nro, a]) => a.ryhma === ryhma && (!a.peruttu || merkinneet.has(nro))).map(([nro, a]) => ({ nro, nimi: a.nimi }))
     .sort((a, b) => a.nro - b.nro);
-  const ryhmat = layoutinRyhmat(aikataulut.map((nimi, i) => ({ nimi, rivit: aikatauluRivit[i] })), layoutit, sarake)
-    .map((r) => ({ ...r, ampujat: ampujatRyhmalle(r.ryhma) }));
-
   const korttiTab = etsiValilehti(meta, layoutValilehti(sarake));
   const laiteTab = etsiValilehti(meta, kohde.tab);
   const [kortitRivit, laiteRivit] = await batchGet(request, sheetId, [
@@ -528,6 +535,9 @@ async function avaaLayout(request, { sheetId, sarake, voimassaAsti }, { laite, h
       });
     }
   });
+  for (const k of kortit) if (/[XO]/.test(k.merkit || '')) merkinneet.add(k.nro);
+  const ryhmat = layoutinRyhmat(aikataulut.map((nimi, i) => ({ nimi, rivit: aikatauluRivit[i] })), layoutit, sarake)
+    .map((r) => ({ ...r, ampujat: ampujatRyhmalle(r.ryhma) }));
   const laiteRivi = (nro) => lueLaiteRivi((laiteRivit || [])[nro], { ryhma: true });
   const rivi = laiteRivi(sarake);
   const julkinen = julkinenHaltija(rivi, laite);
@@ -611,7 +621,7 @@ async function korvatunRyhmaTallennus(request, sheetId, kohde, tabit, laite, kor
 function ryhmanJasenyys(ryhma) {
   return {
     tiedot: (paaRivit, speksit) => {
-      const t = ryhmanTiedot(paaRivit, speksit, ryhma);
+      const t = ryhmanTiedot(paaRivit, speksit, ryhma, { perututMukana: true });
       return t.virhe ? t : { layoutit: t.layoutit, jasenet: new Map(t.ampujat.map((a) => [a.nro, { nimi: a.nimi, ryhma }])) };
     },
     eiJasen: `EI RYHMÄSSÄ ${ryhma}`
