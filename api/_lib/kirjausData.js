@@ -4,6 +4,20 @@
 export { MAKS_NRO, jasennaRataruudukko, lisaaMyohaiset, puhdasTeksti, radanJono, speksiArvo, tarkistaLinja } from '../../src/utils/radanJono.js';
 import { MAKS_NRO, puhdasTeksti } from '../../src/utils/radanJono.js';
 import { normalisoi, onkoTapahtumat } from '../../src/kirjaus/tapahtumat.js';
+import { speksiArvo as speksinArvo } from '../../src/utils/radanJono.js';
+
+// Kilpailutoimiston nollaus (ScoringLibin 📱 Mobiilikirjaus › Tyhjennä mobiilikirjauksen tiedot): KISANSPEKSIT
+// MOBIILI_NOLLATTU on nollauksen aika tekstinä. Laite, joka ei ole nähnyt viimeisintä nollausta, ei saa tallentaa
+// (sen vanhat testikortit palaisivat), vaan poistaa paikalliset tietonsa ja avaa radan uudelleen (src/kirjaus/nollaus.js).
+export const NOLLAUS_AVAIN = 'MOBIILI_NOLLATTU';
+export const kirjauksenNollaus = (speksit) => puhdasTeksti(speksinArvo(speksit || [], NOLLAUS_AVAIN), 40);
+export const laitteenNollaus = (runko) => (typeof runko?.nollaus === 'string' ? runko.nollaus.trim().slice(0, 40) : '');
+// Tallennus torjutaan, jos taulukko on nollattu eikä laite ole nähnyt samaa nollausta. null = saa tallentaa.
+export function nollauksenEste(speksit, nollaus) {
+  const nollattu = kirjauksenNollaus(speksit);
+  if (!nollattu || nollattu === nollaus) return null;
+  return { status: 409, body: { error: 'Kirjaus on nollattu kilpailutoimistossa: laitteen aiemmat tiedot poistetaan.', nollattu } };
+}
 
 export const KOHTEITA = 25;
 export const AIKATAULU_VALILEHDET = ['Aikataulu', 'Aikataulu La', 'Aikataulu Su'];
@@ -143,6 +157,7 @@ export function tarkistaTallennus(runko) {
   return {
     laite,
     haltija,
+    nollaus: laitteenNollaus(runko),
     kortit: kortit.map((k) => ({ nro: k.nro, nimi: nimi(k.nimi), merkit: k.merkit, versio: k.versio, 
       // Puuttuva kenttä (sovellus ennen tapahtumia) = taulukon tapahtumat ennallaan (api/kirjaus.js).
       tapahtumat: k.tapahtumat === undefined ? undefined : normalisoi(k.tapahtumat) })),

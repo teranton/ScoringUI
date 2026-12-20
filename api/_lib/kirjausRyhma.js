@@ -3,7 +3,7 @@
 // Samat säännöt kuin ScoringLibin tuloskorttien täytössä (ScoreCardFill.readSquads, readLayouts, squadRounds), joten
 // puhelin näyttää saman ryhmän ja samat asemat kuin paperikortti. Ei Google-kutsuja (kirjausRyhma.test.js).
 import { normalisoiAsetus } from '../../src/utils/kisaAsetukset.js';
-import { MAKS_NRO, puhdasTeksti, speksiArvo } from './kirjausData.js';
+import { MAKS_NRO, laitteenNollaus, puhdasTeksti, speksiArvo } from './kirjausData.js';
 import { normalisoi, onkoTapahtumat } from '../../src/kirjaus/tapahtumat.js';
 import { jasennaOhjelma } from '../../src/kirjaus/linja.js';
 
@@ -312,6 +312,7 @@ export function tarkistaRyhmaTallennus(runko, onLaitetunnus) {
   return {
     laite,
     haltija,
+    nollaus: laitteenNollaus(runko),
     kortit: kortit.map((k) => ({
       layout: k.layout, nro: k.nro, merkit: k.merkit, versio: k.versio, hyvaksytty: k.hyvaksytty || null,
       kuitatut: [...new Set((k.kuitatut || []).map((x) => x.trim()).filter(Boolean))], ...(k.jako ? { jako: k.jako } : {}),
