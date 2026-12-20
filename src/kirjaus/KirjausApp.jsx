@@ -858,7 +858,9 @@ function RataNakyma({ koodi, onVaihda, locale = 'fi' }) {
     haltija: tila.haltija,
     kortit: lahettamattomat(tila.kortit, Infinity),
     // Linja aina mukana: uusi laite ei tunne taulukon linjaa ennen kuin se on ottanut radan.
-    linja: linjaTilasta(tila)
+    linja: linjaTilasta(tila),
+    // Nähty nollaus: uuden laitteen avaus ei poista siirrettyjä kortteja (haltija.js).
+    nollaus: tila.nollaus || ''
   });
 
   // Rata ei ole tällä laitteella: korvattu, luovutettu tai toisen laitteen käytössä.

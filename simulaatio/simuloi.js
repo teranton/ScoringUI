@@ -1,5 +1,6 @@
 // Satunnaiset kisasimulaatiot komentoriviltä: jokaisella siemenellä oma kisa ja oma häiriöyhdistelmä (verkkokatkot,
-// PIN-vaihdot, luovutukset, QR-siirrot, paperi, keskeytykset, Googlen virheet, kadonneet vastaukset, kellojen erot).
+// PIN-vaihdot, luovutukset, QR-siirrot, paperi, keskeytykset, saapumatta jääneet, myöhäiset, testiajo ja nollaus,
+// Googlen virheet, kadonneet vastaukset, kellojen erot).
 // Virheellinen ajo tulostaa siemenen, jolla sen voi toistaa.
 //   npm run simuloi -- --siemenet 1-50 [--radat 2] [--ampujia 24] [--kierroksia 1] [--kirjureita 1] [--raportti]
 // --joulukisa: NoSA:n joulukisa (Compak ryhmittäin, layoutin puhelin, simulaatio/joulukisa.js ja ryhmittain.js).
@@ -32,7 +33,7 @@ export function satunnainenKasikirjoitus(siemen, radat, kesto = 70 * MIN) {
     let aika = 5 * MIN + Math.floor(rnd() * 10 * MIN);
     const maara = Math.floor(rnd() * 3);
     for (let n = 0; n < maara && aika < kesto; n++) {
-      const tyyppi = valitse(['verkko', 'pin', 'pin-vaarin', 'luovutus', 'qr', 'paperi', 'keskeytys']);
+      const tyyppi = valitse(['verkko', 'pin', 'pin-vaarin', 'luovutus', 'qr', 'paperi', 'keskeytys', 'ohitus']);
       const t = aika;
       if (tyyppi === 'verkko') {
         const pituus = Math.floor((2 + rnd() * 20) * MIN);
@@ -59,6 +60,21 @@ export function satunnainenKasikirjoitus(siemen, radat, kesto = 70 * MIN) {
         kasikirjoitus.push({ aika: t, kuvaus: `rata ${s} paperille`, toimi: async (sim) => sim.paperille(s, { lisaa }) });
         kasikirjoitus.push({ aika: t + pituus, kuvaus: `rata ${s} mobiiliin`, toimi: async (sim) => sim.mobiiliin(s) });
         aika += pituus;
+      } else if (tyyppi === 'ohitus') {
+        // Seuraava ampuja ei saapunut: kirjaaja ohittaa hänet, toimisto poistaa hänet aikataulusta minuutin päästä.
+        kasikirjoitus.push({ aika: t, kuvaus: `rata ${s} ohittaa seuraavan`, toimi: async (sim) => {
+          if (!sim.kirjaajat[s - 1].laite.voiKirjata()) return;
+          try {
+            const nro = sim.ohitaSeuraava(s);
+            sim.poistettavat = [...(sim.poistettavat || []), nro];
+          } catch {
+            // Ei ohitettavaa (radan loppu).
+          }
+        } });
+        kasikirjoitus.push({ aika: t + MIN, kuvaus: 'toimisto poistaa ohitetut aikataulusta', toimi: async (sim) => {
+          for (const nro of sim.poistettavat || []) sim.poisAikataulusta(nro);
+          sim.poistettavat = [];
+        } });
       } else if (tyyppi === 'keskeytys') {
         kasikirjoitus.push({
           aika: t, kuvaus: `rata ${s} ampuja keskeyttää`,
@@ -71,6 +87,41 @@ export function satunnainenKasikirjoitus(siemen, radat, kesto = 70 * MIN) {
       kuvaukset.push(`${Math.round(t / MIN)} min: rata ${s} ${tyyppi}`);
       aika += Math.floor((3 + rnd() * 15) * MIN);
     }
+  }
+  // Kilpailutoimisto: myöhäinen (tai peruttu myöhäinen) ja saapumatta jäänyt poistetaan aikataulusta.
+  for (const tyyppi of ['myohainen', 'myohainen-peruttu', 'pois-aikataulusta']) {
+    if (rnd() >= 0.3) continue;
+    const t = Math.floor((3 + rnd() * 30) * MIN);
+    kasikirjoitus.push({ aika: t, kuvaus: `toimisto: ${tyyppi}`, toimi: async (sim) => {
+      if (tyyppi === 'myohainen') sim.myohainen();
+      else if (tyyppi === 'myohainen-peruttu') sim.myohainen({ peruttu: true });
+      else {
+        try {
+          sim.poisAikataulusta(sim.kaukanaJonossa());
+        } catch {
+          // Kaikki jo aloittaneet tai lähellä vuoroaan.
+        }
+      }
+    } });
+    kuvaukset.push(`${Math.round(t / MIN)} min: ${tyyppi}`);
+  }
+  // Testiajo ennen kisaa ja nollaus: kaikki edellä siirtyy 8 min myöhemmäksi. Testin aikana radan 1 laite voi hajota
+  // lähettämättömine kortteineen (palaa myöhemmin tai ei koskaan).
+  if (rnd() < 0.3) {
+    for (const k of kasikirjoitus) k.aika += 8 * MIN;
+    const rikki = rnd() < 0.6;
+    const palaa = rnd() < 0.7 ? Math.floor((2 + rnd() * 40) * MIN) : null;
+    const uudelleenkaynnistys = rnd() < 0.5;
+    kasikirjoitus.push(
+      ...(rikki ? [
+        { aika: 2 * MIN, kuvaus: 'testi: rata 1 ilman verkkoa', toimi: async (sim) => sim.verkko(1, false) },
+        { aika: 3 * MIN, kuvaus: 'testi: rata 1 PIN-vaihto', toimi: async (sim) => sim.vaihdaPinilla(1, { palaaMs: palaa, uudelleenkaynnistys }) }
+      ] : []),
+      { aika: 4 * MIN, kuvaus: 'testiajo päättyy', toimi: async (sim) => sim.tauko(true) },
+      { aika: 5 * MIN, kuvaus: 'nollaus', toimi: async (sim) => sim.nollaa() },
+      { aika: 7 * MIN, kuvaus: 'kisa alkaa', toimi: async (sim) => sim.tauko(false) }
+    );
+    kuvaukset.unshift(`testiajo ja nollaus${rikki ? `, testilaite rikki (palaa ${palaa === null ? 'ei' : `${Math.round(palaa / MIN)} min`})` : ''}`);
   }
   const asetukset = {
     googleVirheet: rnd() < 0.5 ? { kiintio: rnd() * 0.03, palvelin: rnd() * 0.03 } : {},
@@ -90,7 +141,7 @@ export function satunnainenJoulukisa(siemen) {
   let aika = 18 * 60 + Math.floor(rnd() * 60);
   const maara = Math.floor(rnd() * 4);
   for (let n = 0; n < maara && aika < 21 * 60 + 40; n++) {
-    const tyyppi = valitse(['verkko', 'verkko', 'pin', 'pin-vaarin', 'luovutus', 'keskeytys']);
+    const tyyppi = valitse(['verkko', 'verkko', 'pin', 'pin-vaarin', 'luovutus', 'keskeytys', 'ei-saapunut', 'pois-paasivulta', 'myohainen']);
     const t = aika;
     if (tyyppi === 'verkko') {
       const pituus = 2 + Math.floor(rnd() * 30);
@@ -106,6 +157,23 @@ export function satunnainenJoulukisa(siemen) {
       aika += 2;
     } else if (tyyppi === 'luovutus') {
       kasikirjoitus.push({ aika: t, kuvaus: 'luovutus', toimi: async (sim) => sim.luovuta() });
+    } else if (tyyppi === 'ei-saapunut' || tyyppi === 'pois-paasivulta') {
+      // Ampuja ryhmästä, joka ei ole vielä aloittanut: kirjaaja merkitsee keskeyttäneeksi tai toimisto poistaa pääsivulta.
+      kasikirjoitus.push({ aika: t, kuvaus: tyyppi, toimi: async (sim) => {
+        const ehdokkaat = sim.kisa.ryhmat.filter((r) => r.alku[1] > sim.kisaMin() + 5)
+          .flatMap((r) => r.ampujat).filter((a) => !sim.keskeyttaneet.has(a.nro));
+        if (ehdokkaat.length === 0) return;
+        const nro = ehdokkaat[Math.floor(sim.rnd() * ehdokkaat.length)].nro;
+        if (tyyppi === 'ei-saapunut') sim.eiSaapunut(nro);
+        else sim.poisPaasivulta(nro);
+      } });
+    } else if (tyyppi === 'myohainen') {
+      // Vapaalle paikalle (33 tai 36, ryhmä 6), kun ryhmä ei ole vielä aloittanut RATA 1:tä.
+      kasikirjoitus.push({ aika: t, kuvaus: 'myöhäinen vapaalle paikalle', toimi: async (sim) => {
+        const ryhma = sim.kisa.ryhmat.find((r) => r.ryhma === 6);
+        const vapaa = sim.kisa.ampujat.find((a) => a.vapaa && Math.ceil(a.nro / 6) === 6);
+        if (vapaa && ryhma.alku[1] > sim.kisaMin() + 5) sim.myohainenVapaalle(vapaa.nro);
+      } });
     } else {
       kasikirjoitus.push({
         aika: t, kuvaus: 'ampuja keskeyttää',
@@ -117,6 +185,22 @@ export function satunnainenJoulukisa(siemen) {
     }
     kuvaukset.push(`${kello(t)} ${tyyppi}`);
     aika += 5 + Math.floor(rnd() * 40);
+  }
+  // Testiajo 17.50–17.55 ja nollaus 17.56; testipuhelin voi jäädä ilman verkkoa (palaa ennen kisaa) tai hajota.
+  if (rnd() < 0.3) {
+    const tapa = valitse(['ok', 'palaa', 'rikki']);
+    const palaa = rnd() < 0.7 ? Math.floor((5 + rnd() * 120) * MIN) : null;
+    const uudelleenkaynnistys = rnd() < 0.5;
+    kasikirjoitus.push(
+      { aika: 17 * 60 + 50, kuvaus: 'testiajo alkaa', toimi: async (sim) => sim.testi(true) },
+      ...(tapa !== 'ok' ? [{ aika: 17 * 60 + 52, kuvaus: 'testipuhelin ilman verkkoa', toimi: async (sim) => sim.verkko(false) }] : []),
+      ...(tapa === 'rikki' ? [{ aika: 17 * 60 + 53, kuvaus: 'testipuhelin rikki', toimi: async (sim) => sim.vaihdaPinilla({ palaaMs: palaa, uudelleenkaynnistys }) }] : []),
+      { aika: 17 * 60 + 55, kuvaus: 'testiajo päättyy', toimi: async (sim) => { sim.testi(false); sim.tauko(true); } },
+      { aika: 17 * 60 + 56, kuvaus: 'nollaus', toimi: async (sim) => sim.nollaa() },
+      ...(tapa === 'palaa' ? [{ aika: 17 * 60 + 57, kuvaus: 'testipuhelin verkkoon', toimi: async (sim) => sim.verkko(true) }] : []),
+      { aika: 17 * 60 + 58, kuvaus: 'kisa alkaa', toimi: async (sim) => sim.tauko(false) }
+    );
+    kuvaukset.unshift(`testiajo ja nollaus (${tapa})`);
   }
   const asetukset = {
     googleVirheet: rnd() < 0.5 ? { kiintio: rnd() * 0.03, palvelin: rnd() * 0.03 } : {},

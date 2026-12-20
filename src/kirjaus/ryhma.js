@@ -600,9 +600,14 @@ export function muunLayoutinOhitus(status, data = {}) {
 }
 
 // Toisen layoutin tallennuksen vastaus sen tilaan: lähetetyt lähetetyiksi (kuittaa), korvattu (toinen puhelin otti
-// layoutin PIN-koodilla) haltijatta. Muu virhe ei muuta tilaa (yritetään myöhemmin). jarjestys kasvaa, jotta
+// layoutin PIN-koodilla) haltijatta. Kilpailutoimiston nollaus (409 nollattu, jota tila ei ole nähnyt): layoutin vanhat
+// kortit ja haltija pois, jottei niitä lähetetä uudelleen; nähty nollaus jää ennalleen, joten layoutin avaus tyhjentää
+// lopun tilan (nollaus.js avauksenPohja). Muu virhe ei muuta tilaa (yritetään myöhemmin). jarjestys kasvaa, jotta
 // varasto.js:n uudempi kopio voittaa.
 export function muunLayoutinVastaus(t, lahetetyt, status, data = {}) {
+  if (status === 409 && typeof data.nollattu === 'string' && data.nollattu && data.nollattu !== (t.nollaus || '')) {
+    return { ...t, kortit: {}, historia: [], haltija: null, jarjestys: (t.jarjestys || 0) + 1 };
+  }
   if (status === 409 && data.korvattu) {
     const h = data.haltija || {};
     return {

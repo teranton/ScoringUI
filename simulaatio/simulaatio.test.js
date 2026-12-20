@@ -128,3 +128,57 @@ test('myöhään ilmoittautunut pääsivulle kesken kisan: laite lisää hänet 
   const r = await aja({ siemen: 12 }, [{ aika: 15 * MIN, kuvaus: 'myöhäinen pääsivulle', toimi: async (sim) => sim.myohainen() }]);
   assert.deepEqual(r.virheet, []);
 });
+
+test('myöhäinen, jonka ilmoittautuminen on peruttu (PERUTTU), ei tule jonoon', async () => {
+  const r = await aja({ siemen: 13 }, [
+    { aika: 5 * MIN, kuvaus: 'peruttu myöhäinen pääsivulle', toimi: async (sim) => sim.myohainen({ peruttu: true }) },
+    { aika: 6 * MIN, kuvaus: 'myöhäinen pääsivulle', toimi: async (sim) => sim.myohainen() }
+  ]);
+  assert.deepEqual(r.virheet, []);
+});
+
+test('ampuja ei saapunut: kirjaaja ohittaa hänet, toimisto poistaa hänet aikataulusta, muut radat pudottavat hänet', async () => {
+  const r = await aja({ siemen: 14, ampujia: 30 }, [
+    { aika: 30 * 1000, kuvaus: 'rata 2 ohittaa seuraavan', toimi: async (sim) => {
+      sim.ohitettu = sim.ohitaSeuraava(2);
+    } },
+    { aika: 90 * 1000, kuvaus: 'toimisto poistaa ohitetun aikataulusta', toimi: async (sim) => sim.poisAikataulusta(sim.ohitettu) }
+  ]);
+  assert.deepEqual(r.virheet, []);
+});
+
+for (const suurin of [false, true]) {
+  test(`toimisto poistaa saapumatta jääneen aikataulusta kesken kisan${suurin ? ' (suurin numero)' : ''}: laitteet pudottavat hänet`, async () => {
+    const r = await aja({ siemen: 15, ampujia: 30 }, [
+      { aika: 2 * MIN, kuvaus: 'pois aikataulusta', toimi: async (sim) => sim.poisAikataulusta(sim.kaukanaJonossa({ suurin }), { tyhja: suurin }) }
+    ]);
+    assert.deepEqual(r.virheet, []);
+  });
+}
+
+for (const tapa of ['palaa ennen kisaa', 'palaa kesken kisan', 'palaa kisan jälkeen uudelleenkäynnistettynä']) {
+  test(`testiajo ja nollaus ennen kisaa: vanha laite ${tapa} eikä tuo testikortteja takaisin`, async () => {
+    const palaaMs = { 'palaa ennen kisaa': 3 * MIN, 'palaa kesken kisan': 15 * MIN, 'palaa kisan jälkeen uudelleenkäynnistettynä': null }[tapa];
+    const r = await aja({ siemen: 16 }, [
+      // Testiajo: rata 1:n laite jää ilman verkkoa lähettämättömine kortteineen ja korvataan PIN-koodilla.
+      { aika: 3 * MIN, kuvaus: 'rata 1 ilman verkkoa', toimi: async (sim) => sim.verkko(1, false) },
+      { aika: 5 * MIN, kuvaus: 'rata 1 laite rikki', toimi: async (sim) => sim.vaihdaPinilla(1, { palaaMs, uudelleenkaynnistys: tapa.includes('uudelleen') }) },
+      { aika: 6 * MIN, kuvaus: 'testi päättyy', toimi: async (sim) => sim.tauko(true) },
+      { aika: 7 * MIN, kuvaus: 'nollaus', toimi: async (sim) => sim.nollaa() },
+      { aika: 9 * MIN, kuvaus: 'kisa alkaa', toimi: async (sim) => sim.tauko(false) }
+    ]);
+    assert.deepEqual(r.virheet, []);
+    assert.ok(r.tapahtumat.some((t) => /nollaus .*vanhat tiedot pois|torjuttiin: nollattu/.test(t)), 'laitteet näkivät nollauksen');
+  });
+}
+
+test('nollauksen jälkeen QR-siirto: uusi laite ottaa radan ja siirretyt kortit (siirtolinkki kertoo nähdyn nollauksen)', async () => {
+  const r = await aja({ siemen: 17 }, [
+    { aika: 3 * MIN, kuvaus: 'testi päättyy', toimi: async (sim) => sim.tauko(true) },
+    { aika: 4 * MIN, kuvaus: 'nollaus', toimi: async (sim) => sim.nollaa() },
+    { aika: 6 * MIN, kuvaus: 'kisa alkaa', toimi: async (sim) => sim.tauko(false) },
+    { aika: 20 * MIN, kuvaus: 'rata 2 ilman verkkoa', toimi: async (sim) => sim.verkko(2, false) },
+    { aika: 22 * MIN, kuvaus: 'rata 2 QR-siirto', toimi: async (sim) => sim.siirraQr(2) }
+  ]);
+  assert.deepEqual(r.virheet, []);
+});

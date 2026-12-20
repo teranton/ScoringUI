@@ -157,6 +157,7 @@ export class Simulaatio {
   // Yksi kirjaajan askel: kiekko, korjaus tai ei mitään. Palauttaa true, jos radalla on vielä kirjattavaa.
   kirjaajanAskel(k) {
     const laite = k.laite;
+    if (this.tauolla) return true;
     if (!laite.voiKirjata()) return true;
     // Aiemmin huomaamatta jäänyt virhe korjataan (ampuja huomauttaa aseman jälkeen).
     const korjaus = k.korjattavat.find((v) => v.aika <= Date.now());
@@ -168,6 +169,12 @@ export class Simulaatio {
     if (Date.now() < k.seuraavaKiekko) return true;
     const kohta = laite.kohta();
     if (!kohta) return k.korjattavat.length > 0;
+    // Saapumatta jäänyt, jota toimisto ei ole vielä poistanut (tai laite ei ole lukenut jonoa): kirjaaja ohittaa hänet.
+    if (this.eiSaapuneet?.has(kohta.nro) && !/[XO]/.test(laite.tila.kortit[kohta.nro]?.merkit || '')) {
+      laite.ohita(kohta.nro);
+      this.kirjaa(`Rata ${k.sarake}: kirjaaja ohitti ampujan ${kohta.nro} (ei saapunut)`);
+      return true;
+    }
     const oikea = this.kisa.totuus[k.sarake]?.[kohta.nro]?.[kohta.i];
     if (!oikea) throw new Error(`Rata ${k.sarake}: laite tarjoaa ampujaa ${kohta.nro} kiekkoon ${kohta.i + 1}, jota ei ole aikataulussa`);
     const vaara = this.rnd() < this.asetukset.virheTn;
@@ -404,11 +411,16 @@ export class Simulaatio {
 
   // Myöhään ilmoittautunut: kilpailutoimisto lisää ampujan pääsivulle (suurin numero + 1); laite lisää hänet jokaisen
   // radan jonon perään (radanJono lisaaMyohaiset), joten hän ampuu kaikki radat.
-  myohainen() {
+  // peruttu: ilmoittautuminen peruttu (MAKSU-sarakkeessa PERUTTU), joten hän ei ammu eikä laite lisää häntä.
+  myohainen({ peruttu = false } = {}) {
     const paa = this.taulukko.rivit('OSALLISTUJAT+TULOKSET');
     const nro = Math.max(...paa.slice(1).map((r) => Number(r[0]) || 0)) + 1;
     const nimi = `Myöhäinen ${nro}`;
-    paa.push([nro, false, nimi, 'Y', 'SimSA', { kaava: '=SUM(G:H)', arvo: 0 }, ...Array(this.kisa.radat).fill('')]);
+    paa.push([nro, peruttu ? 'PERUTTU' : false, nimi, 'Y', 'SimSA', { kaava: '=SUM(G:H)', arvo: 0 }, ...Array(this.kisa.radat).fill('')]);
+    if (peruttu) {
+      this.kirjaa(`Myöhäinen ${nro} pääsivulle, PERUTTU`);
+      return nro;
+    }
     for (let s = 1; s <= this.kisa.radat; s++) {
       this.kisa.totuus[s][nro] = Array.from({ length: 25 }, () => (this.rnd() < 0.8 ? 'X' : 'O')).join('');
     }
@@ -416,7 +428,107 @@ export class Simulaatio {
     return nro;
   }
 
+  // Kirjaajat pitävät tauon (testiajon ja kisan välissä); laitteet lähettävät ja lukevat jonoa silti.
+  tauko(paalla) {
+    this.tauolla = paalla;
+  }
+
   verkko(sarake, paalla) {
     this.kirjaajat[sarake - 1].laite.verkossa = paalla;
+  }
+
+  // Onko ampujalla merkintöjä millään laitteella (ampuja on jo aloittanut).
+  onAloittanut(nro) {
+    return this.kirjaajat.some((k) => [k.laite, ...(k.vanhat || [])].some((l) => /[XO]/.test(l.tila.kortit[nro]?.merkit || '')));
+  }
+
+  // Ampuja ei saapunut: hän ei ammu yhtään rataa (totuus pois kaikilta radoilta).
+  eiAmmu(nro) {
+    this.eiSaapuneet = new Set([...(this.eiSaapuneet || []), nro]);
+    for (let s = 1; s <= this.kisa.radat; s++) delete this.kisa.totuus[s][nro];
+    for (const k of this.kirjaajat) k.korjattavat = k.korjattavat.filter((v) => v.nro !== nro);
+  }
+
+  // Kirjaaja ohittaa radan seuraavan ampujan (ei saapunut, Ohita-nappi): linjalle tulossa oleva, joka ei ole aloittanut
+  // millään radalla. Palauttaa ohitetun numeron.
+  ohitaSeuraava(sarake) {
+    const laite = this.kirjaajat[sarake - 1].laite;
+    const { jono, vuorot, ohitettavat, tilanne } = linjanTilanneTilasta(laite.tila);
+    const linjalla = new Set((tilanne?.linja || []).map((l) => l.nro));
+    const nro = seuraavatAmpujat(jono, vuorot, tilanne, laite.tila.kortit, ohitettavat)
+      .map((a) => a.nro).find((n) => !linjalla.has(n) && !this.onAloittanut(n));
+    if (!nro) throw new Error(`Rata ${sarake}: ei ohitettavaa seuraavaa ampujaa`);
+    laite.ohita(nro);
+    this.eiAmmu(nro);
+    this.kirjaa(`Rata ${sarake}: kirjaaja ohitti ampujan ${nro} (ei saapunut)`);
+    return nro;
+  }
+
+  // Ampuja, joka ei ole aloittanut eikä ole minkään radan seuraavan 'vara' ampujan joukossa (laite lukee jonon 2 min
+  // välein, joten muutos ehtii ennen hänen vuoroaan). suurin: suurin numero ensin.
+  kaukanaJonossa({ vara = 8, suurin = false } = {}) {
+    const lahella = new Set();
+    for (const k of this.kirjaajat) {
+      const { jono, vuorot, ohitettavat, tilanne } = linjanTilanneTilasta(k.laite.tila);
+      (tilanne?.linja || []).forEach((l) => lahella.add(l.nro));
+      seuraavatAmpujat(jono, vuorot, tilanne, k.laite.tila.kortit, ohitettavat).slice(0, vara).forEach((a) => lahella.add(a.nro));
+    }
+    const ehdokkaat = this.kisa.ampujat.map((a) => a.nro)
+      .filter((n) => !lahella.has(n) && !this.onAloittanut(n) && Object.values(this.kisa.totuus).some((t) => t[n]));
+    if (ehdokkaat.length === 0) throw new Error('Ei ampujaa, joka olisi kaukana jonossa');
+    const muut = ehdokkaat.filter((n) => n !== Math.max(...ehdokkaat));
+    return suurin || muut.length === 0 ? Math.max(...ehdokkaat) : muut[Math.floor(this.rnd() * muut.length)];
+  }
+
+  // Kilpailutoimisto poistaa saapumatta jääneen aikataulusta: nimen paikalle jää numero (tai tyhjä). Laitteet pudottavat
+  // hänet jonosta seuraavassa luvussa. Myöhäinen (ei aikataulussa) merkitään pääsivulla perutuksi.
+  poisAikataulusta(nro, { tyhja = false } = {}) {
+    const paaRivi = this.taulukko.rivit('OSALLISTUJAT+TULOKSET').find((r, i) => i > 0 && Number(r[0]) === nro);
+    if (String(paaRivi?.[2] || '').startsWith('Myöhäinen')) paaRivi[1] = 'PERUTTU';
+    for (const rivi of this.taulukko.rivit('Aikataulu La')) {
+      for (let c = 1; c < rivi.length - 1; c++) {
+        if (String(rivi[c]) === String(nro) && rivi[c + 1] && !/^\d+$/.test(String(rivi[c + 1]))) rivi[c + 1] = tyhja ? '' : String(nro);
+      }
+    }
+    this.eiAmmu(nro);
+    this.kirjaa(`Toimisto poisti ampujan ${nro} aikataulusta`);
+  }
+
+  // Kilpailutoimiston nollaus (ScoringLibin 📱 Mobiilikirjaus › Tyhjennä mobiilikirjauksen tiedot): MOBIILI_NOLLATTU saa
+  // uuden ajan ja MOBIILI-välilehtien tietorivit tyhjennetään; toimisto tyhjentää itse pääsivun testitulokset. Varsinainen
+  // kisa alkaa alusta uusilla kiekoilla (uusi totuus).
+  nollaa() {
+    const arvo = new Date(Date.now()).toISOString().slice(0, 19).replace('T', ' ');
+    nollaaTaulukko(this.taulukko, arvo);
+    const paa = this.taulukko.rivit('OSALLISTUJAT+TULOKSET');
+    const otsikko = paa[0].map(String);
+    for (let s = 1; s <= this.kisa.radat; s++) {
+      const c = otsikko.indexOf(String(s));
+      paa.slice(1).forEach((r) => { r[c] = ''; });
+      for (const nro of Object.keys(this.kisa.totuus[s])) {
+        this.kisa.totuus[s][nro] = Array.from({ length: 25 }, () => (this.rnd() < 0.8 ? 'X' : 'O')).join('');
+      }
+    }
+    this.tunnetutVirheet = [];
+    this.paperiTulokset = {};
+    for (const k of this.kirjaajat) {
+      k.korjattavat = [];
+      k.paperilla = [];
+    }
+    this.kirjaa(`Toimisto nollasi mobiilikirjauksen (${arvo})`);
+    return arvo;
+  }
+}
+
+// Nollaus taulukossa kuten ScoringLibin tyhjennaMobiilikirjaus: avain ensin, sitten MOBIILI-välilehtien tietorivit.
+export function nollaaTaulukko(taulukko, arvo) {
+  const speksit = taulukko.rivit('KISANSPEKSIT');
+  const rivi = speksit.find((r) => r[1] === 'MOBIILI_NOLLATTU');
+  if (rivi) rivi[2] = arvo;
+  else speksit.push(['Mobiilikirjaus nollattu', 'MOBIILI_NOLLATTU', arvo]);
+  for (const nimi of Object.keys(taulukko.valilehdet)) {
+    if (!/^MOBIILI (Rata|Layout) \d+$/.test(nimi) && !['MOBIILI_LOKI', 'MOBIILI_LAITTEET', 'MOBIILI_RYHMAT'].includes(nimi)) continue;
+    const rivit = taulukko.rivit(nimi);
+    for (let i = 1; i < rivit.length; i++) rivit[i] = [];
   }
 }

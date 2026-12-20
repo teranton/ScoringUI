@@ -271,6 +271,15 @@ test('muunLayoutinLahetettavat ja muunLayoutinVastaus: aiemman layoutin jäänee
   assert.equal(korvattu.haltija, null);
   assert.equal(korvattu.korvattu.nimi, 'Puhelin 2');
   assert.equal(muunLayoutinVastaus(t, lahetetyt, 502, {}), t);
+  // Kilpailutoimisto nollasi kirjauksen, eikä tämä layout ole nähnyt sitä: vanhat kortit ja haltija pois, nähty nollaus
+  // jää (avaus tyhjentää lopun). Jo nähty nollaus ei tyhjennä.
+  const nollattu = muunLayoutinVastaus({ ...t, nollaus: '2026-12-20 10:00:00' }, lahetetyt, 409, { nollattu: '2026-12-21 18:00:00' });
+  assert.deepEqual(nollattu.kortit, {});
+  assert.equal(nollattu.haltija, null);
+  assert.equal(nollattu.nollaus, '2026-12-20 10:00:00');
+  assert.deepEqual(muunLayoutinLahetettavat(nollattu), []);
+  const nahty = { ...t, nollaus: '2026-12-21 18:00:00' };
+  assert.equal(muunLayoutinVastaus(nahty, lahetetyt, 409, { nollattu: '2026-12-21 18:00:00' }), nahty);
 });
 
 test('muunLayoutinOhitus: pysyvät virheet ja asemajaon muutos ohitetaan, tilapäiset yritetään uudelleen', () => {

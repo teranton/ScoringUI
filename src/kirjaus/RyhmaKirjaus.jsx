@@ -51,6 +51,10 @@ const NAPAUTUSVALI_MS = 150;
 const VAHVISTUSVIIVE_MS = 700;
 const KUITTAUS_MS = 6000;
 const KELLO_MS = 30000;
+// Ryhmät (pääsivun nimet: myöhäiset vapaille paikoille, poistetut saapumatta jääneet) luetaan uudelleen tällä välillä, kun
+// sovellus on näkyvissä, ja heti näkyviin tullessa, jos edellisestä luvusta on yli minuutti (kuten KirjausApp.jsx).
+const RYHMIEN_PAIVITYS_MS = 2 * 60 * 1000;
+const NAKYVIIN_PAIVITYS_MS = 60 * 1000;
 
 const alkutila = (tallessa, keskeyttaneet = null) => ({
   kortit: {}, historia: [], keskeyttaneet: [], avaus: null, haltija: null, korvattu: null, luovutettu: false,
@@ -309,7 +313,7 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi', layoutNro 
       const res = await fetch(`/api/kirjaus?toiminto=tallenna&layout=${m.nro}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${koodi}` },
-        body: JSON.stringify({ laite, haltija: t.haltija, kortit: lahetetyt })
+        body: JSON.stringify({ laite, haltija: t.haltija, nollaus: t.nollaus || '', kortit: lahetetyt })
       });
       const data = await res.json().catch(() => ({}));
       if (muunLayoutinOhitus(res.status, data)) muutOhitetaanRef.current.add(m.nro);
@@ -534,6 +538,27 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi', layoutNro 
       document.removeEventListener('visibilitychange', uudelleen);
     };
   }, [latausVirhe]);
+
+  // Ryhmät ajan tasalle kesken kisan ilman Päivitä-painiketta (toimiston muutokset pääsivulla).
+  const latausOk = lataus.tila === 'ok';
+  const latausAikaRef = useRef(0);
+  useEffect(() => {
+    if (latausOk) latausAikaRef.current = Date.now();
+  }, [latausOk, latausKierros]);
+  useEffect(() => {
+    if (!latausOk) return undefined;
+    const paivita = (vali) => {
+      if (document.visibilityState !== 'visible' || navigator.onLine === false) return;
+      if (Date.now() - latausAikaRef.current >= vali) setLatausKierros((n) => n + 1);
+    };
+    const ajastin = setInterval(() => paivita(RYHMIEN_PAIVITYS_MS - 1000), RYHMIEN_PAIVITYS_MS);
+    const nakyvyys = () => paivita(NAKYVIIN_PAIVITYS_MS);
+    document.addEventListener('visibilitychange', nakyvyys);
+    return () => {
+      clearInterval(ajastin);
+      document.removeEventListener('visibilitychange', nakyvyys);
+    };
+  }, [latausOk]);
 
   const [nyt, setNyt] = useState(() => Date.now());
   useEffect(() => {

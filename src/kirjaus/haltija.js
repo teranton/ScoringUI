@@ -40,10 +40,13 @@ export function laitteenNimi(laite, ua = (typeof navigator === 'undefined' ? '' 
 }
 
 // --- Siirtolinkki ---
-// kirjaus.html#k=<ratakoodi>&h=<haltija-avain>&c=<kortit>&t=<linja>
+// kirjaus.html#k=<ratakoodi>&h=<haltija-avain>&c=<kortit>&t=<linja>&n=<nollaus>
 // Kortit: "nro.versio(36-kantainen).merkit[.tapahtumat]" alaviivalla erotettuna, merkeistä lopun ampumattomat (-) pois;
 // tapahtumat (tapahtumat.js) base64url-muodossa ('_' → '~', koska '_' erottaa kortit) vain, kun kortilla on niitä.
 // Linja: base64url-JSON. Vain lähettämättömät kortit, jotta QR-koodi pysyy luettavana.
+// Nollaus: vanhan laitteen näkemä kilpailutoimiston nollaus (MOBIILI_NOLLATTU, nollaus.js). Uusi laite ottaa sen, jottei sen
+// ensimmäinen avaus pidä siirrettyjä kortteja ja siirtoavainta vanhoina testitietoina; ilman sitä (vanhempi linkki, tai vanha
+// laite ei nähnyt viimeisintä nollausta) avaus poistaa ne, kuten vanhalta laitteelta itseltään.
 
 const base64url = (teksti) => btoa(String.fromCharCode(...new TextEncoder().encode(teksti)))
   .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -51,15 +54,16 @@ const base64urlTekstiksi = (b) => new TextDecoder().decode(
   Uint8Array.from(atob(b.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0))
 );
 
-export function siirtoLinkki({ perus, koodi, haltija, kortit, linja }) {
+export function siirtoLinkki({ perus, koodi, haltija, kortit, linja, nollaus }) {
   const c = kortit.map((k) => `${k.nro}.${k.versio.toString(36)}.${k.merkit.replace(/-+$/, '')}${k.tapahtumat ? `.${base64url(k.tapahtumat).replace(/_/g, '~')}` : ''}`).join('_');
   const osat = [`k=${koodi}`, `h=${haltija}`];
   if (c) osat.push(`c=${c}`);
   if (linja) osat.push(`t=${base64url(JSON.stringify(linja))}`);
+  if (nollaus) osat.push(`n=${encodeURIComponent(nollaus)}`);
   return `${perus}#${osat.join('&')}`;
 }
 
-// Osoitteen hash-osa → { koodi, siirto: { haltija, kortit, linja } | null }. kohteita = merkkien määrä kortilla.
+// Osoitteen hash-osa → { koodi, siirto: { haltija, kortit, linja, nollaus } | null }. kohteita = merkkien määrä kortilla.
 export function lueSiirto(hash, kohteita = 25) {
   const p = new URLSearchParams(String(hash || '').replace(/^#/, ''));
   const koodi = p.get('k') || '';
@@ -84,7 +88,8 @@ export function lueSiirto(hash, kohteita = 25) {
   } catch {
     linja = null;
   }
-  return { koodi, siirto: { haltija, kortit, linja } };
+  const nollaus = String(p.get('n') || '').trim().slice(0, 40);
+  return { koodi, siirto: { haltija, kortit, linja, nollaus } };
 }
 
 // Siirron kortit ja linja laitteen tilaan: uudempi versio voittaa, siirretyt lähetetään tältä laitteelta.
@@ -97,7 +102,10 @@ export function yhdistaSiirto(tila, siirto) {
     }
   }
   // Laitteen oma vanha avain pois: rata otetaan siirtoavaimella, ei mahdollisesti vanhentuneella avaimella.
-  return { ...otaLinja(tila, siirto.linja), kortit, haltija: null, siirtoAvain: siirto.haltija, luovutettu: false, korvattu: null };
+  return {
+    ...otaLinja(tila, siirto.linja), kortit, haltija: null, siirtoAvain: siirto.haltija, luovutettu: false, korvattu: null,
+    nollaus: siirto.nollaus || ''
+  };
 }
 
 // Korvattujen laitteiden merkinnät (palvelimen täydennykset { nro: merkit }) tämän laitteen kortteihin: vain tyhjiin

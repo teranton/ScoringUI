@@ -92,3 +92,69 @@ test('joulukisa: Googlen virheet ja kadonneet vastaukset', async () => {
   const { r } = await aja({ siemen: 7, googleVirheet: { kiintio: 0.03, palvelin: 0.03 }, kadonneetVastaukset: 0.05 });
   assert.deepEqual(r.virheet, []);
 });
+
+test('joulukisa: ampuja ei saapunut, kirjaaja merkitsee hänet keskeyttäneeksi ryhmän alussa', async () => {
+  const { r } = await aja({ siemen: 8 }, [{ aika: klo(17, 55), kuvaus: 'ampuja 10 ei saapunut', toimi: (s) => s.eiSaapunut(10) }]);
+  assert.deepEqual(r.virheet, []);
+});
+
+test('joulukisa: toimisto poistaa saapumatta jääneen pääsivulta ennen hänen ryhmäänsä', async () => {
+  const { r } = await aja({ siemen: 9 }, [{ aika: klo(18, 5), kuvaus: 'ampuja 26 pois', toimi: (s) => s.poisPaasivulta(26) }]);
+  assert.deepEqual(r.virheet, []);
+});
+
+test('joulukisa: myöhäinen vapaalle paikalle 33 kesken kisan', async () => {
+  const { r } = await aja({ siemen: 10 }, [{ aika: klo(18, 30), kuvaus: 'myöhäinen paikalle 33', toimi: (s) => s.myohainenVapaalle(33) }]);
+  assert.deepEqual(r.virheet, []);
+});
+
+const testiajo = [
+  { aika: klo(17, 50), kuvaus: 'testiajo alkaa', toimi: (s) => s.testi(true) },
+  { aika: klo(17, 52), kuvaus: 'puhelin ilman verkkoa', toimi: (s) => s.verkko(false) }
+];
+const nollaus = [
+  { aika: klo(17, 55), kuvaus: 'testiajo päättyy', toimi: (s) => { s.testi(false); s.tauko(true); } },
+  { aika: klo(17, 56), kuvaus: 'toimisto nollaa', toimi: (s) => s.nollaa() },
+  { aika: klo(17, 58), kuvaus: 'kisa alkaa', toimi: (s) => s.tauko(false) }
+];
+
+test('joulukisa: testiajo ja nollaus, testipuhelin palaa verkkoon ennen kisaa ja kirjaa kisan', async () => {
+  const { r, sim } = await aja({ siemen: 11 }, [
+    ...testiajo, ...nollaus, { aika: klo(17, 57), kuvaus: 'verkko takaisin', toimi: (s) => s.verkko(true) }
+  ]);
+  assert.deepEqual(r.virheet, []);
+  assert.equal(sim.laitteita, 1);
+  assert.ok(sim.k.puhelin.tapahtumat.some((t) => /nollaus .*vanhat tiedot pois/.test(t)));
+});
+
+for (const [palaa, uudelleenkaynnistys] of [[klo(19, 0), false], [klo(19, 0), true], [null, true]]) {
+  test(`joulukisa: testipuhelin rikki, uusi PIN-koodilla, nollaus; vanha palaa ${palaa ? 'kisan aikana' : 'kisan jälkeen'}${uudelleenkaynnistys ? ' uudelleenkäynnistettynä' : ''}`, async () => {
+    const palaaMs = palaa ? (palaa - klo(17, 53)) * MIN : null;
+    const { r, sim } = await aja({ siemen: 12 }, [
+      ...testiajo,
+      { aika: klo(17, 53), kuvaus: 'testipuhelin rikki', toimi: (s) => s.vaihdaPinilla({ palaaMs, uudelleenkaynnistys }) },
+      ...nollaus
+    ]);
+    assert.deepEqual(r.virheet, []);
+    if (!palaa) {
+      // Kisan jälkeen palaava (uudelleenkäynnistetty) avaa ja lähettää: testikortit eivät saa palata.
+      const vanha = sim.vanhat[0];
+      vanha.verkossa = true;
+      await vanha.avaa();
+      await vanha.laheta();
+      const { tarkistaRyhmittain } = await import('./ryhmittain.js');
+      assert.deepEqual(tarkistaRyhmittain(sim).virheet, []);
+    }
+  });
+}
+
+test('joulukisa: nollauksen jälkeen verkko katkeaa RATA 1:n lopussa, RATA 2:lla lähtevät myös RATA 1:n jääneet kortit', async () => {
+  // Jääneet kortit lähtevät toisen layoutin tallennuksena, jonka pitää kertoa puhelimen näkemä nollaus.
+  const { r, sim } = await aja({ siemen: 5 }, [
+    ...testiajo, ...nollaus, { aika: klo(17, 57), kuvaus: 'verkko takaisin', toimi: (s) => s.verkko(true) },
+    { aika: klo(19, 38), kuvaus: 'verkko pois', toimi: (s) => s.verkko(false) },
+    { aika: klo(19, 58), kuvaus: 'verkko takaisin', toimi: (s) => s.verkko(true) }
+  ]);
+  assert.deepEqual(r.virheet, []);
+  assert.ok(sim.k.puhelin.tapahtumat.some((t) => /lähetti layoutin 1 jääneet kortit \(\d+, 200\)/.test(t)));
+});

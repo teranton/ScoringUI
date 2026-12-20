@@ -9,12 +9,14 @@ import { MuistiTaulukko } from './taulukko.js';
 import { satunnainen } from './kisa.js';
 import { luoJoulukisa } from './joulukisa.js';
 import { SimLayoutPuhelin } from './layoutPuhelin.js';
-import { ASKEL_MS, SALAISUUS, SHEET_ID, asetaNykyinen, kutsuKasittelijaa, valmisteleYmparisto } from './ajo.js';
+import { ASKEL_MS, SALAISUUS, SHEET_ID, asetaNykyinen, kutsuKasittelijaa, nollaaTaulukko, valmisteleYmparisto } from './ajo.js';
 import { lueRyhmaKorttiRivi } from '../api/_lib/kirjausRyhma.js';
 
 const LAHETYS_VIIVE_MS = 1500;
 const KESKEN_VIIVE_MS = 10000;
 const SYNKRONOINTI_VALI_MS = 15000;
+// Ryhmät luetaan uudelleen 2 min välein (RyhmaKirjaus.jsx RYHMIEN_PAIVITYS_MS).
+const RYHMIEN_PAIVITYS_MS = 2 * 60 * 1000;
 // Kirjaajan tahti: 6 ampujaa × 25 kiekkoa vartissa = noin 6 s kiekko.
 const KIEKKO_MS = 5000;
 // Simulaatio alkaa 10 min ennen ensimmäistä lähtöä (18.00).
@@ -83,7 +85,7 @@ export class RyhmittainSimulaatio {
   async kirjaajanAskel() {
     const k = this.k;
     const p = k.puhelin;
-    if (!p.tila.avaus) return true;
+    if (!p.tila.avaus || this.tauolla) return true;
     const n = p.nakyma();
     if (!n.kirjausNakyvissa) return true;
     const korjaus = k.korjattavat.find((v) => v.aika <= Date.now());
@@ -100,7 +102,7 @@ export class RyhmittainSimulaatio {
       if (Date.now() < k.seuraavaKiekko) return true;
       // Ryhmä aloittaa aikataulun mukaan (edellinen ryhmä on radalla siihen asti).
       const ryhma = this.kisa.ryhmat.find((r) => r.ryhma === n.valittuRyhma?.ryhma);
-      if (ryhma && this.kisaMin() < ryhma.alku[p.layoutNro]) return true;
+      if (ryhma && this.kisaMin() < ryhma.alku[p.layoutNro] && !this.testiajo) return true;
       const { nro, i } = n.kohta;
       if (this.keskeyttaneet.has(nro)) {
         // Uusi puhelin ei tiedä aiemmalla puhelimella merkittyä keskeyttänyttä: kirjaaja merkitsee hänet uudelleen.
@@ -185,6 +187,11 @@ export class RyhmittainSimulaatio {
       }
       return;
     }
+    // Ryhmät ajan tasalle (myöhäiset ja poistetut pääsivulla): avaus 2 min välein, kun edellinen avaus onnistui.
+    if (Date.now() - (p.avattu || 0) >= RYHMIEN_PAIVITYS_MS) {
+      await p.avaa();
+      await p.vakiinnuta();
+    }
     const muutoksesta = p.viimeisinMuutos === null ? Infinity : Date.now() - p.viimeisinMuutos;
     const asemaValmis = !p.nakyma().kohta;
     const ajastin = p.lahettamatta() > 0 && (p.viimeisinMuutos ?? 0) > k.viimeksiYritetty
@@ -236,6 +243,72 @@ export class RyhmittainSimulaatio {
   // Käsikirjoituksen toimet.
   verkko(paalla) {
     this.k.puhelin.verkossa = paalla;
+  }
+
+  // Testiajo ennen kisaa: kirjaaja kirjaa heti (ei odota ryhmän lähtöaikaa).
+  testi(paalla) {
+    this.testiajo = paalla;
+  }
+
+  // Kirjaaja pitää tauon (testiajon ja kisan välissä); puhelin lähettää silti.
+  tauko(paalla) {
+    this.tauolla = paalla;
+  }
+
+  // Kilpailutoimiston nollaus testiajon jälkeen (ScoringLibin Tyhjennä mobiilikirjauksen tiedot) ja pääsivun testitulokset
+  // pois. Kisa alkaa alusta uusilla kiekoilla.
+  nollaa() {
+    const arvo = new Date(Date.now()).toISOString().slice(0, 19).replace('T', ' ');
+    nollaaTaulukko(this.taulukko, arvo);
+    const paa = this.taulukko.rivit('OSALLISTUJAT+TULOKSET');
+    const otsikko = paa[0].map(String);
+    for (let l = 1; l <= this.kisa.layoutit; l++) {
+      const c = otsikko.indexOf(String(l));
+      paa.slice(1).forEach((r) => { if (r.length > c) r[c] = ''; });
+      for (const nro of Object.keys(this.kisa.totuus[l])) {
+        this.kisa.totuus[l][nro] = Array.from({ length: 25 }, () => (this.rnd() < 0.85 ? 'X' : 'O')).join('');
+      }
+    }
+    this.tunnetutVirheet = [];
+    this.keskeyttaneet = new Set();
+    this.k.korjattavat = [];
+    this.kirjaa(`Toimisto nollasi mobiilikirjauksen (${arvo})`);
+  }
+
+  // Ampuja ei saapunut, eikä toimisto ehtinyt poistaa häntä: kirjaaja merkitsee hänet keskeyttäneeksi, kun puhelin
+  // tarjoaa hänen ensimmäistä kiekkoaan. Hän ei saa korttia eikä tulosta kummaltakaan layoutilta.
+  eiSaapunut(nro) {
+    this.keskeyttaneet.add(nro);
+    for (let l = 1; l <= this.kisa.layoutit; l++) this.kisa.totuus[l][nro] = '-'.repeat(25);
+  }
+
+  // Toimisto poistaa saapumatta jääneen pääsivulta (nimen paikalle numero, kuten vapaa paikka): ryhmä luetaan pääsivulta,
+  // joten puhelin pudottaa hänet ryhmästä, kun se lukee layoutin seuraavan kerran.
+  poisPaasivulta(nro) {
+    const rivi = this.taulukko.rivit('OSALLISTUJAT+TULOKSET').find((r, i) => i > 0 && Number(r[0]) === nro);
+    rivi[2] = String(nro);
+    for (let l = 1; l <= this.kisa.layoutit; l++) delete this.kisa.totuus[l][nro];
+    const a = this.kisa.ampujat.find((x) => x.nro === nro);
+    a.vapaa = true;
+    for (const r of this.kisa.ryhmat) r.ampujat = r.ampujat.filter((x) => x.nro !== nro);
+    this.kirjaa(`Toimisto poisti ampujan ${nro} pääsivulta`);
+  }
+
+  // Myöhään ilmoittautunut vapaalle paikalle (pääsivulla numero nimen paikalla): toimisto kirjoittaa nimen, ja ampuja
+  // ampuu paikan ryhmässä (ryhmä = paikka / ryhmäkoko) molemmat layoutit.
+  myohainenVapaalle(nro) {
+    const a = this.kisa.ampujat.find((x) => x.nro === nro && x.vapaa);
+    if (!a) throw new Error(`Paikka ${nro} ei ole vapaa`);
+    const rivi = this.taulukko.rivit('OSALLISTUJAT+TULOKSET').find((r, i) => i > 0 && Number(r[0]) === nro);
+    Object.assign(a, { nimi: `Myöhäinen ${nro}`, sarja: 'Y', seura: 'NoSA', vapaa: false });
+    rivi[2] = a.nimi;
+    rivi[3] = 'Y';
+    rivi[4] = 'NoSA';
+    for (let l = 1; l <= this.kisa.layoutit; l++) {
+      this.kisa.totuus[l][nro] = Array.from({ length: 25 }, () => (this.rnd() < 0.85 ? 'X' : 'O')).join('');
+    }
+    this.kisa.ryhmat.find((r) => r.ryhma === Math.ceil(nro / 6)).ampujat.push(a);
+    this.kirjaa(`Toimisto lisäsi myöhäisen paikalle ${nro}`);
   }
 
   // Puhelin hajoaa: uusi puhelin skannaa radan koodin, avaa valikosta saman layoutin ja ottaa sen PIN-koodilla.

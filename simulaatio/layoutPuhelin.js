@@ -12,6 +12,7 @@ import {
   ryhmatKorteista, seuraavaAsema, seuraavaKohta, sovitaPituudet, vaiheet, vaiheenJarjestys, vaiheKiekolle, yhdistaPalvelimelta
 } from '../src/kirjaus/ryhma.js';
 import { paperiVastauksesta } from '../src/kirjaus/paperi.js';
+import { avauksenPohja, nollausVastaus, onUusiNollaus } from '../src/kirjaus/nollaus.js';
 import { VerkkoVirhe } from './laite.js';
 
 const TARKISTUS_VALI_MS = 60000;
@@ -117,8 +118,16 @@ export class SimLayoutPuhelin {
       return false;
     }
     this.avausVirhe = false;
-    const korvattu = Boolean(this.tila.haltija) && !data.haltija?.oma && !data.haltija?.tamaLaite;
-    const t = this.tila;
+    this.avattu = Date.now();
+    // Kilpailutoimisto nollasi kirjauksen: puhelimen vanhat tiedot pois ennen yhdistämistä (nollaus.js), myös ryhmien
+    // aseman 5 valinnat.
+    const nollattu = onUusiNollaus(data.nollattu, this.tila.nollaus);
+    if (nollattu) {
+      this.kirjaa(`nollaus ${data.nollattu}: vanhat tiedot pois`);
+      this.suoraan = [];
+    }
+    const korvattu = !nollattu && Boolean(this.tila.haltija) && !data.haltija?.oma && !data.haltija?.tamaLaite;
+    const t = avauksenPohja(this.tila, data.nollattu, () => alkutila({ aanet: this.tila.aanet }));
     const odottavat = korvattu && lahettamattomat(t.kortit).length > 0;
     const kortit = sovitaPituudet(odottavat ? t.kortit : yhdistaPalvelimelta(t.kortit, data.kortit, { kaikki: true }), data.layoutit || [], t.avaus?.layoutit || []);
     let korttiRyhmat = t.korttiRyhmat || {};
@@ -170,7 +179,7 @@ export class SimLayoutPuhelin {
     }
     let res;
     try {
-      res = await this.kutsu({ method: 'POST', toiminto: 'tallenna', body: { laite: this.tunnus, haltija, kortit: lahetetyt } });
+      res = await this.kutsu({ method: 'POST', toiminto: 'tallenna', body: { laite: this.tunnus, haltija, nollaus: this.tila.nollaus || '', kortit: lahetetyt } });
     } catch (error) {
       if (error instanceof VerkkoVirhe) return 'verkko';
       throw error;
@@ -184,6 +193,14 @@ export class SimLayoutPuhelin {
       });
       this.kirjaa(`korvattu (täydennetty ${data.taydennetty}, ristiriitoja ${data.kirjattu})`);
       return 'korvattu';
+    }
+    // Kilpailutoimisto nollasi kirjauksen: avaus poistaa vanhat tiedot, mitään ei lähetetä (nollausVastaus).
+    if (res.status === 409 && data.nollattu) {
+      this.nollausMuisti = this.nollausMuisti || { current: null };
+      const virhe = nollausVastaus(data.nollattu, this.nollausMuisti);
+      this.kirjaa(`tallennus torjuttiin: nollattu ${data.nollattu}${virhe ? ` (${virhe})` : ''}`);
+      if (!virhe) await this.avaa();
+      return 'nollattu';
     }
     if (res.status !== 200) {
       this.kirjaa(`tallennus ${res.status}: ${data.error}`);
@@ -214,7 +231,7 @@ export class SimLayoutPuhelin {
       let res;
       try {
         if (!this.verkossa) throw new VerkkoVirhe('Failed to fetch');
-        res = await this.api({ method: 'POST', toiminto: 'tallenna', koodi: this.koodi, kysely: { layout: String(m.nro) }, body: { laite: this.tunnus, haltija: t.haltija, kortit: lahetetyt } });
+        res = await this.api({ method: 'POST', toiminto: 'tallenna', koodi: this.koodi, kysely: { layout: String(m.nro) }, body: { laite: this.tunnus, haltija: t.haltija, nollaus: t.nollaus || '', kortit: lahetetyt } });
         if (this.kadonneetVastaukset > 0 && this.satunnainen() < this.kadonneetVastaukset) throw new VerkkoVirhe('Failed to fetch');
       } catch (error) {
         if (error instanceof VerkkoVirhe) return;

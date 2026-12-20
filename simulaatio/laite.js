@@ -4,6 +4,7 @@
 import { hairio, lahettamattomat, merkitse, peru as peruMerkinta, varoitus } from '../src/kirjaus/kortit.js';
 import { linjaTekstina, linjaTilasta, lueSiirto, siirtoLinkki, yhdistaSiirto } from '../src/kirjaus/haltija.js';
 import { kysyPaperitulokset } from '../src/kirjaus/paperi.js';
+import { avauksenPohja, nollausVastaus, onUusiNollaus } from '../src/kirjaus/nollaus.js';
 import {
   alkutila, avausTilaan, korvattuTilaan, korvausTieto, linjanTilanneTilasta, ottoTilaan, tallennusTilaan
 } from '../src/kirjaus/laiteTila.js';
@@ -62,7 +63,9 @@ export class SimLaite {
       this.kirjaa(`avaus ${res.status}: ${res.data?.error}`);
       return false;
     }
-    this.tila = avausTilaan(this.tila, res.data);
+    // Kilpailutoimiston nollaus: radan vanhat tiedot pois ennen yhdistämistä (KirjausApp avauksenPohja).
+    if (onUusiNollaus(res.data.nollattu, this.tila.nollaus)) this.kirjaa(`nollaus ${res.data.nollattu}: vanhat tiedot pois`);
+    this.tila = avausTilaan(avauksenPohja(this.tila, res.data.nollattu, () => alkutila({})), res.data);
     return true;
   }
 
@@ -109,7 +112,7 @@ export class SimLaite {
       res = await this.kutsu({
         method: 'POST', toiminto: 'tallenna',
         body: {
-          laite: this.tunnus, haltija,
+          laite: this.tunnus, haltija, nollaus: this.tila.nollaus || '',
           kortit: lahetetyt.map((k) => ({ ...k, nimi: this.nimiNumerolla(k.nro) })),
           ...(linjaMuuttui ? { linja: linjaTilasta(this.tila) } : {})
         }
@@ -122,6 +125,14 @@ export class SimLaite {
       this.tila = korvattuTilaan(this.tila, res.data);
       this.kirjaa(`korvattu (täydennetty ${res.data.taydennetty}, ristiriitoja ${res.data.kirjattu})`);
       return 'korvattu';
+    }
+    // Kilpailutoimisto nollasi kirjauksen: avaus poistaa vanhat tiedot, mitään ei lähetetä (nollausVastaus).
+    if (res.status === 409 && res.data?.nollattu) {
+      this.nollausMuisti = this.nollausMuisti || { current: null };
+      const virhe = nollausVastaus(res.data.nollattu, this.nollausMuisti);
+      this.kirjaa(`tallennus torjuttiin: nollattu ${res.data.nollattu}${virhe ? ` (${virhe})` : ''}`);
+      if (!virhe) await this.avaa();
+      return 'nollattu';
     }
     if (res.status !== 200) {
       this.kirjaa(`tallennus ${res.status}: ${res.data?.error}`);
@@ -225,7 +236,7 @@ export class SimLaite {
   siirtoLinkki() {
     return siirtoLinkki({
       perus: 'https://simulaatio.invalid/kirjaus.html', koodi: this.koodi, haltija: this.tila.haltija,
-      kortit: lahettamattomat(this.tila.kortit, Infinity), linja: linjaTilasta(this.tila)
+      kortit: lahettamattomat(this.tila.kortit, Infinity), linja: linjaTilasta(this.tila), nollaus: this.tila.nollaus || ''
     });
   }
 

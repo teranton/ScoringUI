@@ -49,6 +49,8 @@ export function jasennaRataruudukko(rivit) {
     const startIndex = alku(kaista);
     const kierrokset = [[]];
     let tauko = false;
+    // Suurin numero myös tyhjistä paikoista (pelkkä numero tai tyhjä nimi): aikataulusta poistettu ei palaa myöhäisenä.
+    let suurin = 0;
     data.forEach((rivi) => {
       const aika = String(rivi[startIndex] ?? '').trim();
       const nro = String(rivi[startIndex + 1] ?? '').trim();
@@ -65,6 +67,7 @@ export function jasennaRataruudukko(rivit) {
         return;
       }
       if (!/^\d+$/.test(nro)) return;
+      suurin = Math.max(suurin, Number(nro));
       // Pelkkä numero nimen paikalla on varattu mutta tyhjä paikka.
       if (!nimi || /^\d+$/.test(nimi)) return;
       kierrokset[kierrokset.length - 1].push({
@@ -72,7 +75,7 @@ export function jasennaRataruudukko(rivit) {
       });
       tauko = false;
     });
-    return { radat: otsikonRadat(kaista.label), kierrokset };
+    return { radat: otsikonRadat(kaista.label), kierrokset, suurin };
   });
 }
 
@@ -94,6 +97,8 @@ export function radanJono({ aikataulut, sarake, ratojaPaivassa }) {
   paivat.forEach((p) => p.kaistat.forEach((k) => k.kierrokset.flat().forEach((a) => {
     if (!nimet[a.nro]) nimet[a.nro] = a.nimi;
   })));
+  // Aikataulun suurin numero, myös tyhjät paikat (lisaaMyohaiset).
+  const suurin = Math.max(0, ...paivat.flatMap((p) => p.kaistat.map((k) => k.suurin || 0)));
 
   // Monen päivän aikataulussa LAYOUT/PÄIVÄ ratkaisee päivän (päivät voivat käyttää samoja kaistanumeroita);
   // muuten haetaan kaistaa otsikon numerolla kaikista.
@@ -113,7 +118,7 @@ export function radanJono({ aikataulut, sarake, ratojaPaivassa }) {
     const kaista = (sarake - 1) % perPaiva;
     if (paiva && kaista < paiva.kaistat.length) paikka = { paiva, kaista, kierros: 0 };
   }
-  if (!paikka) return { aikataulu: null, kaista: null, kierros: null, jono: [], nimet };
+  if (!paikka) return { aikataulu: null, kaista: null, kierros: null, jono: [], nimet, suurin };
 
   const { paiva, kaista, kierros } = paikka;
   const n = paiva.kaistat.length;
@@ -127,12 +132,13 @@ export function radanJono({ aikataulut, sarake, ratojaPaivassa }) {
       jono.push({ ...a, lahtoRata: k + 1 });
     });
   }
-  return { aikataulu: paiva.nimi, kaista: kaista + 1, kierros, jono, nimet };
+  return { aikataulu: paiva.nimi, kaista: kaista + 1, kierros, jono, nimet, suurin };
 }
 
 // Myöhään ilmoittautuneet pääsivulta (OSALLISTUJAT+TULOKSET, otsikko rivillä 1, NRO ja NIMI otsikon mukaan, muuten A ja C):
 // ampuja, jonka numero on suurempi kuin aikataulun suurin, tulee radan jonon perään, joten järjestäjän ei tarvitse lisätä
-// häntä aikatauluun kesken kisan. Pienempinumeroiset (esim. perutut, aikataulusta poistetut) eivät palaa. Pelkkä numero
+// häntä aikatauluun kesken kisan. Suurin lasketaan myös aikataulun tyhjistä paikoista (radanJono suurin), joten aikataulusta
+// poistettu (nimen tilalla numero tai tyhjä) ei palaa, vaikka hänellä olisi suurin numero. Pelkkä numero
 // nimen paikalla on tyhjä paikka, ja PERUTTU tilasarakkeessa (Ilmoittautunut, muuten MAKSU, kuten ScoringLibin saapuminen)
 // jättää ampujan pois. Muut pääsivun nimet täydentävät nimet-listaa (laitteen numerolla lisäys).
 // tiedot: radanJono():n tulos; jos rata puuttuu tai sen jono on tyhjä, mitään ei lisätä. Palauttaa uuden { ..., jono, nimet }.
@@ -142,7 +148,7 @@ export function lisaaMyohaiset(tiedot, paaRivit) {
   const iNro = otsikko.indexOf('NRO') >= 0 ? otsikko.indexOf('NRO') : 0;
   const iNimi = otsikko.indexOf('NIMI') >= 0 ? otsikko.indexOf('NIMI') : 2;
   const iTila = otsikko.indexOf('ILMOITTAUTUNUT') >= 0 ? otsikko.indexOf('ILMOITTAUTUNUT') : otsikko.indexOf('MAKSU');
-  const suurin = Math.max(0, ...Object.keys(tiedot.nimet || {}).map(Number));
+  const suurin = Math.max(0, tiedot.suurin || 0, ...Object.keys(tiedot.nimet || {}).map(Number));
   const nimet = { ...(tiedot.nimet || {}) };
   const jonossa = new Set((tiedot.jono || []).map((a) => a.nro));
   const myohaiset = [];
