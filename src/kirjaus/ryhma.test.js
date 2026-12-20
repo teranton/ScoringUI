@@ -2,7 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   aloitusAsema, aloitusLayout, asemaJarjestys, asemanSiirto, asemanVali, asemaKuitattu, kuittaaAsema, kohdanOsa, pisteet, pisteKiekolle, seuraavaAsema, kierrata, korttiAvain, kuittaa, kuittaaKorjatutKierrokset, lahettamattomat,
-  layoutHyvaksytty, layoutJarjestys, napinToimenpide, layoutinTila, merkitOf, merkitse, muunLayoutinLahetettavat, muunLayoutinOhitus, muunLayoutinVastaus, otaTaydennykset, peru, seuraavaAmpuja, seuraavaKohta, sovitaPituudet, yhdistaPalvelimelta
+  layoutHyvaksytty, layoutJarjestys, napinToimenpide, layoutinTila, merkitOf, merkitse, muunLayoutinLahetettavat, muunLayoutinOhitus, muunLayoutinVastaus, otaTaydennykset, peru, seuraavaAmpuja, seuraavaKohta, sovitaPituudet, yhdistaPalvelimelta,
+  asemaKesken, laitteenPoistetut, paivitaPoistetut, palautaPalvelimelta, palautetutKiekot, sovellaPoistetut
 } from './ryhma.js';
 
 const L1 = { nro: 1, nimi: 'Metsä', asemat: [{ sarake: 1, id: '1', kohteita: 2 }, { sarake: 2, id: '2', kohteita: 3 }], kohteita: 5 };
@@ -251,6 +252,83 @@ test('ulkoisen napin tulkinta: lyhyt OSUMA merkitsee, pitkä hyväksyy', () => {
   assert.equal(t({ toiminto: 'HYVAKSY', seuraavaAsema: 0 }), 'asema');
   assert.equal(t({ toiminto: 'HYVAKSY', seuraavaLayout: { nro: 2 }, layoutKuitattu: false }), null, 'hyväksymätön asema jää: ei seuraavaa layoutia');
   assert.equal(t({ toiminto: 'HYVAKSY', seuraavaLayout: { nro: 2 }, layoutKuitattu: true }), 'layout');
+});
+
+test('kaikilta poistetut kiekot: puhelin ohittaa ne ja merkitsee ne nollaksi', () => {
+  // Aseman 1 ensimmäinen ja aseman 2 toinen kiekko poistettu.
+  const L = { ...L1, poistetut: [0, 3] };
+  let t = tila();
+  assert.deepEqual(seuraavaKohta(L, 0, AMPUJAT, t.kortit), { nro: 4, i: 1 });
+  t = merkitse(t, L, { nro: 4, i: 1 }, 'X', 1);
+  assert.equal(merkitOf(t.kortit, L, 4), 'OX-O-');
+  assert.deepEqual(seuraavaKohta(L, 0, AMPUJAT, t.kortit), { nro: 5, i: 1 });
+  t = merkitse(t, L, { nro: 5, i: 1 }, 'O', 2);
+  assert.equal(seuraavaKohta(L, 0, AMPUJAT, t.kortit), null, 'asema 1 ammuttu');
+  assert.deepEqual(seuraavaKohta(L, 1, AMPUJAT, t.kortit), { nro: 4, i: 2 });
+  t = merkitse(t, L, { nro: 4, i: 2 }, 'X', 3);
+  assert.deepEqual(seuraavaKohta(L, 1, AMPUJAT, t.kortit, 4), { nro: 4, i: 4 });
+
+  // Tieto poistosta tulee kesken: aloitetut kortit nollataan uudella versiolla.
+  const kortit = { [korttiAvain(1, 4)]: { layout: 1, nro: 4, merkit: 'XX---', versio: 5, lahetetty: true, kuitatut: ['1'], hyvaksytty: null } };
+  const uudet = sovellaPoistetut(kortit, [L]);
+  assert.equal(uudet[korttiAvain(1, 4)].merkit, 'OX-O-');
+  assert.equal(uudet[korttiAvain(1, 4)].lahetetty, false);
+  assert.deepEqual(uudet[korttiAvain(1, 4)].kuitatut, ['1'], 'hyväksyntä pysyy');
+  assert.equal(sovellaPoistetut(kortit, [L1]), kortit);
+  // Asema, jonka ainoa merkitsemätön kiekko on poistettu, ei ole kesken.
+  assert.equal(asemaKesken(L, 0, [{ nro: 4 }], { [korttiAvain(1, 4)]: { layout: 1, nro: 4, merkit: '-X---', kuitatut: ['1'] } }), false);
+});
+
+test('tallennuksen vastauksen poistetut layouteille', () => {
+  const layoutit = [L1, { ...L2, poistetut: [1] }];
+  const lisays = paivitaPoistetut(layoutit, { 1: [0], 2: [1] });
+  assert.deepEqual(lisays.layoutit[0].poistetut, [0]);
+  assert.equal(lisays.layoutit[1], layoutit[1]);
+  assert.equal(lisays.peruttu, false);
+  const palautus = paivitaPoistetut(layoutit, { 2: [] });
+  assert.equal(palautus.peruttu, true);
+  assert.equal('poistetut' in palautus.layoutit[1], false);
+  assert.equal(paivitaPoistetut(layoutit, { 1: [], 2: [1] }), null, 'ei muutosta');
+  assert.equal(paivitaPoistetut(layoutit, undefined), null, 'vanha palvelin');
+});
+
+test('poistetut kiekot: kokonaan poistettu asema hyväksytään, korjaus ja peru', () => {
+  // Aseman 1 molemmat kiekot poistettu (heittolaite rikki): ampumattoman kortin asema hyväksytään ilman merkintöjä.
+  const L = { ...L1, poistetut: [0, 1] };
+  assert.equal(seuraavaKohta(L, 0, AMPUJAT, {}), null);
+  assert.equal(asemaKesken(L, 0, AMPUJAT, {}), true, 'hyväksyntä puuttuu');
+  let kortit = kuittaaAsema({}, L, 4, 0, 5);
+  assert.equal(kortit[korttiAvain(1, 4)].merkit, 'OO---');
+  assert.deepEqual(kortit[korttiAvain(1, 4)].kuitatut, ['1']);
+  kortit = kuittaaAsema(kortit, L, 5, 0, 6);
+  assert.equal(asemaKesken(L, 0, AMPUJAT, kortit), false);
+  assert.equal(seuraavaAsema(L, 0, AMPUJAT, kortit), 1);
+  // Ilman poistoja tyhjää asemaa ei hyväksytä.
+  assert.deepEqual(kuittaaAsema({}, L1, 4, 0, 5), {});
+
+  // Korjaus poistettuun kiekkoon ei muuta korttia eikä poista hyväksyntää.
+  const t = { kortit, historia: [] };
+  assert.equal(merkitse(t, L, { nro: 4, i: 0 }, 'X', 7).kortit, kortit);
+
+  // Ensimmäisen merkinnän peruminen ilman hyväksyntää: poistettujen nollat pois.
+  const L2p = { ...L1, poistetut: [0] };
+  let t2 = merkitse(tila(), L2p, { nro: 4, i: 1 }, 'X', 1);
+  assert.equal(merkitOf(t2.kortit, L2p, 4), 'OX---');
+  t2 = peru(t2, [L2p], 2);
+  assert.equal(merkitOf(t2.kortit, L2p, 4), '-----');
+});
+
+test('palautetut kiekot: avauksen yhdistäminen ja tallennuksen poistolista', () => {
+  const vanhat = [{ ...L1, poistetut: [0, 3] }, L2];
+  const uudet = [{ ...L1, poistetut: [3] }, L2];
+  const palautetut = palautetutKiekot(vanhat, uudet, { 2: [1] });
+  assert.deepEqual(palautetut, { 1: [0], 2: [1] });
+  assert.deepEqual(laitteenPoistetut(uudet, palautetut), { 1: [0, 3], 2: [1] });
+  const avain = korttiAvain(1, 4);
+  const omat = { [avain]: { layout: 1, nro: 4, merkit: 'OXXO-', versio: 9, lahetetty: false } };
+  const tulos = palautaPalvelimelta(omat, [{ layout: 1, nro: 4, merkit: 'XXXO-', versio: 8 }], palautetut, 20);
+  assert.equal(tulos[avain].merkit, 'XXXO-');
+  assert.equal(tulos[avain].versio, 20);
 });
 
 test('muunLayoutinLahetettavat ja muunLayoutinVastaus: aiemman layoutin jääneet kortit', () => {

@@ -36,3 +36,21 @@ test('ottoTilaan ja tallennusTilaan: linja taulukosta, kuittaus', () => {
   const kuitattu = tallennusTilaan(otettu, { lahetetyt: [{ nro: 3, versio: 5 }], data: { tallennetut: [3], uudemmat: [], paperilla: '' } });
   assert.equal(kuitattu.kortit[3].lahetetty, true);
 });
+
+test('avausTilaan ja tallennusTilaan: kaikilta poistetut kiekot ja palautus', () => {
+  const t = alkutila({ haltija: 'h1.1.x', kortit: { 3: { merkit: 'XX'.padEnd(25, '-'), versio: 5, lahetetty: true } } });
+  // Avaus kertoo poiston: aloitettu kortti saa nollan, linja ohittaa kiekon.
+  const avattu = avausTilaan(t, avaus({ kortit: [{ nro: 3, merkit: 'XX'.padEnd(25, '-'), versio: 5 }], poistetut: [2] }));
+  assert.deepEqual(avattu.poistetut, [2]);
+  assert.equal(avattu.kortit[3].merkit, 'XXO'.padEnd(25, '-'));
+  assert.equal(avattu.kortit[3].lahetetty, false);
+  // Tallennuksen vastaus ilman poistoa: kiekko muistetaan palautettuna, kunnes rata avataan uudelleen.
+  const lahetetty = { nro: 3, versio: avattu.kortit[3].versio };
+  const tallennettu = tallennusTilaan(avattu, { lahetetyt: [lahetetty], data: { tallennetut: [3], uudemmat: [], poistetut: [] } });
+  assert.deepEqual(tallennettu.poistetut, []);
+  assert.deepEqual(tallennettu.palautetut, [2]);
+  // Uudelleenavaus: taulukon merkki korvaa vanhentuneen nollan.
+  const uudelleen = avausTilaan(tallennettu, avaus({ kortit: [{ nro: 3, merkit: 'XX'.padEnd(25, '-'), versio: 6 }], poistetut: [] }));
+  assert.equal(uudelleen.kortit[3].merkit, 'XX'.padEnd(25, '-'));
+  assert.deepEqual(uudelleen.palautetut, []);
+});

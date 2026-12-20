@@ -1,7 +1,8 @@
 // Compak-radan laitteen tilasiirtymät palvelimen vastauksista: avaus, radan otto, tallennus ja korvaus. Puhtaita
 // funktioita, joita käyttävät sekä laite (KirjausApp.jsx, setTila) että kisasimulaattori (simulaatio/), joten simulaattori
 // ajaa samaa tilalogiikkaa kuin oikea laite. Ei React- eikä selainriippuvuuksia.
-import { kuittaa, lahettamattomat, yhdistaPalvelimelta } from './kortit.js';
+import { kuittaa, lahettamattomat, palautaPalvelimelta, sovellaPoistetut, yhdistaPalvelimelta } from './kortit.js';
+import { erotus, yhdistaIndeksit } from './poistetut.js';
 import { jasennaOhjelma, laskeVuorot, linjanJono, linjanTilanne } from './linja.js';
 import { linjaTekstina, otaLinja, otaTaydennykset } from './haltija.js';
 import { paperiVastauksesta } from './paperi.js';
@@ -12,6 +13,7 @@ export function alkutila(tallessa) {
     kortit: {}, historia: [], lisatyt: [], ohitetut: [], tauot: [], tauotPois: [], keskeyttaneet: [], ohjelma: null, avaus: null,
     haltija: null, siirtoAvain: null, korvattu: null, luovutettu: false, lahetettyLinja: null, tarkistaLinja: false,
     sovelletutTaydennykset: {}, taydennysIlmoitus: 0, paperilla: '', paperiPaikallinen: false, paperiValmiit: [], paperiPalattu: null,
+    poistetut: [], palautetut: [],
     ...tallessa
   };
   return { ...t, lisatyt: t.lisatyt.map((l) => (typeof l === 'number' ? { nro: l } : l)) };
@@ -46,12 +48,19 @@ export const paperiValmiitAvauksesta = (tulokset) => Object.keys(tulokset || {})
 export function avausTilaan(t, data) {
   const korvattu = Boolean(t.haltija) && !data.haltija?.oma && !data.haltija?.tamaLaite;
   const odottavat = lahettamattomat(t.kortit).length > 0;
+  // Kaikilta poistetut kiekot (POISTETUT_KIEKOT): aloitetuilla korteilla nollaksi, linja ohittaa ne. Palautettujen
+  // kiekkojen vanhat nollat saavat taulukon merkin (kilpailutoimisto palautti ne lokista).
+  const poistetut = Array.isArray(data.poistetut) ? data.poistetut : [];
+  const yhdistetyt = korvattu && odottavat ? t.kortit : yhdistaPalvelimelta(t.kortit, data.kortit, { kaikki: true });
+  const palautetut = yhdistaIndeksit(erotus(t.poistetut || [], poistetut), t.palautetut || []);
   return {
     ...taydennettyna(
       {
         ...t,
         avaus: data,
-        kortit: korvattu && odottavat ? t.kortit : yhdistaPalvelimelta(t.kortit, data.kortit, { kaikki: true }),
+        poistetut,
+        palautetut: [],
+        kortit: sovellaPoistetut(palautaPalvelimelta(yhdistetyt, data.kortit, palautetut), poistetut),
         // Taulukon paperitila, paitsi kun tämän laitteen oma siirto paperille odottaa yhteyttä.
         ...(t.paperiPaikallinen ? {} : { paperilla: data.paperilla || '' }),
         // null = tuloksia ei luettu (ei paperia tai luku epäonnistui): aiemmat jäävät.
@@ -94,9 +103,16 @@ export const korvattuTilaan = (t, data) => ({
 
 // Onnistuneen tallennuksen vastaus tilaan. lahetetyt: lähetetyt kortit, linja: lähetetty linjan tila tekstinä, jos se
 // muuttui; paperiVanhentunut: laite muutti paperitilaa pyynnön aikana.
+// Vastauksen poistetut kiekot korvaavat laitteen listan; listalta pois jääneet muistetaan palautettuina, kunnes rata
+// avataan uudelleen (palvelin korjaa niiden vanhentuneet nollat).
 export function tallennusTilaan(t, { lahetetyt, data, linja = null, paperiVanhentunut = false }) {
+  const poistetut = Array.isArray(data.poistetut) ? data.poistetut : null;
   return {
-    ...taydennettyna({ ...t, kortit: kuittaa(t.kortit, lahetetyt, data) }, data.taydennykset, t.avaus?.kohteita),
+    ...taydennettyna({
+      ...t,
+      ...(poistetut ? { poistetut, palautetut: yhdistaIndeksit(t.palautetut || [], erotus(t.poistetut || [], poistetut)) } : {}),
+      kortit: sovellaPoistetut(kuittaa(t.kortit, lahetetyt, data), poistetut || t.poistetut || [])
+    }, data.taydennykset, t.avaus?.kohteita),
     ...(linja !== null ? { lahetettyLinja: linja } : {}),
     // Kilpailutoimisto on voinut siirtää radan paperille (tai takaisin) ScoringLibin valikosta. Ennen laitteen omaa
     // paperimuutosta lähteneen pyynnön vastaus ei kumoa sitä.
@@ -113,5 +129,5 @@ export function linjanTilanneTilasta(t) {
   const vuorot = ohjelma ? laskeVuorot(jono, ohjelma) : [];
   // Linjalla ohitetaan keskeyttäneet ja paperikortilla radan päättäneet (tulos jo pääsivulla).
   const ohitettavat = [...t.keskeyttaneet, ...(t.paperiValmiit || [])];
-  return { jono, ohjelma, vuorot, ohitettavat, tilanne: linjanTilanne(vuorot, t.kortit, ohitettavat) };
+  return { jono, ohjelma, vuorot, ohitettavat, tilanne: linjanTilanne(vuorot, t.kortit, ohitettavat, t.poistetut || []) };
 }

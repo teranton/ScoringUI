@@ -15,7 +15,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   aloitusAsema, aloitusLayout, ampujanVali, asemaJarjestys, compakLayout, onCompak, vaiheAmmuttu, vaiheet, vaiheenJarjestys, vaiheKiekolle, asemaKesken, asemaKuitattu, asemanSiirto, kierrata, kuittaaAsema, kohdanOsa, pisteet, pisteKiekolle, seuraavaAsema, korttiAvain, kuittaa, lahettamattomat,
   layoutHyvaksytty, layoutJarjestys, ryhmatKorteista, layoutinTila, napinToimenpide, merkitOf, merkitse, osumat, otaTaydennykset, peru, seuraavaKohta, sovitaPituudet, taytetyt,
-  hairio, hairioVali, kuittaaKorjatutKierrokset, muunLayoutinLahetettavat, muunLayoutinOhitus, muunLayoutinVastaus, muutaTapahtumia, tapahtumatOf, varoitus, yhdistaPalvelimelta
+  hairio, hairioVali, kuittaaKorjatutKierrokset, laitteenPoistetut, muunLayoutinLahetettavat, muunLayoutinOhitus, muunLayoutinVastaus, muutaTapahtumia,
+  paivitaPoistetut, palautaPalvelimelta, palautetutKiekot, sovellaPoistetut, tapahtumatOf, varoitus, yhdistaPalvelimelta
 } from './ryhma.js';
 import {
   OLETUS_HAIRIORAJA, hairiot, jasennaTapahtumat, kiekonKorostus, kiekonSelite, kiekonTapahtumat, korostusNimi, korostusTyyli, poista, taynna, taynnaViesti, varoitukset
@@ -152,6 +153,8 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi', layoutNro 
   // Puhelimen omien paperimuutosten laskuri (paperi.js): vanhentunut tallennusvastaus ei kumoa niitä.
   const paperiVersioRef = useRef(0);
   const lahettaaRef = useRef(false);
+  // Viimeisin poistolistan lyhenemä, jonka takia ryhmä avattiin uudelleen (sama muutos vain kerran).
+  const poistoLatausRef = useRef('');
   const otetaanRef = useRef(false);
   const taustaRef = useRef(false);
   const tarkistettuRef = useRef(Date.now());
@@ -240,7 +243,11 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi', layoutNro 
           // Korvatun puhelimen lähettämättömät kortit lähtevät sellaisinaan (palvelin välittää ja kirjaa poikkeavat), joten
           // taulukon uudempi kortti ei saa korvata niitä (laiteTila.js avausTilaan).
           const odottavat = korvattu && lahettamattomat(t.kortit).length > 0;
-          const kortit = sovitaPituudet(odottavat ? t.kortit : yhdistaPalvelimelta(t.kortit, data.kortit, { kaikki: true }), data.layoutit || [], t.avaus?.layoutit || []);
+          const yhdistetyt = sovitaPituudet(odottavat ? t.kortit : yhdistaPalvelimelta(t.kortit, data.kortit, { kaikki: true }), data.layoutit || [], t.avaus?.layoutit || []);
+          // Kaikilta poistetut kiekot (layoutit[].poistetut, POISTETUT_KIEKOT) aloitetuilla korteilla nollaksi; palautettujen
+          // kiekkojen vanhat nollat saavat taulukon merkin (kilpailutoimisto palautti ne lokista).
+          const palautetut = palautetutKiekot(t.avaus?.layoutit, data.layoutit, t.palautetut || {});
+          const kortit = sovellaPoistetut(palautaPalvelimelta(yhdistetyt, data.kortit, palautetut), data.layoutit || []);
           // Layoutin puhelin: taulukon kortin ryhmä, jos tällä puhelimella ei ole omaa (puhelin vaihtui kesken layoutin).
           let korttiRyhmat = t.korttiRyhmat || {};
           if (layoutTila) {
@@ -252,7 +259,7 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi', layoutNro 
           // Taulukon paperitila, paitsi kun tämän puhelimen oma siirto paperille odottaa yhteyttä.
           const paperi = t.paperiPaikallinen ? {} : { paperilla: data.paperilla || '' };
           return {
-            ...taydennettyna({ ...t, avaus: data, kortit, korttiRyhmat, ...paperi }, data.haltija?.oma ? data.taydennykset : null, data.layoutit),
+            ...taydennettyna({ ...t, avaus: data, kortit, korttiRyhmat, palautetut: {}, ...paperi }, data.haltija?.oma ? data.taydennykset : null, data.layoutit),
             ...(korvattu && lahettamattomat(t.kortit).length === 0 ? { haltija: null, korvattu: korvausTieto(data.haltija, 0) } : {})
           };
         });
@@ -357,7 +364,11 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi', layoutNro 
         method: 'POST',
         keepalive: true,
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${koodi}` },
-        body: JSON.stringify({ laite, haltija, nollaus: tilaRef.current.nollaus || '', kortit: lahetetyt })
+        // Puhelimen soveltamat poistot (myös palautetut, kunnes avataan uudelleen): palvelin korjaa vanhentuneet nollat.
+        body: JSON.stringify({
+          laite, haltija, nollaus: tilaRef.current.nollaus || '', kortit: lahetetyt,
+          poistetut: laitteenPoistetut(avattu.layoutit, tilaRef.current.palautetut)
+        })
       });
       const data = await res.json().catch(() => ({}));
       if (res.status === 409 && data.korvattu) {
@@ -378,13 +389,28 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi', layoutNro 
       if (!res.ok) throw new Error(data.error || `Virhe ${res.status}`);
       tarkistettuRef.current = Date.now();
       const hylatyt = (data.hylatyt || []).filter((h) => h.syy === 'ryhma' || h.syy === 'layout').length;
-      setTila((t) => ({
-        ...taydennettyna({ ...t, kortit: kuittaa(t.kortit, lahetetyt, data) }, data.taydennykset, t.avaus?.layoutit),
-        hylattyIlmoitus: (t.hylattyIlmoitus || 0) + hylatyt,
-        // Kilpailutoimisto on voinut siirtää ryhmän paperille (tai takaisin) ScoringLibin valikosta. Ennen puhelimen omaa
-        // paperimuutosta lähteneen pyynnön vastaus ei kumoa sitä.
-        ...paperiVastauksesta(t, data.paperilla, paperiVersioRef.current !== paperiVersio)
-      }));
+      // Kilpailutoimisto poisti kiekon kaikilta tai palautti sen kesken kisan: layoutit päivittyvät, ja palautuksen jälkeen
+      // kortit haetaan uudelleen (toimisto palautti niiden merkinnät).
+      // Sama muutos haetaan vain kerran, vaikka avaus ja tallennus lukisivat asetuksen eri tavoin.
+      const poistot = paivitaPoistetut(tilaRef.current.avaus?.layoutit, data.poistetut);
+      const poistoMuutos = poistot?.peruttu ? JSON.stringify(data.poistetut) : '';
+      if (poistot?.peruttu && poistoLatausRef.current !== poistoMuutos) {
+        poistoLatausRef.current = poistoMuutos;
+        setLatausKierros((n) => n + 1);
+      }
+      setTila((t) => {
+        const muutos = paivitaPoistetut(t.avaus?.layoutit, data.poistetut);
+        const avaus = muutos && t.avaus ? { ...t.avaus, layoutit: muutos.layoutit } : t.avaus;
+        const palautetut = muutos ? palautetutKiekot(t.avaus?.layoutit, muutos.layoutit, t.palautetut || {}) : t.palautetut;
+        const kortit = sovellaPoistetut(kuittaa(t.kortit, lahetetyt, data), avaus?.layoutit || []);
+        return {
+          ...taydennettyna({ ...t, avaus, kortit, palautetut }, data.taydennykset, avaus?.layoutit),
+          hylattyIlmoitus: (t.hylattyIlmoitus || 0) + hylatyt,
+          // Kilpailutoimisto on voinut siirtää ryhmän paperille (tai takaisin) ScoringLibin valikosta. Ennen puhelimen omaa
+          // paperimuutosta lähteneen pyynnön vastaus ei kumoa sitä.
+          ...paperiVastauksesta(t, data.paperilla, paperiVersioRef.current !== paperiVersio)
+        };
+      });
       // Layoutin asemajako muuttui taulukossa: ryhmän tiedot haetaan uudelleen ja kortit sovitetaan.
       if ((data.hylatyt || []).some((h) => h.syy === 'kohteet')) setLatausKierros((n) => n + 1);
       setSynk({ virhe: '', viimeksi: Date.now(), katkesi: null });
@@ -705,6 +731,11 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi', layoutNro 
   // Korjaustilassa merkitty kiekko vaihtuu osumasta nollaksi tai päinvastoin (hyväksyntä poistuu).
   const korjaa = (nro, i) => {
     if (!layout || liianPian()) return;
+    // Kaikilta poistettu kiekko on aina nolla: sitä ei korjata.
+    if (layout.poistetut?.includes(i)) {
+      setKuittaus(`${kiekkoTeksti(layout, nro, i)} on poistettu kaikilta (kilpailutoimisto): se on nolla.`);
+      return;
+    }
     const vanha = merkitOf(tila.kortit, layout, nro)[i];
     if (vanha === '-') return;
     const uusi = vanha === 'X' ? 'O' : 'X';

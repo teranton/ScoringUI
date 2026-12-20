@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- New `KISANSPEKSIT` key `POISTETUT_KIEKOT` (section "Mobiilikirjaus ja tuloskortit"): targets removed from every card
+  (`<result column>/<target>`, comma separated), written by ScoringLib's 📱 Mobiilikirjaus › Poista kiekko kaikilta.
+  The Compak device and the squad phone skip them and mark them `O`, and every mobile save writes them as `O`.
+  Additive: without the key nothing changes.
+
 - Mobile entry: `PERUTTU` in the main tab's status column (`Ilmoittautunut`, else `MAKSU`) now also takes a timetable
   shooter off the Compak lane queue and a shooter off the squad phone's squad, so a cancellation is made only in one place
   (ScoringLib check-in). Before, it only stopped a late entry. No new column.

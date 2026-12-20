@@ -132,7 +132,9 @@ test('tallennuksen tarkistus', () => {
   const laite = (l) => /^[a-z0-9-]{4,}$/.test(l);
   const kortti = { layout: 1, nro: 4, merkit: 'XO-', versio: 10 };
   assert.deepEqual(tarkistaRyhmaTallennus({ laite: 'laite-1', haltija: 'h', kortit: [kortti] }, laite),
-    { laite: 'laite-1', haltija: 'h', nollaus: '', kortit: [{ ...kortti, hyvaksytty: null, kuitatut: [], tapahtumat: undefined }] });
+    { laite: 'laite-1', haltija: 'h', nollaus: '', kortit: [{ ...kortti, hyvaksytty: null, kuitatut: [], tapahtumat: undefined }], poistetut: {} });
+  assert.deepEqual(tarkistaRyhmaTallennus({ laite: 'laite-1', kortit: [], poistetut: { 1: [0, 0, 2], x: [1], 2: 'a' } }, laite).poistetut,
+    { 1: [0, 2], 2: [] });
   assert.equal(tarkistaRyhmaTallennus({ laite: 'laite-1', kortit: [{ ...kortti, tapahtumat: 'V3 Ase' }] }, laite).kortit[0].tapahtumat, 'V3 Ase');
   assert.ok(tarkistaRyhmaTallennus({ laite: 'laite-1', kortit: [{ ...kortti, tapahtumat: 'V4' }] }, laite).virhe, 'kiekko kortin ulkopuolella');
   assert.deepEqual(tarkistaRyhmaTallennus({ laite: 'laite-1', kortit: [{ ...kortti, kuitatut: ['1', 'P 3', '1'] }] }, laite).kortit[0].kuitatut, ['1', 'P 3']);
@@ -170,4 +172,11 @@ test('layoutienRadat: RATOJA_RINNAKKAIN ja LAYOUT/PÄIVÄ kuten ScoringLibin Luo
   assert.deepEqual(layoutienRadat(4, '2', '1'), { 1: 0, 2: 0, 3: 0, 4: 0 });
   // Kaksi päivää rinnakkain: päivän radat alkavat alusta
   assert.deepEqual(layoutienRadat(4, 2, ''), { 1: 0, 2: 1, 3: 0, 4: 1 });
+});
+
+test('layoutit: kaikilta poistetut kiekot (POISTETUT_KIEKOT) layoutin indekseinä', () => {
+  const { layoutit } = lueLayoutit([...SPEKSIT, ['POISTETUT_KIEKOT', '2/3, 3/12, 3/13, 4/1']]);
+  assert.deepEqual(layoutit[0].poistetut, [12]);
+  assert.deepEqual(layoutit[1].poistetut, [11, 12]);
+  assert.equal('poistetut' in lueLayoutit(SPEKSIT).layoutit[0], false);
 });

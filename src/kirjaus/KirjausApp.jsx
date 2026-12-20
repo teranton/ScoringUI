@@ -15,6 +15,7 @@ import {
 } from './kortit.js';
 import { OLETUS_HAIRIORAJA, hairiot, kiekonSelite, kiekonTapahtumat, poista, taynna, taynnaViesti, tapahtumaMuutos, varoitukset } from './tapahtumat.js';
 import { haeTekstit, tayta } from '../i18n.js';
+import { poistoPeruttu, yhdistaIndeksit } from './poistetut.js';
 import {
   ASEMIA, OHJELMAT, jasennaOhjelma, laskeVuorot, linjanJono, linjanTilanne, ohjelmaTekstiksi, seuraavatAmpujat, valmiitAmpujat
 } from './linja.js';
@@ -201,6 +202,8 @@ function RataNakyma({ koodi, onVaihda, locale = 'fi' }) {
   const akku = useAkku();
 
   const [tila, setTila] = useState(() => alkutila(lueRata(info.sheetId, info.sarake)));
+  // Viimeisin poistolistan lyhenemä, jonka takia rata avattiin uudelleen (sama muutos vain kerran).
+  const poistoLatausRef = useRef('');
   const [lataus, setLataus] = useState({ tila: 'ladataan', viesti: '', pysyva: false });
   // katkesi: ensimmäisen epäonnistuneen lähetyksen aika viimeisen onnistuneen jälkeen (otsikon "ei yhteyttä 12 min").
   const [synk, setSynk] = useState({ virhe: '', viimeksi: null, katkesi: null });
@@ -397,6 +400,8 @@ function RataNakyma({ koodi, onVaihda, locale = 'fi' }) {
           haltija,
           nollaus: tilaRef.current.nollaus || '',
           kortit: lahetetyt.map((k) => ({ ...k, nimi: nimiRef.current(k.nro) })),
+          // Laitteen soveltamat poistot (myös palautetut, kunnes rata avataan uudelleen): palvelin korjaa vanhentuneet nollat.
+          poistetut: yhdistaIndeksit(tilaRef.current.poistetut, tilaRef.current.palautetut),
           ...(linjaMuuttui ? { linja: linjaTilasta(tilaRef.current) } : {})
         })
       });
@@ -415,7 +420,16 @@ function RataNakyma({ koodi, onVaihda, locale = 'fi' }) {
       }
       if (!res.ok) throw new Error(data.error || `Virhe ${res.status}`);
       tarkistettuRef.current = Date.now();
-      // Kuittaus, täydennykset ja kilpailutoimiston paperitila (laiteTila.js tallennusTilaan). Ennen laitteen omaa
+      // Kilpailutoimisto palautti poistetun kiekon: kortit haetaan uudelleen (toimisto palautti niiden merkinnät). Sama muutos
+      // haetaan vain kerran, vaikka avaus ja tallennus lukisivat asetuksen eri tavoin (päivämääräksi muuttunut solu).
+      const poistetut = Array.isArray(data.poistetut) ? data.poistetut : null;
+      const peruttu = poistetut && poistoPeruttu(tilaRef.current.poistetut, poistetut);
+      const muutos = peruttu ? `${tilaRef.current.poistetut}>${poistetut}` : '';
+      if (peruttu && poistoLatausRef.current !== muutos) {
+        poistoLatausRef.current = muutos;
+        setLatausKierros((n) => n + 1);
+      }
+      // Kuittaus, poistetut kiekot, täydennykset ja kilpailutoimiston paperitila (laiteTila.js tallennusTilaan). Ennen laitteen omaa
       // paperimuutosta lähteneen pyynnön vastaus ei kumoa sitä.
       setTila((t) => tallennusTilaan(t, {
         lahetetyt, data, linja: linjaMuuttui ? linja : null, paperiVanhentunut: paperiVersioRef.current !== paperiVersio
@@ -560,7 +574,8 @@ function RataNakyma({ koodi, onVaihda, locale = 'fi' }) {
   const vuorot = useMemo(() => (ohjelma ? laskeVuorot(jono, ohjelma) : []), [jono, ohjelma]);
   // Linjalla ohitetaan keskeyttäneet ja paperikortilla radan päättäneet (tulos jo pääsivulla).
   const ohitettavat = useMemo(() => [...tila.keskeyttaneet, ...(tila.paperiValmiit || [])], [tila.keskeyttaneet, tila.paperiValmiit]);
-  const tilanne = useMemo(() => linjanTilanne(vuorot, tila.kortit, ohitettavat), [vuorot, tila.kortit, ohitettavat]);
+  const poistetut = tila.poistetut;
+  const tilanne = useMemo(() => linjanTilanne(vuorot, tila.kortit, ohitettavat, poistetut || []), [vuorot, tila.kortit, ohitettavat, poistetut]);
   // Seuraavaksi: kierroksen uusi tulija asemalla 1, jos hän ei ole vielä ampunut (voi ohittaa tai pitää tauon), ja jono.
   const tulevat = useMemo(
     () => seuraavatAmpujat(jono, vuorot, tilanne, tila.kortit, ohitettavat),
@@ -625,6 +640,12 @@ function RataNakyma({ koodi, onVaihda, locale = 'fi' }) {
   // Korjaus vaihtaa jo merkityn kiekon osumasta nollaksi tai päinvastoin; ampumattomaan ei voi merkitä.
   const korjaa = () => {
     if (!valinta || liianPian()) return;
+    // Kaikilta poistettu kiekko on aina nolla: sitä ei korjata.
+    if ((tila.poistetut || []).includes(valinta.i)) {
+      setKuittaus(`${kohdeTeksti(valinta)} on poistettu kaikilta (kilpailutoimisto): se on nolla.`);
+      setValinta(null);
+      return;
+    }
     const vanha = merkitOf(tila.kortit, valinta.nro)[valinta.i];
     const uusi = vanha === 'X' ? 'O' : 'X';
     kirjaa('korjaus', valinta, vanha, uusi);
@@ -902,6 +923,11 @@ function RataNakyma({ koodi, onVaihda, locale = 'fi' }) {
         <div className="truncate font-bold sm:text-lg">
           {kohde}
           {ohjelmaTeksti && <span className="font-normal opacity-80 sm:hidden"> · {ohjelmaTeksti}</span>}
+          {poistetut?.length > 0 && (
+            <span className="font-normal text-amber-200" title="Kilpailutoimisto poisti nämä kiekot kaikilta: ne ovat nollia ja ohitetaan">
+              {' '}· poistettu {poistetut.map((i) => i + 1).join(', ')}
+            </span>
+          )}
         </div>
         <div className="hidden truncate text-xs opacity-80 sm:block">{avaus.kisa}{ohjelmaTeksti ? ` · ohjelma ${ohjelmaTeksti}` : ''}</div>
       </div>

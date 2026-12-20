@@ -6,6 +6,7 @@ import { normalisoiAsetus } from '../../src/utils/kisaAsetukset.js';
 import { MAKS_NRO, laitteenNollaus, puhdasTeksti, speksiArvo } from './kirjausData.js';
 import { normalisoi, onkoTapahtumat } from '../../src/kirjaus/tapahtumat.js';
 import { jasennaOhjelma } from '../../src/kirjaus/linja.js';
+import { layoutinPoistetut, lueLaitteenPoistetut } from '../../src/kirjaus/poistetut.js';
 
 export const PAA_VALILEHTI = 'OSALLISTUJAT+TULOKSET';
 export const RYHMAT_VALILEHTI = 'MOBIILI_RYHMAT';
@@ -83,6 +84,12 @@ export function lueLayoutit(rivit) {
   // Compak ryhmittäin: 25 kiekon rata kierretään asemittain (src/kirjaus/ryhma.js compakPisteet); ohjelma RATAn_OHJELMA
   // (SSSD, SDD, SSSSS), puuttuva tai tuntematon = SSSD ja ohjelmaPuuttuu.
   const compak = n(speksiArvo(rivit, 'KILPAILUTYYPPI')) === 'COMPAK';
+  // Kaikilta poistetut kiekot (POISTETUT_KIEKOT, src/kirjaus/poistetut.js) layoutin merkkijonon indekseinä.
+  const poistoArvo = speksiArvo(rivit, 'POISTETUT_KIEKOT');
+  const poistot = (asemat) => {
+    const p = layoutinPoistetut(poistoArvo, asemat);
+    return p.length > 0 ? { poistetut: p } : {};
+  };
   // Odotus asemalta 5 (sääntökirja tai suoraan asemalle 1) on ryhmän valinta puhelimessa (RyhmaKirjaus.jsx), ei asetus.
   const layoutit = nimet.slice(0, MAKS_LAYOUT).map((nimi, i) => {
     const asemat = taulu.slice(i * per, (i + 1) * per).map((a, k) => ({ sarake: i * per + k + 1, id: a.id, kohteita: a.kohteita }));
@@ -91,9 +98,9 @@ export function lueLayoutit(rivit) {
     const sopii = ohjelma && ohjelma.reduce((s, p) => s + p.sinkut + 2 * p.tuplat, 0) === kohteita;
     if (compak && asemat.length === 1 && kohteita === 25) {
       const sarjat = jasennaOhjelma(speksiArvo(rivit, `RATA${i + 1}_OHJELMA`));
-      return { nro: i + 1, nimi, asemat, kohteita, compak: { sarjat: sarjat || [1, 1, 1, 2], ...(sarjat ? {} : { ohjelmaPuuttuu: true }) } };
+      return { nro: i + 1, nimi, asemat, kohteita, compak: { sarjat: sarjat || [1, 1, 1, 2], ...(sarjat ? {} : { ohjelmaPuuttuu: true }) }, ...poistot(asemat) };
     }
-    return { nro: i + 1, nimi, asemat, kohteita, ...(sopii ? { ohjelma } : {}) };
+    return { nro: i + 1, nimi, asemat, kohteita, ...(sopii ? { ohjelma } : {}), ...poistot(asemat) };
   });
   if (layoutit.some((l) => l.kohteita < 1 || l.kohteita > MAKS_KOHTEITA)) {
     return { virhe: `KISANSPEKSIT: layoutin kiekkomäärä ei ole välillä 1–${MAKS_KOHTEITA}` };
@@ -324,7 +331,11 @@ export function tarkistaRyhmaTallennus(runko, onLaitetunnus) {
       kuitatut: [...new Set((k.kuitatut || []).map((x) => x.trim()).filter(Boolean))], ...(k.jako ? { jako: k.jako } : {}),
       // Puuttuva kenttä (sovellus ennen tapahtumia) = taulukon tapahtumat ennallaan (api/kirjaus.js).
       tapahtumat: k.tapahtumat === undefined ? undefined : normalisoi(k.tapahtumat)
-    }))
+    })),
+    // Laitteen soveltamat kaikilta poistetut kiekot layouteittain { [layout]: [indeksi] }; vanha sovellus ei lähetä.
+    poistetut: Object.fromEntries(Object.entries(runko?.poistetut && typeof runko.poistetut === 'object' ? runko.poistetut : {})
+      .filter(([l]) => /^\d{1,2}$/.test(l)).slice(0, MAKS_LAYOUT)
+      .map(([l, p]) => [Number(l), lueLaitteenPoistetut(p, MAKS_KOHTEITA)]))
   };
 }
 

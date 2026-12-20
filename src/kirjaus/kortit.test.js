@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { kuittaa, lahettamattomat, lueKoodi, merkitOf, merkitse, peru, taytetyt, yhdistaPalvelimelta } from './kortit.js';
+import { kuittaa, lahettamattomat, lueKoodi, merkitOf, merkitse, palautaPalvelimelta, peru, sovellaPoistetut, taytetyt, yhdistaPalvelimelta } from './kortit.js';
 
 const ryhma = [{ nro: 1 }, { nro: 2 }, { nro: 3 }];
 
@@ -118,4 +118,39 @@ test('toistuva varoitus merkitsee kiekon nollaksi; PERU palauttaa molemmat', asy
   const p = peru(t, 4);
   assert.equal(p.kortit[2].merkit[7], '-');
   assert.equal(tapahtumatOf(p.kortit, 2), 'V4 Ase auki');
+});
+
+test('poistetut kiekot: aloitetut kortit nollaksi uudella versiolla, palvelimen pakottama kortti otetaan käyttöön', () => {
+  const kortit = {
+    1: { merkit: 'XX' + '-'.repeat(23), versio: 5, lahetetty: true },
+    2: { merkit: '-'.repeat(25), versio: 0, lahetetty: true }
+  };
+  const uudet = sovellaPoistetut(kortit, [1, 24], 100);
+  assert.equal(uudet[1].merkit, 'XO' + '-'.repeat(22) + 'O');
+  assert.equal(uudet[1].versio, 100);
+  assert.equal(uudet[1].lahetetty, false);
+  assert.equal(uudet[2], kortit[2], 'ampumaton kortti ei muutu');
+  assert.equal(sovellaPoistetut(kortit, []), kortit);
+
+  // Palvelin nollasi poistetun kiekon: sama versio, eri merkit → taulukko voittaa.
+  const lahetetyt = [{ nro: 1, merkit: 'XX' + '-'.repeat(23), versio: 6 }];
+  const omat = { 1: { merkit: lahetetyt[0].merkit, versio: 6, lahetetty: false } };
+  const vastaus = { tallennetut: [1], uudemmat: [{ nro: 1, merkit: 'XO' + '-'.repeat(23), versio: 6 }] };
+  assert.deepEqual(kuittaa(omat, lahetetyt, vastaus)[1], { merkit: 'XO' + '-'.repeat(23), versio: 6, lahetetty: true });
+});
+
+test('poistetut kiekot: korjaus ei muuta poistettua, ensimmäisen merkinnän peruminen tyhjentää kortin', () => {
+  const poistetut = [0];
+  let t = { kortit: {}, historia: [], poistetut };
+  t = { ...t, ...merkitse(t, { nro: 1, i: 1 }, 'X', 10) };
+  assert.equal(merkitOf(t.kortit, 1).slice(0, 3), 'OX-');
+  assert.equal(merkitse(t, { nro: 1, i: 0 }, 'X', 11).kortit, t.kortit, 'poistettua ei korjata');
+  const p = peru(t, 12);
+  assert.equal(merkitOf(p.kortit, 1), '-'.repeat(25), 'kortti ei näytä aloitetulta');
+
+  // Toimisto palautti kiekon 1: avauksessa oma vanha O saa taulukon merkin.
+  const omat = { 1: { merkit: 'OX' + '-'.repeat(23), versio: 20, lahetetty: false } };
+  const palautettu = palautaPalvelimelta(omat, [{ nro: 1, merkit: 'XX' + '-'.repeat(23), versio: 15 }], [0], 30);
+  assert.deepEqual(palautettu[1], { merkit: 'XX' + '-'.repeat(23), versio: 30, lahetetty: false });
+  assert.equal(palautaPalvelimelta(omat, [], [0]), omat);
 });

@@ -4,6 +4,7 @@
 export { MAKS_NRO, jasennaRataruudukko, lisaaMyohaiset, puhdasTeksti, radanJono, speksiArvo, tarkistaLinja } from '../../src/utils/radanJono.js';
 import { MAKS_NRO, puhdasTeksti } from '../../src/utils/radanJono.js';
 import { normalisoi, onkoTapahtumat } from '../../src/kirjaus/tapahtumat.js';
+import { lueLaitteenPoistetut } from '../../src/kirjaus/poistetut.js';
 import { speksiArvo as speksinArvo } from '../../src/utils/radanJono.js';
 
 // Kilpailutoimiston nollaus (ScoringLibin 📱 Mobiilikirjaus › Tyhjennä mobiilikirjauksen tiedot): KISANSPEKSIT
@@ -161,6 +162,8 @@ export function tarkistaTallennus(runko) {
     kortit: kortit.map((k) => ({ nro: k.nro, nimi: nimi(k.nimi), merkit: k.merkit, versio: k.versio, 
       // Puuttuva kenttä (sovellus ennen tapahtumia) = taulukon tapahtumat ennallaan (api/kirjaus.js).
       tapahtumat: k.tapahtumat === undefined ? undefined : normalisoi(k.tapahtumat) })),
-    linja: runko?.linja
+    linja: runko?.linja,
+    // Laitteen soveltamat kaikilta poistetut kiekot (src/kirjaus/poistetut.js); vanha sovellus ei lähetä.
+    poistetut: lueLaitteenPoistetut(runko?.poistetut, KOHTEITA)
   };
 }
