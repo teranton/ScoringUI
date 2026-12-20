@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { avauksenPohja, onUusiNollaus } from './nollaus.js';
+import { avauksenPohja, nollausVastaus, onUusiNollaus } from './nollaus.js';
 
 const alkutila = () => ({ kortit: {}, historia: [], haltija: null });
 
@@ -19,4 +19,12 @@ test('avauksenPohja: uusi nollaus poistaa kortit ja haltijan, järjestys jatkuu'
   // Sama nollaus tai ei nollausta: tila ennallaan.
   assert.equal(avauksenPohja(uusi, '2026-12-20 17:30', alkutila), uusi);
   assert.equal(avauksenPohja(vanha, '', alkutila), vanha);
+});
+
+test('nollausVastaus: ensin avataan uudelleen, saman nollauksen toinen torjunta on virhe (ei silmukkaa)', () => {
+  const muisti = { current: null };
+  assert.equal(nollausVastaus('2026-12-20 17:30:00', muisti), '');
+  assert.match(nollausVastaus('2026-12-20 17:30:00', muisti), /ei täsmää/);
+  // Uusi nollaus: taas avaus.
+  assert.equal(nollausVastaus('2026-12-21 08:00:00', muisti), '');
 });

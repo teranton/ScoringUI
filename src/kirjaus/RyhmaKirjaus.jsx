@@ -36,7 +36,7 @@ import { KohdeMerkki, PinLomake } from './Haltija.jsx';
 import { PaperiNakyma } from './Paperi.jsx';
 import { paperiVastauksesta, usePaperi } from './paperi.js';
 import { soita } from './aanet.js';
-import { avauksenPohja, onUusiNollaus } from './nollaus.js';
+import { avauksenPohja, nollausVastaus, onUusiNollaus } from './nollaus.js';
 import { Asennus, NapitAsetus, SynkMerkki } from './Yhteiset.jsx';
 import { TapahtumaNapit, VetoKahva } from './TapahtumaVeto.jsx';
 import { useVeto } from './veto.js';
@@ -151,6 +151,8 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi', layoutNro 
   const otetaanRef = useRef(false);
   const taustaRef = useRef(false);
   const tarkistettuRef = useRef(Date.now());
+  // Viimeksi tallennuksen torjunut nollaus (nollaus.js nollausVastaus).
+  const nollausRef = useRef(null);
   const viimeNapautusRef = useRef(0);
   const vihjeRef = useRef('');
   const jarjestysRef = useRef(tila.jarjestys || 0);
@@ -224,6 +226,11 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi', layoutNro 
         // Kilpailutoimisto nollasi kirjauksen: puhelimen vanhat tiedot pois ennen yhdistämistä (nollaus.js).
         const nollattu = onUusiNollaus(data.nollattu, tilaRef.current.nollaus);
         const korvattu = !nollattu && Boolean(tilaRef.current.haltija) && !data.haltija?.oma && !data.haltija?.tamaLaite;
+        // Layoutin puhelimen ryhmien aseman 5 valinnat (kisakohtaiset, localStorage) ovat testiajon: pois myös ne.
+        if (nollattu && layoutTila) {
+          tallennaSuoraan(info.sheetId, []);
+          setSuoraan([]);
+        }
         setTila((vanha) => {
           const t = avauksenPohja(vanha, data.nollattu, () => alkutila({ aanet: vanha.aanet }));
           const kortit = sovitaPituudet(yhdistaPalvelimelta(t.kortit, data.kortit, { kaikki: true }), data.layoutit || [], t.avaus?.layoutit || []);
@@ -248,7 +255,7 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi', layoutNro 
         if (!peruttu) setLataus({ tila: 'virhe', viesti: 'Ei yhteyttä', pysyva: false });
       });
     return () => { peruttu = true; };
-  }, [koodi, kysely, laite, latausKierros, kopioLuettu, layoutTila]);
+  }, [koodi, kysely, laite, latausKierros, kopioLuettu, layoutTila, info.sheetId]);
 
   // Ottaa ryhmän tälle puhelimelle: vapaa suoraan, varattu kilpailutoimiston ryhmän PIN-koodilla.
   const otaRyhma = useCallback(async ({ pin = '' } = {}) => {
@@ -306,8 +313,9 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi', layoutNro 
       }
       // Kilpailutoimisto nollasi kirjauksen: avaus poistaa vanhat tiedot (nollaus.js), mitään ei lähetetä.
       if (res.status === 409 && data.nollattu) {
-        setLatausKierros((n) => n + 1);
-        setSynk({ virhe: '', viimeksi: null, katkesi: null });
+        const virhe = nollausVastaus(data.nollattu, nollausRef);
+        if (!virhe) setLatausKierros((n) => n + 1);
+        setSynk({ virhe, viimeksi: null, katkesi: null });
         return;
       }
       if (!res.ok) throw new Error(data.error || `Virhe ${res.status}`);

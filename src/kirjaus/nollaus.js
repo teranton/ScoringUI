@@ -18,3 +18,15 @@ export const nollattuTila = (tila, nollattu, alkutila) => ({
 
 // Avauksen vastaus laitteen tilaan: nollattu tila, jos nollaus on uusi, muuten tila sellaisenaan.
 export const avauksenPohja = (tila, nollattu, alkutila) => (onUusiNollaus(nollattu, tila?.nollaus) ? nollattuTila(tila, nollattu, alkutila) : tila);
+
+// Tallennuksen 409 { nollattu }: ensimmäisellä kerralla rata avataan uudelleen (avaus poistaa vanhat tiedot) ja palautetaan ''.
+// Jos sama nollaus torjuu tallennuksen uudelleen avauksen jälkeen, arvo ei täsmää avauksen ja tallennuksen välillä
+// (esim. MOBIILI_NOLLATTU kirjoitettu käsin päivämääränä): palautetaan virheteksti, eikä avata uudelleen silmukassa.
+// muisti: { current } (useRef), viimeksi torjunut nollaus.
+export function nollausVastaus(nollattu, muisti) {
+  if (muisti.current === nollattu) {
+    return 'Kirjaus on nollattu, mutta nollauksen arvo ei täsmää. Kilpailutoimisto: tee nollaus uudelleen valikosta (📱 Mobiilikirjaus › Tyhjennä mobiilikirjauksen tiedot).';
+  }
+  muisti.current = nollattu;
+  return '';
+}

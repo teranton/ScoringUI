@@ -40,7 +40,7 @@ import { useVeto } from './veto.js';
 import { NOLLA_AANET, OLETUS_NOLLA_AANI, soita } from './aanet.js';
 import RyhmaNakyma from './RyhmaKirjaus.jsx';
 import { Asennus, NapitAsetus, SynkMerkki } from './Yhteiset.jsx';
-import { avauksenPohja, onUusiNollaus } from './nollaus.js';
+import { avauksenPohja, nollausVastaus, onUusiNollaus } from './nollaus.js';
 
 const SYNKRONOINTI_VALI_MS = 15000;
 // Ilman lähetettävää haltija tarkistaa radan näin usein: korvattujen laitteiden täydennykset ja oma korvaus.
@@ -246,6 +246,8 @@ function RataNakyma({ koodi, onVaihda, locale = 'fi' }) {
   const tarkistettuRef = useRef(Date.now());
   // Testiversion "Tyhjennä rata laitteelta": ei enää tallenneta eikä lähetetä ennen sivun uudelleenlatausta.
   const tyhjennettyRef = useRef(false);
+  // Viimeksi tallennuksen torjunut nollaus (nollaus.js nollausVastaus): sama toistamiseen = virhe, ei uudelleenavaussilmukkaa.
+  const nollausRef = useRef(null);
   // Tallennusten järjestysnumero: kahdesta kopiosta (localStorage, IndexedDB) uudempi on se, jolla numero on suurempi.
   const jarjestysRef = useRef(tila.jarjestys || 0);
   const alkuJarjestys = useRef(tila.jarjestys || 0);
@@ -448,8 +450,9 @@ function RataNakyma({ koodi, onVaihda, locale = 'fi' }) {
       }
       // Kilpailutoimisto nollasi kirjauksen: avaus poistaa vanhat tiedot (nollaus.js), mitään ei lähetetä.
       if (res.status === 409 && data.nollattu) {
-        setLatausKierros((n) => n + 1);
-        setSynk({ virhe: '', viimeksi: null, katkesi: null });
+        const virhe = nollausVastaus(data.nollattu, nollausRef);
+        if (!virhe) setLatausKierros((n) => n + 1);
+        setSynk({ virhe, viimeksi: null, katkesi: null });
         return;
       }
       if (!res.ok) throw new Error(data.error || `Virhe ${res.status}`);
