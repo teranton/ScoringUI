@@ -182,3 +182,12 @@ test('nollauksen jälkeen QR-siirto: uusi laite ottaa radan ja siirretyt kortit 
   ]);
   assert.deepEqual(r.virheet, []);
 });
+
+for (const suurin of [false, true]) {
+  test(`toimisto peruu saapumatta jääneen vain pääsivulla (PERUTTU)${suurin ? ', suurin numero' : ''}: laitteet pudottavat hänet`, async () => {
+    const r = await aja({ siemen: 18, ampujia: 30 }, [
+      { aika: 2 * MIN, kuvaus: 'PERUTTU pääsivulle', toimi: async (sim) => sim.peru(sim.kaukanaJonossa({ suurin })) }
+    ]);
+    assert.deepEqual(r.virheet, []);
+  });
+}

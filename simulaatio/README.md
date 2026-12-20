@@ -12,9 +12,9 @@ kortit ja pääsivun tulokset vastaavat todellisia kiekkoja.
 - `ajo.js`: kirjaajat (kiekko linjan järjestyksessä, virheitä ja korjauksia), lähetyksen ajoitus kuten laitteella,
   useita palvelinilmentymiä kuten Vercelissä, ja käsikirjoituksen häiriöt: verkko pois, laite rikki ja PIN-vaihto (vanha
   palaa tai ei, sovellus käynnistetään uudelleen tai ei), luovutus, QR-siirto, paperi ja takaisin, keskeytys. Kilpailutoimisto:
-  myöhäinen pääsivulle (myös PERUTTU), saapumatta jäänyt ohitetaan laitteella tai poistetaan aikataulusta ja merkitään
-  pääsivulla PERUTTU (laite lukee jonon 2 min välein; pelkkä aikataulusta poisto ei riitä aikataulun suurimmalle numerolle,
-  joka palaisi pääsivulta myöhäisenä), ja testiajon jälkeinen nollaus (`MOBIILI_NOLLATTU`, MOBIILI-välilehdet tyhjiksi kuten ScoringLibin
+  myöhäinen pääsivulle (myös PERUTTU), saapumatta jäänyt ohitetaan laitteella, perutaan pääsivulla (PERUTTU, kuten
+  saapumisen Peru) tai poistetaan aikataulusta (laite lukee jonon 2 min välein; pelkkä aikataulusta poisto ei riitä
+  aikataulun suurimmalle numerolle, joka palaisi pääsivulta myöhäisenä), ja testiajon jälkeinen nollaus (`MOBIILI_NOLLATTU`, MOBIILI-välilehdet tyhjiksi kuten ScoringLibin
   Tyhjennä mobiilikirjauksen tiedot), jonka jälkeen vanhat laitteet eivät saa tuoda testikortteja takaisin.
 - `tarkistus.js`: kortit, pääsivun tulokset (`SUORAAN`), lähettämättömät, linjan tila, `MOBIILI_LOKI` ja kiintiö.
   Ihmisen virheet ja suunnitellusti lokiin menevät ristiriidat erotetaan järjestelmän virheistä.
@@ -28,7 +28,7 @@ Compak ryhmittäin (layoutin puhelin), NoSA:n joulukisa 22.12.2026:
   tila on erikseen kuten puhelimen varastossa, ja vain auki oleva layout on näkyvissä.
 - `ryhmittain.js`: kirjaaja (ryhmä aloittaa aikataulun ajassa, virheet ja korjaukset, keskeyttänyt merkitään uudelleen
   uudessa puhelimessa, ryhmä valmis → seuraava ryhmä → seuraava layout), häiriöt (verkko, PIN-vaihto, luovutus,
-  keskeytys, saapumatta jäänyt merkitään keskeyttäneeksi tai poistetaan pääsivulta, myöhäinen vapaalle paikalle, testiajo
+  keskeytys, saapumatta jäänyt merkitään keskeyttäneeksi, perutaan (PERUTTU) tai poistetaan pääsivulta, myöhäinen vapaalle paikalle, testiajo
   ja nollaus; puhelin lukee ryhmät 2 min välein) ja lopputarkistus (kortit, hyväksyntä, kortin ryhmä, pääsivun tulokset, vapaat paikat, lähettämättömät
   kortit kaikilla layouteilla, loki).
 

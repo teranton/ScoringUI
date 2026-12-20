@@ -203,6 +203,16 @@ export class Simulaatio {
       await laite.ota();
       return;
     }
+    // KirjausApp otaHeti: rata on tämän laitteen, mutta avain puuttuu (esim. nollaus poisti sen oton jälkeen), tai rata on
+    // vapaa ja siirtolinkki odottaa: avain haetaan heti.
+    const h = laite.tila.avaus?.haltija;
+    if (h && !laite.tila.korvattu && !laite.tila.luovutettu && !laite.tila.haltija && h.tamaLaite && !h.oma
+      && Date.now() - (k.otaHetiYritetty || 0) >= 10000) {
+      k.otaHetiYritetty = Date.now();
+      this.kirjaa(`Rata ${k.sarake}: ${laite.tunnus} hakee radan avaimen uudelleen`);
+      await laite.ota();
+      return;
+    }
     // Avaus epäonnistui (esim. Googlen tilapäinen virhe): laite ei yritä itse uudelleen verkon ollessa päällä, vaan
     // näyttää virheen ja Yritä uudelleen -painikkeen. Kirjaaja painaa sitä.
     if (!laite.tila.avaus) {
@@ -467,7 +477,8 @@ export class Simulaatio {
   // Ampuja, joka ei ole aloittanut eikä ole minkään radan seuraavan 'vara' ampujan joukossa (laite lukee jonon 2 min
   // välein, joten muutos ehtii ennen hänen vuoroaan). suurin: suurin numero ensin.
   kaukanaJonossa({ vara = 8, suurin = false } = {}) {
-    const lahella = new Set();
+    // Paperille siirretyt ampujat ampuvat radan paperilla: heitä ei valita.
+    const lahella = new Set(this.kirjaajat.flatMap((k) => k.paperilla || []));
     for (const k of this.kirjaajat) {
       const { jono, vuorot, ohitettavat, tilanne } = linjanTilanneTilasta(k.laite.tila);
       (tilanne?.linja || []).forEach((l) => lahella.add(l.nro));
@@ -478,6 +489,15 @@ export class Simulaatio {
     if (ehdokkaat.length === 0) throw new Error('Ei ampujaa, joka olisi kaukana jonossa');
     const muut = ehdokkaat.filter((n) => n !== Math.max(...ehdokkaat));
     return suurin || muut.length === 0 ? Math.max(...ehdokkaat) : muut[Math.floor(this.rnd() * muut.length)];
+  }
+
+  // Kilpailutoimisto peruu saapumatta jääneen vain pääsivulla (saapumisen Peru: PERUTTU tilasarakkeeseen); aikataulu jää
+  // ennalleen. Laitteet pudottavat hänet jonosta seuraavassa luvussa.
+  peru(nro) {
+    const paaRivi = this.taulukko.rivit('OSALLISTUJAT+TULOKSET').find((r, i) => i > 0 && Number(r[0]) === nro);
+    paaRivi[1] = 'PERUTTU';
+    this.eiAmmu(nro);
+    this.kirjaa(`Toimisto perui ampujan ${nro}`);
   }
 
   // Kilpailutoimisto poistaa saapumatta jääneen aikataulusta (nimen paikalle jää numero, tai tyhjä) ja merkitsee hänet

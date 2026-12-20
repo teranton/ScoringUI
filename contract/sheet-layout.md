@@ -276,8 +276,9 @@ Reads (with the writer account):
 - `OSALLISTUJAT+TULOKSET` (display values, header on row 1, columns A:J): `NRO` and `NIMI` by header (fallback columns A
   and C). Late entries: a shooter whose number is above the highest number in the timetables, with a real name (not empty,
   not its own number), joins the end of every Compak layout's queue in number order, so a late entry needs only a main-tab
-  row. Lower numbers missing from the timetable (cancelled shooters) don't come back, nor does a row whose status column
-  (`Ilmoittautunut`, else `MAKSU`) is `PERUTTU`. The device re-reads the layout every 2 minutes while shown and when it
+  row. Lower numbers missing from the timetable (cancelled shooters) don't come back. A row whose status column
+  (`Ilmoittautunut`, else `MAKSU`, as ScoringLib's check-in writes it) is `PERUTTU` is left out of the queue, a timetable
+  shooter as well as a late entry, so a cancellation needs no `Aikataulu` edit. The device re-reads the layout every 2 minutes while shown and when it
   comes back to the screen after a minute. Columns past the tab's width are not requested. Radat live, which doesn't read the
   main tab, adds such a shooter from the layout's card once it has marks.
 - `KISANSPEKSIT` keys `RATAn_NIMI` (layout name shown on the device), `LAYOUT/PÄIVÄ` and the optional
@@ -335,6 +336,8 @@ A squad code (payload `r` = squad number instead of `c`; ScoringLib lists them a
 📱 Mobiilikirjaus › Näytä ryhmäkoodit) opens the squad's card on one phone. Reads (writer account):
 - `OSALLISTUJAT+TULOKSET` (display values, header on row 1): `NRO`, `NIMI` and `RYHMÄ` by header (fallback columns A
   and C). A row's squad is the first whole number in its `RYHMÄ` cell ("Ryhmä 3", "3,00" and 3 all give 3), otherwise NRO / `AIKATAULURYHMAKOKO` rounded up (6 without the key).
+  A row whose status column (`Ilmoittautunut`, else `MAKSU`) is `PERUTTU` is left out of its squad on the phone; a card
+  already saved for that shooter is still accepted. The phone re-reads its squads every 2 minutes while shown.
   A name equal to its own number is an empty seat. Same rule as ScoringLib's card printing (`ScoreCardFill.readSquads`).
 - `KISANSPEKSIT`: `RATAn_NIMI` (layouts in order, the n of the nth named layout; old place H3:H10), `LAYOUT/KISA`, the
   station table (id header `LAYOUT` / `ASEMA` / `RATA` / `LANE` / `STATION` with `MAX` / `MAKS` / `MAARA` / `COUNT` right next

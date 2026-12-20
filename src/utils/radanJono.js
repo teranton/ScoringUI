@@ -133,8 +133,9 @@ export function radanJono({ aikataulut, sarake, ratojaPaivassa }) {
 // Myöhään ilmoittautuneet pääsivulta (OSALLISTUJAT+TULOKSET, otsikko rivillä 1, NRO ja NIMI otsikon mukaan, muuten A ja C):
 // ampuja, jonka numero on suurempi kuin aikataulun suurin, tulee radan jonon perään, joten järjestäjän ei tarvitse lisätä
 // häntä aikatauluun kesken kisan. Pienempinumeroiset (esim. perutut, aikataulusta poistetut) eivät palaa. Pelkkä numero
-// nimen paikalla on tyhjä paikka, ja PERUTTU tilasarakkeessa (Ilmoittautunut, muuten MAKSU, kuten ScoringLibin saapuminen)
-// jättää ampujan pois. Muut pääsivun nimet täydentävät nimet-listaa (laitteen numerolla lisäys).
+// nimen paikalla on tyhjä paikka. PERUTTU tilasarakkeessa (Ilmoittautunut, muuten MAKSU, kuten ScoringLibin saapuminen)
+// jättää ampujan pois: myöhäistä ei lisätä, ja aikataulun ampuja poistuu jonosta, joten peruutus tehdään vain yhteen
+// paikkaan (saapumisen Peru tai pääsivu), ei myös aikatauluun. Muut pääsivun nimet täydentävät nimet-listaa (laitteen numerolla lisäys).
 // tiedot: radanJono():n tulos; jos rata puuttuu tai sen jono on tyhjä, mitään ei lisätä. Palauttaa uuden { ..., jono, nimet }.
 export function lisaaMyohaiset(tiedot, paaRivit) {
   if (!tiedot || !Array.isArray(paaRivit) || paaRivit.length < 2) return tiedot;
@@ -146,6 +147,7 @@ export function lisaaMyohaiset(tiedot, paaRivit) {
   const nimet = { ...(tiedot.nimet || {}) };
   const jonossa = new Set((tiedot.jono || []).map((a) => a.nro));
   const myohaiset = [];
+  const perutut = new Set();
   paaRivit.slice(1).forEach((rivi) => {
     const nroTeksti = String(rivi?.[iNro] ?? '').trim();
     const nimi = puhdasNimi(rivi?.[iNimi]);
@@ -154,6 +156,7 @@ export function lisaaMyohaiset(tiedot, paaRivit) {
     if (nro < 1 || nro > MAKS_NRO) return;
     if (!nimet[nro]) nimet[nro] = nimi;
     const peruttu = iTila >= 0 && normalisoiAsetus(rivi?.[iTila]) === 'PERUTTU';
+    if (peruttu) perutut.add(nro);
     if (nro > suurin && !jonossa.has(nro) && !peruttu) {
       jonossa.add(nro);
       myohaiset.push({ nro, nimi, aika: '', lahtoRata: tiedot.kaista, myohainen: true });
@@ -161,7 +164,7 @@ export function lisaaMyohaiset(tiedot, paaRivit) {
   });
   if (!tiedot.jono?.length) return { ...tiedot, nimet };
   myohaiset.sort((x, y) => x.nro - y.nro);
-  return { ...tiedot, jono: [...tiedot.jono, ...myohaiset], nimet };
+  return { ...tiedot, jono: [...tiedot.jono.filter((a) => !perutut.has(a.nro)), ...myohaiset], nimet };
 }
 
 // Linjan tila, jonka uusi laite saa radan mukana: laitteella lisätyt ja ohitetut ampujat, tauot, keskeyttäneet,

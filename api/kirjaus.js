@@ -415,10 +415,10 @@ const ryhmaKorttiAlue = (nimi, nro) => `${valilehtiAlue(nimi)}!A${nro + 1}:${RYH
 const ryhmanTunnus = (k) => `${k.layout}:${k.nro}`;
 
 // Ryhmän perustiedot pääsivun ja KISANSPEKSIT-välilehden arvoista: { layoutit, ampujat } tai { virhe }.
-function ryhmanTiedot(paaRivit, speksit, ryhma) {
+function ryhmanTiedot(paaRivit, speksit, ryhma, valinnat) {
   const { layoutit, virhe } = lueLayoutit(speksit);
   if (virhe) return { virhe };
-  return { layoutit, ampujat: ryhmanAmpujat(paaRivit, ryhma, ryhmaKoko(speksit)) };
+  return { layoutit, ampujat: ryhmanAmpujat(paaRivit, ryhma, ryhmaKoko(speksit), valinnat) };
 }
 
 function perusValilehdet(meta) {
@@ -507,7 +507,8 @@ async function avaaLayout(request, { sheetId, sarake, voimassaAsti }, { laite, h
   if (!layout) return laheta(res, 409, { error: `Layoutia ${sarake} ei ole kisan asetuksissa` });
   if (!layout.compak) return laheta(res, 409, { error: 'Layoutkoodi ryhmittäin toimii vain Compakissa (25 kiekon layout, KILPAILUTYYPPI COMPAK)' });
   const kaikki = ampujienRyhmat(paaRivit, ryhmaKoko(speksit));
-  const ampujatRyhmalle = (ryhma) => [...kaikki].filter(([, a]) => a.ryhma === ryhma).map(([nro, a]) => ({ nro, nimi: a.nimi }))
+  // Peruttu (PERUTTU pääsivulla) ei ole ryhmässä; tallennuksen tarkistus (layoutinJasenyys) hyväksyy silti hänen korttinsa.
+  const ampujatRyhmalle = (ryhma) => [...kaikki].filter(([, a]) => a.ryhma === ryhma && !a.peruttu).map(([nro, a]) => ({ nro, nimi: a.nimi }))
     .sort((a, b) => a.nro - b.nro);
   const ryhmat = layoutinRyhmat(aikataulut.map((nimi, i) => ({ nimi, rivit: aikatauluRivit[i] })), layoutit, sarake)
     .map((r) => ({ ...r, ampujat: ampujatRyhmalle(r.ryhma) }));
@@ -611,7 +612,7 @@ async function korvatunRyhmaTallennus(request, sheetId, kohde, tabit, laite, kor
 function ryhmanJasenyys(ryhma) {
   return {
     tiedot: (paaRivit, speksit) => {
-      const t = ryhmanTiedot(paaRivit, speksit, ryhma);
+      const t = ryhmanTiedot(paaRivit, speksit, ryhma, { perututMukana: true });
       return t.virhe ? t : { layoutit: t.layoutit, jasenet: new Map(t.ampujat.map((a) => [a.nro, { nimi: a.nimi, ryhma }])) };
     },
     eiJasen: `EI RYHMÄSSÄ ${ryhma}`

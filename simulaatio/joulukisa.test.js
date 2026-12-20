@@ -103,6 +103,11 @@ test('joulukisa: toimisto poistaa saapumatta jääneen pääsivulta ennen hänen
   assert.deepEqual(r.virheet, []);
 });
 
+test('joulukisa: toimisto peruu saapumatta jääneen vain saapumisessa (PERUTTU), puhelin pudottaa hänet ryhmästä', async () => {
+  const { r } = await aja({ siemen: 13 }, [{ aika: klo(18, 5), kuvaus: 'ampuja 26 PERUTTU', toimi: (s) => s.peru(26) }]);
+  assert.deepEqual(r.virheet, []);
+});
+
 test('joulukisa: myöhäinen vapaalle paikalle 33 kesken kisan', async () => {
   const { r } = await aja({ siemen: 10 }, [{ aika: klo(18, 30), kuvaus: 'myöhäinen paikalle 33', toimi: (s) => s.myohainenVapaalle(33) }]);
   assert.deepEqual(r.virheet, []);

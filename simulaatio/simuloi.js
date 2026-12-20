@@ -71,8 +71,10 @@ export function satunnainenKasikirjoitus(siemen, radat, kesto = 70 * MIN) {
             // Ei ohitettavaa (radan loppu).
           }
         } });
-        kasikirjoitus.push({ aika: t + MIN, kuvaus: 'toimisto poistaa ohitetut aikataulusta', toimi: async (sim) => {
-          for (const nro of sim.poistettavat || []) sim.poisAikataulusta(nro);
+        // Toimisto peruu hänet vain pääsivulla (saapumisen Peru) tai poistaa myös aikataulusta.
+        const tapa = rnd() < 0.5 ? 'peru' : 'pois';
+        kasikirjoitus.push({ aika: t + MIN, kuvaus: `toimisto ${tapa === 'peru' ? 'peruu' : 'poistaa aikataulusta'} ohitetut`, toimi: async (sim) => {
+          for (const nro of sim.poistettavat || []) (tapa === 'peru' ? sim.peru(nro) : sim.poisAikataulusta(nro));
           sim.poistettavat = [];
         } });
       } else if (tyyppi === 'keskeytys') {
@@ -89,7 +91,7 @@ export function satunnainenKasikirjoitus(siemen, radat, kesto = 70 * MIN) {
     }
   }
   // Kilpailutoimisto: myöhäinen (tai peruttu myöhäinen) ja saapumatta jäänyt poistetaan aikataulusta.
-  for (const tyyppi of ['myohainen', 'myohainen-peruttu', 'pois-aikataulusta']) {
+  for (const tyyppi of ['myohainen', 'myohainen-peruttu', 'pois-aikataulusta', 'peru']) {
     if (rnd() >= 0.3) continue;
     const t = Math.floor((3 + rnd() * 30) * MIN);
     kasikirjoitus.push({ aika: t, kuvaus: `toimisto: ${tyyppi}`, toimi: async (sim) => {
@@ -97,7 +99,8 @@ export function satunnainenKasikirjoitus(siemen, radat, kesto = 70 * MIN) {
       else if (tyyppi === 'myohainen-peruttu') sim.myohainen({ peruttu: true });
       else {
         try {
-          sim.poisAikataulusta(sim.kaukanaJonossa());
+          if (tyyppi === 'peru') sim.peru(sim.kaukanaJonossa());
+          else sim.poisAikataulusta(sim.kaukanaJonossa());
         } catch {
           // Kaikki jo aloittaneet tai lähellä vuoroaan.
         }
@@ -141,7 +144,7 @@ export function satunnainenJoulukisa(siemen) {
   let aika = 18 * 60 + Math.floor(rnd() * 60);
   const maara = Math.floor(rnd() * 4);
   for (let n = 0; n < maara && aika < 21 * 60 + 40; n++) {
-    const tyyppi = valitse(['verkko', 'verkko', 'pin', 'pin-vaarin', 'luovutus', 'keskeytys', 'ei-saapunut', 'pois-paasivulta', 'myohainen']);
+    const tyyppi = valitse(['verkko', 'verkko', 'pin', 'pin-vaarin', 'luovutus', 'keskeytys', 'ei-saapunut', 'pois-paasivulta', 'peru', 'myohainen']);
     const t = aika;
     if (tyyppi === 'verkko') {
       const pituus = 2 + Math.floor(rnd() * 30);
@@ -157,7 +160,7 @@ export function satunnainenJoulukisa(siemen) {
       aika += 2;
     } else if (tyyppi === 'luovutus') {
       kasikirjoitus.push({ aika: t, kuvaus: 'luovutus', toimi: async (sim) => sim.luovuta() });
-    } else if (tyyppi === 'ei-saapunut' || tyyppi === 'pois-paasivulta') {
+    } else if (tyyppi === 'ei-saapunut' || tyyppi === 'pois-paasivulta' || tyyppi === 'peru') {
       // Ampuja ryhmästä, joka ei ole vielä aloittanut: kirjaaja merkitsee keskeyttäneeksi tai toimisto poistaa pääsivulta.
       kasikirjoitus.push({ aika: t, kuvaus: tyyppi, toimi: async (sim) => {
         const ehdokkaat = sim.kisa.ryhmat.filter((r) => r.alku[1] > sim.kisaMin() + 5)
@@ -165,6 +168,7 @@ export function satunnainenJoulukisa(siemen) {
         if (ehdokkaat.length === 0) return;
         const nro = ehdokkaat[Math.floor(sim.rnd() * ehdokkaat.length)].nro;
         if (tyyppi === 'ei-saapunut') sim.eiSaapunut(nro);
+        else if (tyyppi === 'peru') sim.peru(nro);
         else sim.poisPaasivulta(nro);
       } });
     } else if (tyyppi === 'myohainen') {

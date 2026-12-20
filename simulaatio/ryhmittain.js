@@ -294,6 +294,15 @@ export class RyhmittainSimulaatio {
     this.kirjaa(`Toimisto poisti ampujan ${nro} pääsivulta`);
   }
 
+  // Toimisto peruu saapumatta jääneen (saapumisen Peru: pääsivun Ilmoittautunut = PERUTTU); nimi jää pääsivulle.
+  peru(nro) {
+    const rivi = this.taulukko.rivit('OSALLISTUJAT+TULOKSET').find((r, i) => i > 0 && Number(r[0]) === nro);
+    rivi[1] = 'PERUTTU';
+    for (let l = 1; l <= this.kisa.layoutit; l++) delete this.kisa.totuus[l][nro];
+    for (const r of this.kisa.ryhmat) r.ampujat = r.ampujat.filter((x) => x.nro !== nro);
+    this.kirjaa(`Toimisto perui ampujan ${nro}`);
+  }
+
   // Myöhään ilmoittautunut vapaalle paikalle (pääsivulla numero nimen paikalla): toimisto kirjoittaa nimen, ja ampuja
   // ampuu paikan ryhmässä (ryhmä = paikka / ryhmäkoko) molemmat layoutit.
   myohainenVapaalle(nro) {
