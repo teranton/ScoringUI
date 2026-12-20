@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  aloitusAsema, aloitusLayout, asemaJarjestys, asemanSiirto, asemanVali, asemaKuitattu, kuittaaAsema, kohdanOsa, pisteet, pisteKiekolle, seuraavaAsema, kierrata, korttiAvain, kuittaa, lahettamattomat,
-  layoutHyvaksytty, layoutJarjestys, napinToimenpide, layoutinTila, merkitOf, merkitse, otaTaydennykset, peru, seuraavaAmpuja, seuraavaKohta, sovitaPituudet, yhdistaPalvelimelta,
+  aloitusAsema, aloitusLayout, asemaJarjestys, asemanSiirto, asemanVali, asemaKuitattu, kuittaaAsema, kohdanOsa, pisteet, pisteKiekolle, seuraavaAsema, kierrata, korttiAvain, kuittaa, kuittaaKorjatutKierrokset, lahettamattomat,
+  layoutHyvaksytty, layoutJarjestys, napinToimenpide, layoutinTila, merkitOf, merkitse, muunLayoutinLahetettavat, muunLayoutinOhitus, muunLayoutinVastaus, otaTaydennykset, peru, seuraavaAmpuja, seuraavaKohta, sovitaPituudet, yhdistaPalvelimelta,
   asemaKesken, laitteenPoistetut, paivitaPoistetut, palautaPalvelimelta, palautetutKiekot, sovellaPoistetut
 } from './ryhma.js';
 
@@ -329,4 +329,60 @@ test('palautetut kiekot: avauksen yhdistäminen ja tallennuksen poistolista', ()
   const tulos = palautaPalvelimelta(omat, [{ layout: 1, nro: 4, merkit: 'XXXO-', versio: 8 }], palautetut, 20);
   assert.equal(tulos[avain].merkit, 'XXXO-');
   assert.equal(tulos[avain].versio, 20);
+});
+
+test('muunLayoutinLahetettavat ja muunLayoutinVastaus: aiemman layoutin jääneet kortit', () => {
+  const layout = { nro: 1, kohteita: 25, asemat: [{ sarake: 1, id: '1', kohteita: 25 }], compak: { sarjat: [1, 1, 1, 2] } };
+  const kortti = { layout: 1, nro: 7, merkit: 'X'.repeat(25), versio: 5, lahetetty: false, kuitatut: ['1', '2', '3', '4', '5'], hyvaksytty: 4 };
+  const t = { haltija: 'h1', avaus: { layoutit: [layout] }, kortit: { '1:7': kortti }, jarjestys: 3 };
+  const lahetetyt = muunLayoutinLahetettavat(t);
+  assert.equal(lahetetyt.length, 1);
+  assert.equal(lahetetyt[0].jako, '25');
+  // Ei haltijaa, korvattu tai paperilla: ei lähetetä (lähtevät, kun layout avataan).
+  assert.deepEqual(muunLayoutinLahetettavat({ ...t, haltija: null }), []);
+  assert.deepEqual(muunLayoutinLahetettavat({ ...t, korvattu: { nimi: 'x' } }), []);
+  assert.deepEqual(muunLayoutinLahetettavat({ ...t, paperilla: 'aika' }), []);
+  const ok = muunLayoutinVastaus(t, lahetetyt, 200, { tallennetut: [{ layout: 1, nro: 7 }] });
+  assert.equal(ok.kortit['1:7'].lahetetty, true);
+  assert.equal(ok.jarjestys, 4);
+  const korvattu = muunLayoutinVastaus(t, lahetetyt, 409, { korvattu: true, haltija: { nimi: 'Puhelin 2' } });
+  assert.equal(korvattu.haltija, null);
+  assert.equal(korvattu.korvattu.nimi, 'Puhelin 2');
+  assert.equal(muunLayoutinVastaus(t, lahetetyt, 502, {}), t);
+  // Kilpailutoimisto nollasi kirjauksen, eikä tämä layout ole nähnyt sitä: vanhat kortit ja haltija pois, nähty nollaus
+  // jää (avaus tyhjentää lopun). Jo nähty nollaus ei tyhjennä.
+  const nollattu = muunLayoutinVastaus({ ...t, nollaus: '2026-12-20 10:00:00' }, lahetetyt, 409, { nollattu: '2026-12-21 18:00:00' });
+  assert.deepEqual(nollattu.kortit, {});
+  assert.equal(nollattu.haltija, null);
+  assert.equal(nollattu.nollaus, '2026-12-20 10:00:00');
+  assert.deepEqual(muunLayoutinLahetettavat(nollattu), []);
+  const nahty = { ...t, nollaus: '2026-12-21 18:00:00' };
+  assert.equal(muunLayoutinVastaus(nahty, lahetetyt, 409, { nollattu: '2026-12-21 18:00:00' }), nahty);
+});
+
+test('muunLayoutinOhitus: pysyvät virheet ja asemajaon muutos ohitetaan, tilapäiset yritetään uudelleen', () => {
+  assert.equal(muunLayoutinOhitus(200, { tallennetut: [] }), false);
+  assert.equal(muunLayoutinOhitus(200, { hylatyt: [{ layout: 1, nro: 3, syy: 'kohteet' }] }), true);
+  assert.equal(muunLayoutinOhitus(401, {}), true);
+  assert.equal(muunLayoutinOhitus(403, {}), true);
+  assert.equal(muunLayoutinOhitus(409, { korvattu: true }), false);
+  assert.equal(muunLayoutinOhitus(409, {}), true);
+  assert.equal(muunLayoutinOhitus(429, {}), false);
+  assert.equal(muunLayoutinOhitus(502, {}), false);
+});
+
+test('kuittaaKorjatutKierrokset: korjauksen poistama kierroksen hyväksyntä takaisin, nykyinen kierros ja kesken olevat ennallaan', () => {
+  const layout = { nro: 1, kohteita: 25, asemat: [{ sarake: 1, id: '1', kohteita: 25 }], compak: { sarjat: [1, 1, 1, 2], odotus: false, jarjestys: [1, 2] } };
+  const ampujat = [{ nro: 1 }, { nro: 2 }];
+  // Ampuja 1 asemilla 1, 2, 3 (kierrokset 0–2), ampuja 2 asemilla 2, 3, 4; kierrokset 0–2 ammuttu.
+  const kortti = (nro, merkit, kuitatut) => ({ layout: 1, nro, merkit, versio: 1, kuitatut, lahetetty: true });
+  let kortit = {
+    '1:1': kortti(1, 'X'.repeat(15) + '-'.repeat(10), ['1', '3']),
+    '1:2': kortti(2, '-'.repeat(5) + 'X'.repeat(15) + '-'.repeat(5), ['2', '3', '4'])
+  };
+  kortit = kuittaaKorjatutKierrokset(layout, 2, ampujat, kortit, [], 5);
+  // Kierros 1 (ampuja 1 asemalla 2) hyväksyttiin uudelleen; nykyinen kierros 2 jää automaattiselle hyväksynnälle.
+  assert.deepEqual(kortit['1:1'].kuitatut, ['1', '3', '2']);
+  assert.equal(kortit['1:1'].lahetetty, false);
+  assert.equal(kuittaaKorjatutKierrokset(layout, 2, ampujat, kortit, [], 6), kortit);
 });

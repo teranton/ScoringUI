@@ -3,7 +3,7 @@
 // Samat säännöt kuin ScoringLibin tuloskorttien täytössä (ScoreCardFill.readSquads, readLayouts, squadRounds), joten
 // puhelin näyttää saman ryhmän ja samat asemat kuin paperikortti. Ei Google-kutsuja (kirjausRyhma.test.js).
 import { normalisoiAsetus } from '../../src/utils/kisaAsetukset.js';
-import { MAKS_NRO, puhdasTeksti, speksiArvo } from './kirjausData.js';
+import { MAKS_NRO, laitteenNollaus, puhdasTeksti, speksiArvo } from './kirjausData.js';
 import { normalisoi, onkoTapahtumat } from '../../src/kirjaus/tapahtumat.js';
 import { jasennaOhjelma } from '../../src/kirjaus/linja.js';
 import { layoutinPoistetut, lueLaitteenPoistetut } from '../../src/kirjaus/poistetut.js';
@@ -124,9 +124,11 @@ export function ryhmaLuku(arvo) {
 // muutettu, vaikka kiekkojen määrä olisi sama).
 export const asemaJako = (layout) => layout.asemat.map((a) => a.kohteita).join(',');
 
-export function ryhmanAmpujat(rivit, ryhma, ryhmaKoko = OLETUS_RYHMAKOKO) {
-  return [...ampujienRyhmat(rivit, ryhmaKoko)].filter(([, a]) => a.ryhma === ryhma)
-    .map(([nro, a]) => ({ nro, nimi: a.nimi })).sort((a, b) => a.nro - b.nro);
+// Peruttu (PERUTTU pääsivun tilasarakkeessa) jää pois ryhmästä; perututMukana: tallennuksen tarkistus hyväksyy hänenkin
+// jo kirjatun korttinsa (peruutus voi olla virhe, joka korjataan).
+export function ryhmanAmpujat(rivit, ryhma, ryhmaKoko = OLETUS_RYHMAKOKO, { perututMukana = false } = {}) {
+  return [...ampujienRyhmat(rivit, ryhmaKoko)].filter(([, a]) => a.ryhma === ryhma && (perututMukana || !a.peruttu))
+    .map(([nro, a]) => ({ nro, nimi: a.nimi, ...(perututMukana && a.peruttu ? { peruttu: true } : {}) })).sort((a, b) => a.nro - b.nro);
 }
 
 // Ryhmäkoko KISANSPEKSIT-avaimesta AIKATAULURYHMAKOKO (luku), muuten oletus.
@@ -205,7 +207,9 @@ export function layoutinRyhmat(aikataulut, layoutit, nro) {
   }));
 }
 
-// Ampujat ryhmittäin pääsivulta (kuten ryhmanAmpujat): Map(nro → { nimi, ryhma }) kaikista, joilla on ryhmä.
+// Ampujat ryhmittäin pääsivulta (kuten ryhmanAmpujat): Map(nro → { nimi, ryhma, peruttu }) kaikista, joilla on ryhmä.
+// peruttu: tilasarakkeessa (Ilmoittautunut, muuten MAKSU, kuten ScoringLibin saapuminen) PERUTTU; puhelin jättää hänet
+// pois ryhmästä, joten peruutus tehdään vain yhteen paikkaan (saapumisen Peru tai pääsivu).
 export function ampujienRyhmat(rivit, ryhmaKoko = OLETUS_RYHMAKOKO) {
   const otsikko = (rivit?.[0] || []).map(n);
   const sarake = (nimi, oletus) => {
@@ -215,6 +219,7 @@ export function ampujienRyhmat(rivit, ryhmaKoko = OLETUS_RYHMAKOKO) {
   const nroS = sarake('NRO', 0);
   const nimiS = sarake('NIMI', 2);
   const ryhmaS = sarake('RYHMA', -1);
+  const tilaS = sarake('ILMOITTAUTUNUT', sarake('MAKSU', -1));
   const koko = ryhmaKoko > 0 ? ryhmaKoko : OLETUS_RYHMAKOKO;
   const tulos = new Map();
   (rivit || []).slice(1).forEach((rivi) => {
@@ -224,7 +229,8 @@ export function ampujienRyhmat(rivit, ryhmaKoko = OLETUS_RYHMAKOKO) {
     const nimi = puhdasTeksti(rivi[nimiS], 80);
     if (!nimi || nimi === String(nro)) return;
     const taulukosta = ryhmaS >= 0 ? ryhmaLuku(rivi[ryhmaS]) : Number.NaN;
-    tulos.set(nro, { nimi, ryhma: taulukosta > 0 ? taulukosta : Math.ceil(nro / koko) });
+    const peruttu = tilaS >= 0 && n(rivi[tilaS]) === 'PERUTTU';
+    tulos.set(nro, { nimi, ryhma: taulukosta > 0 ? taulukosta : Math.ceil(nro / koko), ...(peruttu ? { peruttu } : {}) });
   });
   return tulos;
 }
@@ -319,6 +325,7 @@ export function tarkistaRyhmaTallennus(runko, onLaitetunnus) {
   return {
     laite,
     haltija,
+    nollaus: laitteenNollaus(runko),
     kortit: kortit.map((k) => ({
       layout: k.layout, nro: k.nro, merkit: k.merkit, versio: k.versio, hyvaksytty: k.hyvaksytty || null,
       kuitatut: [...new Set((k.kuitatut || []).map((x) => x.trim()).filter(Boolean))], ...(k.jako ? { jako: k.jako } : {}),

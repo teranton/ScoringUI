@@ -60,6 +60,10 @@ test('ryhmän ampujat: Ryhmä-sarake, muuten numero / ryhmäkoko; vapaa paikka o
   // Nro 6 ilman ryhmää: 6 / 3 → ryhmä 2.
   assert.deepEqual(ryhmanAmpujat(rivit, 2, 3), [{ nro: 3, nimi: 'Ek E' }, { nro: 4, nimi: 'Dahl D' }, { nro: 6, nimi: 'Fors F' }]);
   assert.deepEqual(ryhmanAmpujat([['NRO', 'X', 'NIMI'], ['4', '', 'Dahl D'], ['7', '', 'Gran G']], 2, 3), [{ nro: 4, nimi: 'Dahl D' }]);
+  // PERUTTU (Ilmoittautunut, muuten MAKSU) jää pois ryhmästä; tallennuksen tarkistus ottaa hänet mukaan.
+  const perutut = [['NRO', 'MAKSU', 'NIMI'], ['4', 'PERUTTU', 'Dahl D'], ['5', '', 'Ek E']];
+  assert.deepEqual(ryhmanAmpujat(perutut, 2, 3), [{ nro: 5, nimi: 'Ek E' }]);
+  assert.deepEqual(ryhmanAmpujat(perutut, 2, 3, { perututMukana: true }), [{ nro: 4, nimi: 'Dahl D', peruttu: true }, { nro: 5, nimi: 'Ek E' }]);
   // Muotoiltu ("Ryhmä 2") ja muotoilematon (2) Ryhmä antavat saman ryhmän.
   const muotoiltu = [['NRO', 'Ryhmä', 'NIMI'], ['1', 'Ryhmä 2', 'Aalto A'], [2, 2, 'Berg B'], ['3', '2,00', 'Ek E']];
   assert.deepEqual(ryhmanAmpujat(muotoiltu, 2, 3).map((a) => a.nro), [1, 2, 3]);
@@ -128,7 +132,7 @@ test('tallennuksen tarkistus', () => {
   const laite = (l) => /^[a-z0-9-]{4,}$/.test(l);
   const kortti = { layout: 1, nro: 4, merkit: 'XO-', versio: 10 };
   assert.deepEqual(tarkistaRyhmaTallennus({ laite: 'laite-1', haltija: 'h', kortit: [kortti] }, laite),
-    { laite: 'laite-1', haltija: 'h', kortit: [{ ...kortti, hyvaksytty: null, kuitatut: [], tapahtumat: undefined }], poistetut: {} });
+    { laite: 'laite-1', haltija: 'h', nollaus: '', kortit: [{ ...kortti, hyvaksytty: null, kuitatut: [], tapahtumat: undefined }], poistetut: {} });
   assert.deepEqual(tarkistaRyhmaTallennus({ laite: 'laite-1', kortit: [], poistetut: { 1: [0, 0, 2], x: [1], 2: 'a' } }, laite).poistetut,
     { 1: [0, 2], 2: [] });
   assert.equal(tarkistaRyhmaTallennus({ laite: 'laite-1', kortit: [{ ...kortti, tapahtumat: 'V3 Ase' }] }, laite).kortit[0].tapahtumat, 'V3 Ase');

@@ -15,8 +15,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   aloitusAsema, aloitusLayout, ampujanVali, asemaJarjestys, compakLayout, onCompak, vaiheAmmuttu, vaiheet, vaiheenJarjestys, vaiheKiekolle, asemaKesken, asemaKuitattu, asemanSiirto, kierrata, kuittaaAsema, kohdanOsa, pisteet, pisteKiekolle, seuraavaAsema, korttiAvain, kuittaa, lahettamattomat,
   layoutHyvaksytty, layoutJarjestys, ryhmatKorteista, layoutinTila, napinToimenpide, merkitOf, merkitse, osumat, otaTaydennykset, peru, seuraavaKohta, sovitaPituudet, taytetyt,
-  hairio, hairioVali, laitteenPoistetut, muutaTapahtumia, paivitaPoistetut, palautaPalvelimelta, palautetutKiekot, sovellaPoistetut,
-  tapahtumatOf, varoitus, yhdistaPalvelimelta
+  hairio, hairioVali, kuittaaKorjatutKierrokset, laitteenPoistetut, muunLayoutinLahetettavat, muunLayoutinOhitus, muunLayoutinVastaus, muutaTapahtumia,
+  paivitaPoistetut, palautaPalvelimelta, palautetutKiekot, sovellaPoistetut, tapahtumatOf, varoitus, yhdistaPalvelimelta
 } from './ryhma.js';
 import {
   OLETUS_HAIRIORAJA, hairiot, jasennaTapahtumat, kiekonKorostus, kiekonSelite, kiekonTapahtumat, korostusNimi, korostusTyyli, poista, taynna, taynnaViesti, varoitukset
@@ -37,6 +37,7 @@ import { KohdeMerkki, PinLomake } from './Haltija.jsx';
 import { PaperiNakyma } from './Paperi.jsx';
 import { paperiVastauksesta, usePaperi } from './paperi.js';
 import { soita } from './aanet.js';
+import { avauksenPohja, nollausVastaus, onUusiNollaus } from './nollaus.js';
 import { Asennus, NapitAsetus, SynkMerkki } from './Yhteiset.jsx';
 import { TapahtumaNapit, VetoKahva } from './TapahtumaVeto.jsx';
 import { useVeto } from './veto.js';
@@ -51,6 +52,10 @@ const NAPAUTUSVALI_MS = 150;
 const VAHVISTUSVIIVE_MS = 700;
 const KUITTAUS_MS = 6000;
 const KELLO_MS = 30000;
+// Ryhmät (pääsivun nimet: myöhäiset vapaille paikoille, poistetut saapumatta jääneet) luetaan uudelleen tällä välillä, kun
+// sovellus on näkyvissä, ja heti näkyviin tullessa, jos edellisestä luvusta on yli minuutti (kuten KirjausApp.jsx).
+const RYHMIEN_PAIVITYS_MS = 2 * 60 * 1000;
+const NAKYVIIN_PAIVITYS_MS = 60 * 1000;
 
 const alkutila = (tallessa, keskeyttaneet = null) => ({
   kortit: {}, historia: [], keskeyttaneet: [], avaus: null, haltija: null, korvattu: null, luovutettu: false,
@@ -153,6 +158,8 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi', layoutNro 
   const otetaanRef = useRef(false);
   const taustaRef = useRef(false);
   const tarkistettuRef = useRef(Date.now());
+  // Viimeksi tallennuksen torjunut nollaus (nollaus.js nollausVastaus).
+  const nollausRef = useRef(null);
   const viimeNapautusRef = useRef(0);
   const vihjeRef = useRef('');
   const jarjestysRef = useRef(tila.jarjestys || 0);
@@ -223,18 +230,24 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi', layoutNro 
           setLataus({ tila: 'virhe', viesti: data.error || `Virhe ${res.status}`, pysyva: res.status === 401 });
           return;
         }
-        const korvattu = Boolean(tilaRef.current.haltija) && !data.haltija?.oma && !data.haltija?.tamaLaite;
-        setTila((t) => {
+        // Kilpailutoimisto nollasi kirjauksen: puhelimen vanhat tiedot pois ennen yhdistämistä (nollaus.js).
+        const nollattu = onUusiNollaus(data.nollattu, tilaRef.current.nollaus);
+        const korvattu = !nollattu && Boolean(tilaRef.current.haltija) && !data.haltija?.oma && !data.haltija?.tamaLaite;
+        // Layoutin puhelimen ryhmien aseman 5 valinnat (kisakohtaiset, localStorage) ovat testiajon: pois myös ne.
+        if (nollattu && layoutTila) {
+          tallennaSuoraan(info.sheetId, []);
+          setSuoraan([]);
+        }
+        setTila((vanha) => {
+          const t = avauksenPohja(vanha, data.nollattu, () => alkutila({ aanet: vanha.aanet }));
+          // Korvatun puhelimen lähettämättömät kortit lähtevät sellaisinaan (palvelin välittää ja kirjaa poikkeavat), joten
+          // taulukon uudempi kortti ei saa korvata niitä (laiteTila.js avausTilaan).
+          const odottavat = korvattu && lahettamattomat(t.kortit).length > 0;
+          const yhdistetyt = sovitaPituudet(odottavat ? t.kortit : yhdistaPalvelimelta(t.kortit, data.kortit, { kaikki: true }), data.layoutit || [], t.avaus?.layoutit || []);
           // Kaikilta poistetut kiekot (layoutit[].poistetut, POISTETUT_KIEKOT) aloitetuilla korteilla nollaksi; palautettujen
           // kiekkojen vanhat nollat saavat taulukon merkin (kilpailutoimisto palautti ne lokista).
           const palautetut = palautetutKiekot(t.avaus?.layoutit, data.layoutit, t.palautetut || {});
-          const kortit = sovellaPoistetut(
-            palautaPalvelimelta(
-              sovitaPituudet(yhdistaPalvelimelta(t.kortit, data.kortit, { kaikki: true }), data.layoutit || [], t.avaus?.layoutit || []),
-              data.kortit, palautetut
-            ),
-            data.layoutit || []
-          );
+          const kortit = sovellaPoistetut(palautaPalvelimelta(yhdistetyt, data.kortit, palautetut), data.layoutit || []);
           // Layoutin puhelin: taulukon kortin ryhmä, jos tällä puhelimella ei ole omaa (puhelin vaihtui kesken layoutin).
           let korttiRyhmat = t.korttiRyhmat || {};
           if (layoutTila) {
@@ -256,7 +269,7 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi', layoutNro 
         if (!peruttu) setLataus({ tila: 'virhe', viesti: 'Ei yhteyttä', pysyva: false });
       });
     return () => { peruttu = true; };
-  }, [koodi, kysely, laite, latausKierros, kopioLuettu, layoutTila]);
+  }, [koodi, kysely, laite, latausKierros, kopioLuettu, layoutTila, info.sheetId]);
 
   // Ottaa ryhmän tälle puhelimelle: vapaa suoraan, varattu kilpailutoimiston ryhmän PIN-koodilla.
   const otaRyhma = useCallback(async ({ pin = '' } = {}) => {
@@ -283,12 +296,62 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi', layoutNro 
     }
   }, [koodi, kysely, laite]);
 
+  // Layoutin puhelin: aiempien layoutien lähettämättömät kortit. Puhelin voi siirtyä seuraavalle layoutille ilman
+  // yhteyttä (vaihdaLayout kysyy, mutta kirjaaja jatkaa), eikä valmista layoutia yleensä avata uudelleen, joten sen viimeiset
+  // kortit lähtevät tästä. Kunkin layoutin tila luetaan ja kirjoitetaan varastoon (varasto.js, uudempi kopio voittaa).
+  // Vastaus sovelletaan pyynnön jälkeen uudelleen luettuun tilaan (kuittaa merkitsee vain lähetetyn version lähetetyksi),
+  // jottei toisessa ikkunassa tai juuri avatussa layoutissa tehty muutos jää vanhan kopion alle. Pysyvästi epäonnistuva
+  // layout ohitetaan tämän avauksen ajan (muunLayoutinOhitus).
+  const muutOhitetaanRef = useRef(new Set());
+  const kiinniRef = useRef(true);
+  useEffect(() => () => { kiinniRef.current = false; }, []);
+  const lahetaMuutLayoutit = useCallback(async () => {
+    const tallessa = async (avain) => {
+      const paikallinen = lueRata(info.sheetId, avain);
+      const kopio = await lueRataTietokannasta(info.sheetId, avain);
+      return kopio && (kopio.jarjestys || 0) > (paikallinen.jarjestys || 0) ? kopio : paikallinen;
+    };
+    for (const m of tilaRef.current.avaus?.muut || []) {
+      if (m.nro === layoutNro || muutOhitetaanRef.current.has(m.nro) || !kiinniRef.current) continue;
+      const avain = `g${m.nro}`;
+      const t = await tallessa(avain);
+      const lahetetyt = muunLayoutinLahetettavat(t);
+      if (lahetetyt.length === 0) continue;
+      const res = await fetch(`/api/kirjaus?toiminto=tallenna&layout=${m.nro}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${koodi}` },
+        body: JSON.stringify({ laite, haltija: t.haltija, nollaus: t.nollaus || '', kortit: lahetetyt })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (muunLayoutinOhitus(res.status, data)) muutOhitetaanRef.current.add(m.nro);
+      if (!kiinniRef.current) return;
+      const tuore = await tallessa(avain);
+      // Toinen puhelin tai ikkuna on ottanut layoutin tällä välin: vastaus ei koske sitä.
+      if (tuore.haltija !== t.haltija) continue;
+      const uusi = muunLayoutinVastaus(tuore, lahetetyt, res.status, data);
+      if (uusi === tuore) continue;
+      tallennaRata(info.sheetId, avain, uusi);
+      await tallennaRataTietokantaan(info.sheetId, avain, { tila: uusi, koodi, laite, nimet: {}, layout: m.nro });
+    }
+  }, [info, koodi, laite, layoutNro]);
+
   const laheta = useCallback(async () => {
     if (lahettaaRef.current) return;
     if (document.visibilityState === 'hidden' && taustaRef.current) return;
     const { avaus: avattu, haltija, korvattu, luovutettu } = tilaRef.current;
     if (korvattu || luovutettu || !avattu) return;
     const lahetetyt = lahettamattomat(tilaRef.current.kortit, 60, avattu.layoutit);
+    // Oman layoutin kortit ensin; kun niitä ei ole, aiempien layoutien jääneet (verkkovirhe näkyy seuraavassa lähetyksessä).
+    if (lahetetyt.length === 0 && layoutTila && haltija) {
+      lahettaaRef.current = true;
+      try {
+        await lahetaMuutLayoutit();
+      } catch {
+        // Ei yhteyttä: yritetään seuraavalla kierroksella.
+      } finally {
+        lahettaaRef.current = false;
+      }
+    }
     if (lahetetyt.length === 0 && (!haltija || Date.now() - tarkistettuRef.current < TARKISTUS_VALI_MS)) return;
     if (!haltija) {
       if (avattu.haltija?.vapaa) await otaRyhma();
@@ -302,7 +365,10 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi', layoutNro 
         keepalive: true,
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${koodi}` },
         // Puhelimen soveltamat poistot (myös palautetut, kunnes avataan uudelleen): palvelin korjaa vanhentuneet nollat.
-        body: JSON.stringify({ laite, haltija, kortit: lahetetyt, poistetut: laitteenPoistetut(avattu.layoutit, tilaRef.current.palautetut) })
+        body: JSON.stringify({
+          laite, haltija, nollaus: tilaRef.current.nollaus || '', kortit: lahetetyt,
+          poistetut: laitteenPoistetut(avattu.layoutit, tilaRef.current.palautetut)
+        })
       });
       const data = await res.json().catch(() => ({}));
       if (res.status === 409 && data.korvattu) {
@@ -311,6 +377,13 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi', layoutNro 
           avaus: t.avaus ? { ...t.avaus, haltija: data.haltija || t.avaus.haltija } : t.avaus
         }));
         setSynk({ virhe: '', viimeksi: null, katkesi: null });
+        return;
+      }
+      // Kilpailutoimisto nollasi kirjauksen: avaus poistaa vanhat tiedot (nollaus.js), mitään ei lähetetä.
+      if (res.status === 409 && data.nollattu) {
+        const virhe = nollausVastaus(data.nollattu, nollausRef);
+        if (!virhe) setLatausKierros((n) => n + 1);
+        setSynk({ virhe, viimeksi: null, katkesi: null });
         return;
       }
       if (!res.ok) throw new Error(data.error || `Virhe ${res.status}`);
@@ -351,7 +424,7 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi', layoutNro 
     } finally {
       lahettaaRef.current = false;
     }
-  }, [koodi, kysely, laite, otaRyhma]);
+  }, [koodi, kysely, laite, otaRyhma, layoutTila, lahetaMuutLayoutit]);
 
   // Layoutin puhelimessa näkymä on valitun ryhmän: avaus ryhmän ampujilla ja layoutilla, jonka kierros on ryhmän oma
   // (aloitusjärjestys). Valitsematta ensimmäinen ryhmä, jonka layout ei ole hyväksytty.
@@ -491,6 +564,27 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi', layoutNro 
       document.removeEventListener('visibilitychange', uudelleen);
     };
   }, [latausVirhe]);
+
+  // Ryhmät ajan tasalle kesken kisan ilman Päivitä-painiketta (toimiston muutokset pääsivulla).
+  const latausOk = lataus.tila === 'ok';
+  const latausAikaRef = useRef(0);
+  useEffect(() => {
+    if (latausOk) latausAikaRef.current = Date.now();
+  }, [latausOk, latausKierros]);
+  useEffect(() => {
+    if (!latausOk) return undefined;
+    const paivita = (vali) => {
+      if (document.visibilityState !== 'visible' || navigator.onLine === false) return;
+      if (Date.now() - latausAikaRef.current >= vali) setLatausKierros((n) => n + 1);
+    };
+    const ajastin = setInterval(() => paivita(RYHMIEN_PAIVITYS_MS - 1000), RYHMIEN_PAIVITYS_MS);
+    const nakyvyys = () => paivita(NAKYVIIN_PAIVITYS_MS);
+    document.addEventListener('visibilitychange', nakyvyys);
+    return () => {
+      clearInterval(ajastin);
+      document.removeEventListener('visibilitychange', nakyvyys);
+    };
+  }, [latausOk]);
 
   const [nyt, setNyt] = useState(() => Date.now());
   useEffect(() => {
@@ -674,7 +768,12 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi', layoutNro 
   };
 
   const valitseRyhma = (ryhma) => {
-    setTila((t) => ({ ...t, ryhma, layout: layoutNro, asema: null, valittu: null }));
+    // Jätettävän ryhmän ammutut kierrokset hyväksytään (myös korjaustilassa toiseen ryhmään siirryttäessä), ettei
+    // toisen ryhmän korttiin tehty korjaus jätä sen kierrosta hyväksymättä.
+    setTila((t) => ({
+      ...t, kortit: layout ? kuittaaKorjatutKierrokset(layout, -1, ampujat, t.kortit, t.keskeyttaneet) : t.kortit,
+      ryhma, layout: layoutNro, asema: null, valittu: null
+    }));
     setVahvistus(null);
     setValikko(false);
   };
@@ -728,6 +827,17 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi', layoutNro 
       return { ...t, kortit, layout: layout.nro, asema: seuraavaA ?? asema, valittu: null };
     });
   }, [automaattinenKuittaus, layout, asema, ampujat]);
+  // Myöhäinen korjaus aiemman kierroksen kiekkoon poistaa sen hyväksynnän: kierros hyväksytään uudelleen itsestään, kun
+  // korjaustila suljetaan, eikä puhelin pyydä siirtymään jo ammutulle kierrokselle.
+  const korjattuKierros = compak && Boolean(layout) && !korjaustila && !tuomio
+    && kuittaaKorjatutKierrokset(layout, asema, ampujat, tila.kortit, tila.keskeyttaneet) !== tila.kortit;
+  useEffect(() => {
+    if (!korjattuKierros || !layout) return;
+    setTila((t) => {
+      const kortit = kuittaaKorjatutKierrokset(layout, asema, ampujat, t.kortit, t.keskeyttaneet);
+      return kortit === t.kortit ? t : { ...t, kortit };
+    });
+  }, [korjattuKierros, layout, asema, ampujat]);
   // Layoutin puhelimessa "seuraava layout" on layoutin seuraava ryhmä (sama layout, ryhma-kenttä).
   const seuraavaRyhma = layoutTila && valittuRyhma
     ? ryhmat.slice(ryhmat.indexOf(valittuRyhma) + 1).find((r) => !ryhmaValmis(r)) || ryhmat.find((r) => r !== valittuRyhma && !ryhmaValmis(r)) || null

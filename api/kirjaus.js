@@ -40,7 +40,7 @@ import { kohdistaValilehdet, valilehtiAlue } from './_lib/sheetsData.js';
 import { MAKS_SARAKE, tarkistaAvain } from './_lib/kirjausAvain.js';
 import {
   AIKATAULU_VALILEHDET, KOHTEITA, KORTTI_OTSIKKO, LOKI_OTSIKKO, LOKI_VALILEHTI, MAKS_NRO, VIIMEINEN_SARAKE,
-  aikaleima, kiekkoSarakkeidenLeveys, korttiRivi, lisaaMyohaiset, lueKorttiRivi, mobiiliValilehti, onLaitetunnus, radanJono, solu, speksiArvo, taydenna,
+  aikaleima, kiekkoSarakkeidenLeveys, korttiRivi, kirjauksenNollaus, lisaaMyohaiset, lueKorttiRivi, nollauksenEste, mobiiliValilehti, onLaitetunnus, radanJono, solu, speksiArvo, taydenna,
   tarkistaTallennus
 } from './_lib/kirjausData.js';
 import {
@@ -167,8 +167,11 @@ async function avaa(request, { sheetId, sarake, voimassaAsti }, { laite, haltija
     .map((k, i) => ({ nimi: k.todellinen, rivit: arvot[i], pyydetty: k.pyydetty }))
     .filter((k) => k.pyydetty !== 'KISANSPEKSIT');
   const ratojaPaivassa = Number.parseInt(speksiArvo(speksit, 'LAYOUT/PÄIVÄ'), 10) || 0;
-  const tiedot = lisaaMyohaiset(radanJono({ aikataulut, sarake, ratojaPaivassa }), paaRivit);
   const kortit = (korttiRivit || []).map(lueKorttiRivi).filter((k) => k && k.versio > 0);
+  // PERUTTU pääsivulla poistaa ampujan jonosta, paitsi jos hänellä on jo merkintöjä tällä radalla (peruutus voi olla virhe;
+  // kesken jättänyt merkitään laitteella keskeyttäneeksi).
+  const aloittaneet = new Set(kortit.filter((k) => /[XO]/.test(k.merkit || '')).map((k) => k.nro));
+  const tiedot = lisaaMyohaiset(radanJono({ aikataulut, sarake, ratojaPaivassa }), paaRivit, { aloittaneet });
   const rivi = lueLaiteRivi((laiteRivit || [])[0]);
   const julkinen = julkinenHaltija(rivi, laite);
 
@@ -187,6 +190,8 @@ async function avaa(request, { sheetId, sarake, voimassaAsti }, { laite, haltija
   }
 
   return laheta(res, 200, {
+    // Kilpailutoimiston viimeisin nollaus: laite, joka ei ole nähnyt sitä, poistaa paikalliset tietonsa (src/kirjaus/nollaus.js).
+    nollattu: kirjauksenNollaus(speksit),
     kisa: meta.otsikko,
     sarake,
     rataNimi: speksiArvo(speksit, `RATA${sarake}_NIMI`),
@@ -358,7 +363,7 @@ async function korvatunTallennus(request, { sheetId, sarake }, tabit, laite, kor
   } };
 }
 
-async function tallennaKerran(request, { sheetId, sarake }, { laite, haltija, kortit, linja, poistetut: laitteenPoistetut = [] }) {
+async function tallennaKerran(request, { sheetId, sarake }, { laite, haltija, nollaus, kortit, linja, poistetut: laitteenPoistetut = [] }) {
   const tabit = await varmistaValilehdet(request, sheetId, sarake);
   const korttiAlue = (nro) => `${valilehtiAlue(tabit.kortit.nimi)}!A${nro + 1}:${VIIMEINEN_SARAKE}${nro + 1}`;
   const speksiTab = perusValilehdet(tabit.meta).speksit;
@@ -370,6 +375,9 @@ async function tallennaKerran(request, { sheetId, sarake }, { laite, haltija, ko
   const rivi = lueLaiteRivi((laiteRivit || [])[0]);
   const aika = aikaleima();
 
+  // Kilpailutoimisto on nollannut kirjauksen: laitteen vanhoja kortteja ei kirjoiteta eikä anneta haltijalle.
+  const este = nollauksenEste(speksit, nollaus);
+  if (este) return este;
   if (!haltija) {
     // Vaiheen 3 sovellus (ei haltija-avainta): ei kirjoiteta eikä lokiteta; uusi versio latautuu sivun päivityksellä.
     return { status: 409, body: { error: 'Päivitä sivu: kirjauksen uusi versio', paivita: true } };
@@ -444,10 +452,10 @@ const ryhmaKorttiAlue = (nimi, nro) => `${valilehtiAlue(nimi)}!A${nro + 1}:${RYH
 const ryhmanTunnus = (k) => `${k.layout}:${k.nro}`;
 
 // Ryhmän perustiedot pääsivun ja KISANSPEKSIT-välilehden arvoista: { layoutit, ampujat } tai { virhe }.
-function ryhmanTiedot(paaRivit, speksit, ryhma) {
+function ryhmanTiedot(paaRivit, speksit, ryhma, valinnat) {
   const { layoutit, virhe } = lueLayoutit(speksit);
   if (virhe) return { virhe };
-  return { layoutit, ampujat: ryhmanAmpujat(paaRivit, ryhma, ryhmaKoko(speksit)) };
+  return { layoutit, ampujat: ryhmanAmpujat(paaRivit, ryhma, ryhmaKoko(speksit), valinnat) };
 }
 
 function perusValilehdet(meta) {
@@ -476,7 +484,8 @@ async function avaaRyhma(request, { sheetId, ryhma, voimassaAsti }, { laite, hal
   // muotoilemattomina (13-numeroinen VERSIO; rivi = NRO + 1).
   const [paaRivit, speksit, ...aikatauluRivit] = await batchGet(request, sheetId,
     [perus.paa, perus.speksit, ...aikataulut].map(valilehtiAlue), 'FORMATTED_VALUE');
-  const tiedot = ryhmanTiedot(paaRivit, speksit, ryhma);
+  // Perututkin luetaan: ampuja, jolla on jo merkintöjä, jää ryhmään (alla).
+  const tiedot = ryhmanTiedot(paaRivit, speksit, ryhma, { perututMukana: true });
   if (tiedot.virhe) return laheta(res, 409, { error: tiedot.virhe });
   const { layoutit, ampujat } = tiedot;
   const vuorot = ryhmanVuorot(aikataulut.map((nimi, i) => ({ nimi, rivit: aikatauluRivit[i] })), layoutit, ryhma);
@@ -500,11 +509,16 @@ async function avaaRyhma(request, { sheetId, ryhma, voimassaAsti }, { laite, hal
   });
   const rivi = lueLaiteRivi(haltijaTab ? (omat[luettavat.length] || [])[0] : null, { ryhma: true });
   const julkinen = julkinenHaltija(rivi, laite);
+  // Peruttu (PERUTTU pääsivulla) pois ryhmästä, paitsi jos hänellä on jo merkintöjä.
+  const merkinneet = new Set(kortit.filter((k) => /[XO]/.test(k.merkit || '')).map((k) => k.nro));
+  const naytettavat = ampujat.filter((a) => !a.peruttu || merkinneet.has(a.nro)).map(({ nro, nimi }) => ({ nro, nimi }));
 
   return laheta(res, 200, {
+    // Kilpailutoimiston viimeisin nollaus: laite, joka ei ole nähnyt sitä, poistaa paikalliset tietonsa (src/kirjaus/nollaus.js).
+    nollattu: kirjauksenNollaus(speksit),
     kisa: meta.otsikko,
     ryhma,
-    ampujat,
+    ampujat: naytettavat,
     layoutit: layoutit.map((l) => ({ ...l, ...(vuorot[l.nro] || {}) })),
     kortit,
     hairioRaja: hairioRaja(speksiArvo(speksit, 'TOIMINTAHAIRIOT'), speksiArvo(speksit, 'KILPAILUTYYPPI')),
@@ -534,11 +548,11 @@ async function avaaLayout(request, { sheetId, sarake, voimassaAsti }, { laite, h
   if (!layout) return laheta(res, 409, { error: `Layoutia ${sarake} ei ole kisan asetuksissa` });
   if (!layout.compak) return laheta(res, 409, { error: 'Layoutkoodi ryhmittäin toimii vain Compakissa (25 kiekon layout, KILPAILUTYYPPI COMPAK)' });
   const kaikki = ampujienRyhmat(paaRivit, ryhmaKoko(speksit));
-  const ampujatRyhmalle = (ryhma) => [...kaikki].filter(([, a]) => a.ryhma === ryhma).map(([nro, a]) => ({ nro, nimi: a.nimi }))
+  // Peruttu (PERUTTU pääsivulla) ei ole ryhmässä, paitsi jos hänellä on jo merkintöjä tällä layoutilla (merkinneet, alla);
+  // tallennuksen tarkistus (layoutinJasenyys) hyväksyy hänen korttinsa.
+  const merkinneet = new Set();
+  const ampujatRyhmalle = (ryhma) => [...kaikki].filter(([nro, a]) => a.ryhma === ryhma && (!a.peruttu || merkinneet.has(nro))).map(([nro, a]) => ({ nro, nimi: a.nimi }))
     .sort((a, b) => a.nro - b.nro);
-  const ryhmat = layoutinRyhmat(aikataulut.map((nimi, i) => ({ nimi, rivit: aikatauluRivit[i] })), layoutit, sarake)
-    .map((r) => ({ ...r, ampujat: ampujatRyhmalle(r.ryhma) }));
-
   const korttiTab = etsiValilehti(meta, layoutValilehti(sarake));
   const laiteTab = etsiValilehti(meta, kohde.tab);
   const [kortitRivit, laiteRivit] = await batchGet(request, sheetId, [
@@ -555,6 +569,9 @@ async function avaaLayout(request, { sheetId, sarake, voimassaAsti }, { laite, h
       });
     }
   });
+  for (const k of kortit) if (/[XO]/.test(k.merkit || '')) merkinneet.add(k.nro);
+  const ryhmat = layoutinRyhmat(aikataulut.map((nimi, i) => ({ nimi, rivit: aikatauluRivit[i] })), layoutit, sarake)
+    .map((r) => ({ ...r, ampujat: ampujatRyhmalle(r.ryhma) }));
   const laiteRivi = (nro) => lueLaiteRivi((laiteRivit || [])[nro], { ryhma: true });
   const rivi = laiteRivi(sarake);
   const julkinen = julkinenHaltija(rivi, laite);
@@ -562,6 +579,8 @@ async function avaaLayout(request, { sheetId, sarake, voimassaAsti }, { laite, h
   // Rata (RATOJA_RINNAKKAIN, LAYOUT/PÄIVÄ): puhelin jatkaa saman radan seuraavalle layoutille.
   const radat = layoutienRadat(layoutit.length, speksiArvo(speksit, 'LAYOUT/PÄIVÄ'), speksiArvo(speksit, 'RATOJA_RINNAKKAIN'));
   return laheta(res, 200, {
+    // Kilpailutoimiston viimeisin nollaus: laite, joka ei ole nähnyt sitä, poistaa paikalliset tietonsa (src/kirjaus/nollaus.js).
+    nollattu: kirjauksenNollaus(speksit),
     kisa: meta.otsikko,
     layoutPuhelin: true,
     layoutNro: sarake,
@@ -636,7 +655,7 @@ async function korvatunRyhmaTallennus(request, sheetId, kohde, tabit, laite, kor
 function ryhmanJasenyys(ryhma) {
   return {
     tiedot: (paaRivit, speksit) => {
-      const t = ryhmanTiedot(paaRivit, speksit, ryhma);
+      const t = ryhmanTiedot(paaRivit, speksit, ryhma, { perututMukana: true });
       return t.virhe ? t : { layoutit: t.layoutit, jasenet: new Map(t.ampujat.map((a) => [a.nro, { nimi: a.nimi, ryhma }])) };
     },
     eiJasen: `EI RYHMÄSSÄ ${ryhma}`
@@ -653,13 +672,13 @@ function layoutinJasenyys(sarake) {
   };
 }
 
-async function tallennaRyhmaKerran(request, avain, { laite, haltija, kortit, poistetut }) {
+async function tallennaRyhmaKerran(request, avain, { laite, haltija, nollaus, kortit, poistetut }) {
   const kohde = kohdeOf(avain);
   return tallennaRyhmakortit(request, avain.sheetId, kohde, avain.ryhmittain ? layoutinJasenyys(avain.sarake) : ryhmanJasenyys(avain.ryhma),
-    { laite, haltija, kortit, poistetut });
+    { laite, haltija, nollaus, kortit, poistetut });
 }
 
-async function tallennaRyhmakortit(request, sheetId, kohde, jasenyys, { laite, haltija, kortit, poistetut: laitteenPoistetut = {} }) {
+async function tallennaRyhmakortit(request, sheetId, kohde, jasenyys, { laite, haltija, nollaus, kortit, poistetut: laitteenPoistetut = {} }) {
   let meta = await metatiedot(request, sheetId);
   const perus = perusValilehdet(meta);
   if (puuttuvaPerus(perus)) return { status: 409, body: { error: puuttuvaPerus(perus) } };
@@ -689,6 +708,8 @@ async function tallennaRyhmakortit(request, sheetId, kohde, jasenyys, { laite, h
     valilehtiAlue(perus.paa), valilehtiAlue(perus.speksit), laiteAlue(tabit.laitteet, kohde.rivi),
     ...luettavat.map((k) => ryhmaKorttiAlue(korttiTab(k.layout).nimi, k.nro))
   ], 'UNFORMATTED_VALUE');
+  const este = nollauksenEste(speksit, nollaus);
+  if (este) return este;
   const tiedot = jasenyys.tiedot(paaRivit, speksit);
   if (tiedot.virhe) return { status: 409, body: { error: tiedot.virhe } };
   layoutit = tiedot.layoutit;

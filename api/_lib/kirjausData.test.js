@@ -127,7 +127,7 @@ test('korttirivi menee ja tulee samana', () => {
 
 test('tallennuksen tarkistus', () => {
   const ok = { laite: 'laite-1234', kortit: [{ nro: 1, merkit: MERKIT, versio: 1, ylim: 1 }] };
-  assert.deepEqual(tarkistaTallennus(ok), { laite: 'laite-1234', haltija: '', kortit: [{ nro: 1, nimi: '', merkit: MERKIT, versio: 1, tapahtumat: undefined }], linja: undefined, poistetut: [] });
+  assert.deepEqual(tarkistaTallennus(ok), { laite: 'laite-1234', haltija: '', nollaus: '', kortit: [{ nro: 1, nimi: '', merkit: MERKIT, versio: 1, tapahtumat: undefined }], linja: undefined, poistetut: [] });
   // Laitteen soveltamat poistot: vain kortin indeksit, ilman toistoja.
   assert.deepEqual(tarkistaTallennus({ ...ok, poistetut: [3, 3, -1, 25, 'x', 24] }).poistetut, [3, 24]);
   assert.equal(tarkistaTallennus({ ...ok, kortit: [{ ...ok.kortit[0], tapahtumat: '' }] }).kortit[0].tapahtumat, '', 'tyhjä poistaa');
@@ -187,6 +187,17 @@ test('lisaaMyohaiset: aikataulun suurinta numeroa suuremmat pääsivulta jonon p
   assert.deepEqual(lisaaMyohaiset({ ...tiedot, jono: [] }, paa).jono, []);
   // Ei pääsivua: ennallaan.
   assert.equal(lisaaMyohaiset(tiedot, []), tiedot);
+});
+
+test('lisaaMyohaiset: aikataulun ampuja, joka on pääsivulla PERUTTU, poistuu jonosta', () => {
+  const tiedot = { kaista: 1, jono: [{ nro: 1, nimi: 'A' }, { nro: 2, nimi: 'B' }, { nro: 3, nimi: 'C' }], nimet: { 1: 'A', 2: 'B', 3: 'C' } };
+  const tulos = lisaaMyohaiset(tiedot, [['NRO', 'Ilmoittautunut', 'NIMI'], ['1', '', 'A'], ['2', 'PERUTTU', 'B'], ['3', 'OK', 'C']]);
+  assert.deepEqual(tulos.jono.map((a) => a.nro), [1, 3]);
+  // Nimi jää numerolla lisäystä varten (peruutus voi olla virhe).
+  assert.equal(tulos.nimet[2], 'B');
+  // Jo aloittanut jää jonoon (laitteella hänet merkitään keskeyttäneeksi, jos hän lähti).
+  const paa = [['NRO', 'Ilmoittautunut', 'NIMI'], ['1', '', 'A'], ['2', 'PERUTTU', 'B'], ['3', 'OK', 'C']];
+  assert.deepEqual(lisaaMyohaiset(tiedot, paa, { aloittaneet: new Set([2]) }).jono.map((a) => a.nro), [1, 2, 3]);
 });
 
 test('lisaaMyohaiset: otsikon NRO ja NIMI muualla kuin A ja C', () => {

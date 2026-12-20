@@ -210,6 +210,19 @@ export const vaiheAmmuttu = (layout, vaihe, ampujat, kortit) => ampujat.every((a
   return !vali || !valillaAuki(kortit, layout, amp.nro, vali);
 });
 
+// Compak: muut kuin nykyinen kierros, jotka on ammuttu mutta joilta puuttuu hyväksyntä (myöhäinen korjaus poisti sen),
+// hyväksytään uudelleen itsestään; puhelin pysyy nykyisellä kierroksella. Palauttaa kortit (sama olio, jos mitään ei hyväksytty).
+export function kuittaaKorjatutKierrokset(layout, nykyinen, ampujat, kortit, keskeyttaneet = [], nyt = Date.now()) {
+  if (!onCompak(layout)) return kortit;
+  const mukana = ampujat.filter((a) => !keskeyttaneet.includes(a.nro));
+  let tulos = kortit;
+  vaiheet(layout).forEach((_, r) => {
+    if (r === nykyinen || !vaiheAmmuttu(layout, r, mukana, tulos)) return;
+    for (const a of mukana) if (!asemaKuitattu(tulos, layout, a.nro, r)) tulos = kuittaaAsema(tulos, layout, a.nro, r, nyt);
+  });
+  return tulos;
+}
+
 // Ensimmäinen kesken oleva asema ammuntajärjestyksessä (muuten viimeinen). Tyhjä layout avautuu lähtöasemalta.
 export function aloitusAsema(layout, ampujat, kortit, keskeyttaneet = []) {
   const jarjestys = asemaJarjestys(layout);
@@ -654,4 +667,42 @@ export function ryhmatKorteista(ryhmat, kortit, korttiRyhmat, layoutNro) {
     return { ...r, ampujat: [...r.ampujat.filter((a) => !pois.includes(a)), ...lisaa].sort((a, b) => a.nro - b.nro) };
   });
   return muuttui ? tulos : ryhmat;
+}
+
+// Layoutin puhelin: toisen (aiemman) layoutin tallessa oleva tila, jonka kortit jäivät lähettämättä, kun puhelin siirtyi
+// seuraavalle layoutille ilman yhteyttä. Auki oleva layout lähettää ne (RyhmaKirjaus.jsx lahetaMuutLayoutit), koska
+// kirjaaja ei yleensä avaa valmista layoutia uudelleen. Palauttaa lähetettävät kortit tai [] (ei haltija, korvattu,
+// luovutettu tai paperilla: niiden kortit lähtevät vasta, kun layout avataan).
+export function muunLayoutinLahetettavat(t) {
+  if (!t?.haltija || t.korvattu || t.luovutettu || t.paperilla || !t.avaus || !t.kortit) return [];
+  return lahettamattomat(t.kortit, 60, t.avaus.layoutit || []);
+}
+
+// Toisen layoutin tallennus ei onnistu ilman, että layout avataan (vanhentunut koodi tai muu pysyvä 4xx, tai asemajako
+// muuttui ja kortit pitää sovittaa): puhelin ei yritä sitä uudelleen tällä avauksella, ettei sama pyyntö toistu 15 s välein
+// kirjuritilin kiintiöstä. Verkkovirhe, 429 ja 5xx yritetään uudelleen.
+export function muunLayoutinOhitus(status, data = {}) {
+  if (status === 409) return !data.korvattu;
+  if (status >= 400 && status < 500 && status !== 429) return true;
+  return (data.hylatyt || []).some((h) => h.syy === 'kohteet');
+}
+
+// Toisen layoutin tallennuksen vastaus sen tilaan: lähetetyt lähetetyiksi (kuittaa), korvattu (toinen puhelin otti
+// layoutin PIN-koodilla) haltijatta. Kilpailutoimiston nollaus (409 nollattu, jota tila ei ole nähnyt): layoutin vanhat
+// kortit ja haltija pois, jottei niitä lähetetä uudelleen; nähty nollaus jää ennalleen, joten layoutin avaus tyhjentää
+// lopun tilan (nollaus.js avauksenPohja). Muu virhe ei muuta tilaa (yritetään myöhemmin). jarjestys kasvaa, jotta
+// varasto.js:n uudempi kopio voittaa.
+export function muunLayoutinVastaus(t, lahetetyt, status, data = {}) {
+  if (status === 409 && typeof data.nollattu === 'string' && data.nollattu && data.nollattu !== (t.nollaus || '')) {
+    return { ...t, kortit: {}, historia: [], haltija: null, jarjestys: (t.jarjestys || 0) + 1 };
+  }
+  if (status === 409 && data.korvattu) {
+    const h = data.haltija || {};
+    return {
+      ...t, haltija: null, jarjestys: (t.jarjestys || 0) + 1,
+      korvattu: { nimi: h.nimi || '', otettu: h.otettu || '', vapaa: Boolean(h.vapaa), kirjattu: data.kirjattu || 0, taydennetty: data.taydennetty || 0 }
+    };
+  }
+  if (status !== 200) return t;
+  return { ...t, kortit: kuittaa(t.kortit, lahetetyt, data), jarjestys: (t.jarjestys || 0) + 1 };
 }

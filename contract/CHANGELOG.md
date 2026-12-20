@@ -7,6 +7,14 @@
   The Compak device and the squad phone skip them and mark them `O`, and every mobile save writes them as `O`.
   Additive: without the key nothing changes.
 
+- Mobile entry: `PERUTTU` in the main tab's status column (`Ilmoittautunut`, else `MAKSU`) now also takes a timetable
+  shooter off the Compak lane queue and a shooter off the squad phone's squad, so a cancellation is made only in one place
+  (ScoringLib check-in). Before, it only stopped a late entry. No new column.
+
+- Mobile entry reset: new optional `KISANSPEKSIT` key `MOBIILI_NOLLATTU` (written by ScoringLib's reset menu item).
+  Devices drop their local data when it changes, and saves from a device that hasn't seen it are refused (409).
+  Additive: sheets without the key behave as before.
+
 - Compak mobile entry reads `NRO` and `NIMI` from `OSALLISTUJAT+TULOKSET` when a layout is opened: shooters numbered above
   the timetable's highest number join the end of the layout's queue (late entries without editing `Aikataulu`).
   Additive: no sheet change.

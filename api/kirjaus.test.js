@@ -200,6 +200,34 @@ test('avaa: myöhään ilmoittautunut pääsivulta radan jonon perään', async 
   assert.equal(res.body.nimet[5], 'Ek E');
 });
 
+test('nollaus: avaus kertoo nollauksen, vanhan laitteen tallennus torjutaan kirjoittamatta', async () => {
+  alusta();
+  const h1 = await ota('laite-1');
+  taulukko.KISANSPEKSIT.rivit.push(['MOBIILI_NOLLATTU', '2026-12-20 17:30']);
+  assert.equal((await kutsu({ laite: 'laite-1' })).body.nollattu, '2026-12-20 17:30');
+  kirjoitukset = 0;
+  const kortti = { nro: 3, nimi: 'Cederberg C', merkit: MERKIT, versio: VERSIO };
+  // Laite ei ole nähnyt nollausta (vanha sovellus tai tila ennen nollausta): ei kirjoiteta, ei täydennyksiä.
+  const vanha = await tallenna({ laite: 'laite-1', haltija: h1, kortit: [kortti] });
+  assert.equal(vanha.statusCode, 409);
+  assert.equal(vanha.body.nollattu, '2026-12-20 17:30');
+  const toinen = await tallenna({ laite: 'laite-2', haltija: 'h1.9.x', nollaus: '2026-12-19 10:00', kortit: [kortti] });
+  assert.equal(toinen.statusCode, 409);
+  assert.equal(kirjoitukset, 0);
+  // Nähty nollaus: tallentuu.
+  const uusi = await tallenna({ laite: 'laite-1', haltija: h1, nollaus: '2026-12-20 17:30', kortit: [kortti] });
+  assert.equal(uusi.statusCode, 200);
+  assert.deepEqual(uusi.body.tallennetut, [3]);
+});
+
+test('nollaus puuttuu: laitteen lähettämä nollaus ei estä', async () => {
+  alusta();
+  const h1 = await ota('laite-1');
+  assert.equal((await kutsu({ laite: 'laite-1' })).body.nollattu, '');
+  const res = await tallenna({ laite: 'laite-1', haltija: h1, nollaus: 'vanha', kortit: [{ nro: 3, merkit: MERKIT, versio: VERSIO }] });
+  assert.equal(res.statusCode, 200);
+});
+
 test('jakamaton taulukko: kirjaus ei ole käytössä', async () => {
   alusta();
   jaettu = false;
@@ -527,6 +555,23 @@ test('ryhmä: tallennus kirjoittaa vain ryhmän kortit; hyväksyntä ja asemien 
   const avattu = await ryhmaKutsu({ laite: 'puhelin-1', haltija: h });
   assert.deepEqual(avattu.body.kortit.find((k) => k.nro === 4), { layout: 1, nro: 4, merkit: RYHMA_MERKIT, versio: VERSIO, kuitatut: [], hyvaksytty: true });
   assert.equal(avattu.body.haltija.oma, true);
+});
+
+test('ryhmä: nollattu taulukko torjuu puhelimen, joka ei ole nähnyt nollausta', async () => {
+  alustaRyhma();
+  const h = await otaRyhma();
+  taulukko.KISANSPEKSIT.rivit.push(['', 'MOBIILI_NOLLATTU', '2026-12-20 17:30']);
+  assert.equal((await ryhmaKutsu({ laite: 'puhelin-1' })).body.nollattu, '2026-12-20 17:30');
+  kirjoitukset = 0;
+  const kortit = [{ layout: 1, nro: 4, merkit: RYHMA_MERKIT, versio: VERSIO }];
+  const res = await tallennaRyhma({ laite: 'puhelin-1', haltija: h, kortit });
+  assert.equal(res.statusCode, 409);
+  assert.equal(res.body.nollattu, '2026-12-20 17:30');
+  // Puuttuva layoutin välilehti voi syntyä otsikkoineen, mutta kortti ei tallennu.
+  assert.ok((taulukko['MOBIILI Layout 1']?.rivit || []).slice(1).every((r) => !r || r.every((v) => v === '' || v == null)));
+  const ok = await tallennaRyhma({ laite: 'puhelin-1', haltija: h, nollaus: '2026-12-20 17:30', kortit });
+  assert.equal(ok.statusCode, 200);
+  assert.deepEqual(ok.body.tallennetut, [{ layout: 1, nro: 4 }]);
 });
 
 test('ryhmä: toinen puhelin ottaa ryhmän PIN-koodilla, korvatun merkinnät täydennyksiksi', async () => {

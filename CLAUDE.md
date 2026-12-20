@@ -39,7 +39,7 @@ timetables for competitions run on Google Sheets. Deployed on Vercel.
   Compak by squads (`AIKATAULU_MALLI` = `GROUPS`, rotation in `ryhma.js` `compak*`) is scored by layout: ScoringLib's layout code
   with `g: 1` opens `RyhmaKirjaus.jsx` as a layout phone (`layoutNro`, `KirjausApp.jsx` `LayoutPuhelin`, `api/kirjaus.js` `avaaLayout`):
   the layout's squads in timetable order, then the next free layout on the same range (`layoutienRadat`: `RATOJA_RINNAKKAIN`, `LAYOUT/PÄIVÄ`; ScoringLib shows one code per range); holder, PIN and paper on the layout's `MOBIILI_LAITTEET` row,
-  cards in `MOBIILI Layout N`, retired shooters and each squad's stand-5 choice (rule-book wait by default, or straight to stand 1, set on the phone before the squad's first target on a layout) shared across the phone's layouts. Radat live shows such a sheet by layout (`src/LiveLayoutit.jsx`, `src/utils/layoutLive.js`: the squad shooting, the next squad, finished squads).
+  cards in `MOBIILI Layout N`, retired shooters and each squad's stand-5 choice (rule-book wait by default, or straight to stand 1, set on the phone before the squad's first target on a layout) shared across the phone's layouts. The open layout also sends cards left unsent on the phone's earlier layouts (it moved on offline; `lahetaMuutLayoutit`). Squad and layout phones re-read their squads every 2 minutes while visible (a late entry on a free place, a no-show removed from the main tab or marked `PERUTTU` in its status column, which also takes a timetable shooter off a lane queue, so a cancellation is made in one place), like the lane device's queue; a lane's QR transfer link carries the reset the old device has seen (`n`, `MOBIILI_NOLLATTU`). Radat live shows such a sheet by layout (`src/LiveLayoutit.jsx`, `src/utils/layoutLive.js`: the squad shooting, the next squad, finished squads).
   A squad code (Sporting / FITASC / ESP, from ScoringLib's Näytä ryhmäkoodit list, not printed on the cards) opens the squad phone (`src/kirjaus/RyhmaKirjaus.jsx`,
   `ryhma.js`, `api/_lib/kirjausRyhma.js`): targets station by station (from the timetable's starting stand `Ryhmä N · asema S`,
   wrapping; FITASC pegs from `RATAn_OHJELMA`, singles then doubles); each shooter confirms every stand (`KUITATUT`) and the
@@ -103,6 +103,12 @@ timetables for competitions run on Google Sheets. Deployed on Vercel.
 - `npm run tarkista -- <url>` checks that the API reads every registry sheet from Google (sharing with the service account);
   `npm run mittaa -- <url>` measures load times per cache level (`scripts/mittaa-kisat.mjs`).
 - `npm test` runs with `--experimental-test-module-mocks` (`api/kisa.test.js` mocks Google and Blob with `mock.module`).
+- Competition simulator (`simulaatio/`, README there): runs whole Compak competitions through `api/kirjaus.js` with an
+  in-memory sheet and simulated devices that share the real device's state transitions (`src/kirjaus/laiteTila.js`), and
+  checks cards and results against the true targets. Scenarios run in `npm test`; `npm run simuloi -- --siemenet 1-200`
+  runs random disruption mixes and prints the seed of any failure. `--joulukisa` runs NoSA's Christmas competition (Compak by
+  squads, `simulaatio/joulukisa.js`) with the layout phone (`simulaatio/layoutPuhelin.js` mirrors `RyhmaKirjaus.jsx`'s derived
+  values and effects: keep them in step).
 - `npm run lint` is clean and CI fails on any lint error.
 - `npm run perf` (after `npm run build`, with `VITE_ENABLE_TAULUKKO=1` for the Taulukko scenario) opens the built app in headless
   Chromium against a local mock API with synthetic competitions (`scripts/perf/`: `aineisto.mjs` data and fixed clock,

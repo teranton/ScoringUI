@@ -173,7 +173,7 @@ The master template groups the keys into sections by function (heading rows in t
 | Ilmoittautuminen ja saapuminen | `ILMOITTAUTUMISTAPA`, `ILMOITTAUTUMINEN_PAATTYY`, `ILMOITTAUTUMISEN_SARJAT`, `ILMOITTAUTUMISEN_MAKSIMI`, `ILMOITTAUTUMISEN_VARASIJAT`; `MAKSU_KISAPAIKALLA`, `OSALLISTUMISMAKSU` | sign-up keys UI and Lib, payment keys Lib |
 | Aikataulu ja ryhmät | `ALOITUS_AIKA`, `AMPUJAN_AIKA`, `LAYOUT/PÄIVÄ`, `AIKATAULU_MALLI`, `AIKATAULURYHMAKOKO`, `ALKUPAIVA`, `RYHMAVALI`, `ISTUNTOTAUKO`, `ALOITUSTAPA`, `RATOJA_RINNAKKAIN` | `LAYOUT/PÄIVÄ`, `AIKATAULU_MALLI`, `AIKATAULURYHMAKOKO`, `RATOJA_RINNAKKAIN` UI, all Lib |
 | Tuomarointi ja korostukset | `Ei tuomaroivat:`, `Bib tuomaroivat`, `Korostukset päällä`, `Syötössä korostukset`, `Isäntäseura`, `Järjestävät seurat:` | `Ei tuomaroivat:` UI (squad editor), all Lib or sheet formulas |
-| Mobiilikirjaus ja tuloskortit | `MOBIILI_TULOKSET`, `TOIMINTAHAIRIOT`, `POISTETUT_KIEKOT`, `Tyhjän ruudun symboli` | `MOBIILI_TULOKSET` and `POISTETUT_KIEKOT` UI and Lib, `TOIMINTAHAIRIOT` UI, the symbol Lib |
+| Mobiilikirjaus ja tuloskortit | `MOBIILI_TULOKSET`, `TOIMINTAHAIRIOT`, `POISTETUT_KIEKOT`, `MOBIILI_NOLLATTU`, `Tyhjän ruudun symboli` | `MOBIILI_TULOKSET` and `POISTETUT_KIEKOT` UI and Lib, `TOIMINTAHAIRIOT` UI, `MOBIILI_NOLLATTU` written by Lib and read by UI, the symbol Lib |
 | Tulokset ja palkintojako | `RATKO_PALKINTO_SIJA`, `OPEN_SARJA`, `HIGH_GUN`, `HIGH_GUN_POIS_SARJOISTA` | UI and Lib (`RATKO_PALKINTO_SIJA` UI only) |
 | Tuonnit | `Vain päivätulokset` | Lib |
 | Logot ja ohjeet | `LOGO:` / `OHJE:` rows, always last | UI |
@@ -276,8 +276,9 @@ Reads (with the writer account):
 - `OSALLISTUJAT+TULOKSET` (display values, header on row 1, columns A:J): `NRO` and `NIMI` by header (fallback columns A
   and C). Late entries: a shooter whose number is above the highest number in the timetables, with a real name (not empty,
   not its own number), joins the end of every Compak layout's queue in number order, so a late entry needs only a main-tab
-  row. Lower numbers missing from the timetable (cancelled shooters) don't come back, nor does a row whose status column
-  (`Ilmoittautunut`, else `MAKSU`) is `PERUTTU`. The device re-reads the layout every 2 minutes while shown and when it
+  row. Lower numbers missing from the timetable (cancelled shooters) don't come back. A row whose status column
+  (`Ilmoittautunut`, else `MAKSU`, as ScoringLib's check-in writes it) is `PERUTTU` is left out of the queue, a timetable
+  shooter as well as a late entry, so a cancellation needs no `Aikataulu` edit. The device re-reads the layout every 2 minutes while shown and when it
   comes back to the screen after a minute. Columns past the tab's width are not requested. Radat live, which doesn't read the
   main tab, adds such a shooter from the layout's card once it has marks.
 - `KISANSPEKSIT` keys `RATAn_NIMI` (layout name shown on the device), `LAYOUT/PÄIVÄ` and the optional
@@ -335,6 +336,8 @@ A squad code (payload `r` = squad number instead of `c`; ScoringLib lists them a
 📱 Mobiilikirjaus › Näytä ryhmäkoodit) opens the squad's card on one phone. Reads (writer account):
 - `OSALLISTUJAT+TULOKSET` (display values, header on row 1): `NRO`, `NIMI` and `RYHMÄ` by header (fallback columns A
   and C). A row's squad is the first whole number in its `RYHMÄ` cell ("Ryhmä 3", "3,00" and 3 all give 3), otherwise NRO / `AIKATAULURYHMAKOKO` rounded up (6 without the key).
+  A row whose status column (`Ilmoittautunut`, else `MAKSU`) is `PERUTTU` is left out of its squad on the phone; a card
+  already saved for that shooter is still accepted. The phone re-reads its squads every 2 minutes while shown.
   A name equal to its own number is an empty seat. Same rule as ScoringLib's card printing (`ScoreCardFill.readSquads`).
 - `KISANSPEKSIT`: `RATAn_NIMI` (layouts in order, the n of the nth named layout; old place H3:H10), `LAYOUT/KISA`, the
   station table (id header `LAYOUT` / `ASEMA` / `RATA` / `LANE` / `STATION` with `MAX` / `MAKS` / `MAARA` / `COUNT` right next
@@ -470,6 +473,17 @@ targets (hidden by default): from the squad phone's card (Sporting / FITASC / ES
 - `Tulokset Y` has no shooter number, so the card is matched by name (trimmed, spaces collapsed, case and U+200B ignored);
   a name on two card numbers, or twice in `Tulokset Y`, is not shown. Station k is result column k. When the result differs from the card's hits, both
   are shown. An incomplete card with a result says the mobile card is unfinished and shows the result (e.g. from a paper card).
+
+### Reset (`MOBIILI_NOLLATTU`)
+
+`KISANSPEKSIT` key `MOBIILI_NOLLATTU` (section "Mobiilikirjaus ja tuloskortit"): the time of the office's last reset as
+text, written by ScoringLib's 📱 Mobiilikirjaus › Tyhjennä mobiilikirjauksen tiedot, which also empties the data rows of
+`MOBIILI Rata N`, `MOBIILI Layout N`, `MOBIILI_LOKI`, `MOBIILI_LAITTEET` and `MOBIILI_RYHMAT` (headers stay).
+Every open (`avaa`, layout, squad and layout phone) returns it as `nollattu`. A device that sees a value it hasn't seen
+before drops its local cards, line state and holder key for that layout or squad (its tap log stays), and sends the
+value it has seen with each save. A save whose value differs from the sheet's (also a device that sends none) gets
+409 with `nollattu` and writes nothing, so cards from before the reset never come back, not even as hand-over marks.
+Empty or missing key: no check. The value is compared as text, so any change counts as a new reset.
 
 ### Results into the result columns (`MOBIILI_TULOKSET`)
 
