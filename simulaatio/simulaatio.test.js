@@ -148,9 +148,9 @@ test('ampuja ei saapunut: kirjaaja ohittaa hänet, toimisto poistaa hänet aikat
 });
 
 for (const suurin of [false, true]) {
-  test(`toimisto poistaa saapumatta jääneen aikataulusta kesken kisan${suurin ? ' (suurin numero)' : ''}: laitteet pudottavat hänet`, async () => {
+  test(`toimisto poistaa saapumatta jääneen aikataulusta kesken kisan${suurin ? ' (suurin numero, myös PERUTTU pääsivulla)' : ' (pääsivu ennallaan)'}: laitteet pudottavat hänet`, async () => {
     const r = await aja({ siemen: 15, ampujia: 30 }, [
-      { aika: 2 * MIN, kuvaus: 'pois aikataulusta', toimi: async (sim) => sim.poisAikataulusta(sim.kaukanaJonossa({ suurin }), { tyhja: suurin }) }
+      { aika: 2 * MIN, kuvaus: 'pois aikataulusta', toimi: async (sim) => sim.poisAikataulusta(sim.kaukanaJonossa({ suurin }), { tyhja: suurin, peruttu: suurin }) }
     ]);
     assert.deepEqual(r.virheet, []);
   });

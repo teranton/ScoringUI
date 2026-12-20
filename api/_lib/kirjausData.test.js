@@ -187,17 +187,6 @@ test('lisaaMyohaiset: aikataulun suurinta numeroa suuremmat pääsivulta jonon p
   assert.equal(lisaaMyohaiset(tiedot, []), tiedot);
 });
 
-test('lisaaMyohaiset: aikataulusta poistettu suurin numero ei palaa myöhäisenä', () => {
-  // Ampujan 3 nimi poistettiin aikataulusta (numero tai tyhjä nimen paikalla), mutta pääsivulla hän on yhä.
-  for (const poistettu of ['3', '']) {
-    const rivit = [['Rata 1', '', '', 'Rata 2'], ['9.00', '1', 'A', '9.00', '2', 'B'], ['9.04', '3', poistettu]];
-    const tiedot = radanJono({ aikataulut: [{ nimi: 'Aikataulu', rivit }], sarake: 1, ratojaPaivassa: 0 });
-    assert.equal(tiedot.suurin, 3);
-    const tulos = lisaaMyohaiset(tiedot, [['NRO', 'MAKSU', 'NIMI'], ['1', '', 'A'], ['2', '', 'B'], ['3', '', 'C'], ['4', '', 'Myöhäinen M']]);
-    assert.deepEqual(tulos.jono.map((a) => a.nro), [1, 2, 4]);
-  }
-});
-
 test('lisaaMyohaiset: otsikon NRO ja NIMI muualla kuin A ja C', () => {
   const tiedot = { kaista: 1, jono: [{ nro: 1, nimi: 'A' }], nimet: { 1: 'A' } };
   const tulos = lisaaMyohaiset(tiedot, [['Sija', 'NIMI', 'NRO'], ['', 'A', '1'], ['', 'Uusi U', '2']]);

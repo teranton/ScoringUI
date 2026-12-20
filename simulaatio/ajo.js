@@ -480,11 +480,13 @@ export class Simulaatio {
     return suurin || muut.length === 0 ? Math.max(...ehdokkaat) : muut[Math.floor(this.rnd() * muut.length)];
   }
 
-  // Kilpailutoimisto poistaa saapumatta jääneen aikataulusta: nimen paikalle jää numero (tai tyhjä). Laitteet pudottavat
-  // hänet jonosta seuraavassa luvussa. Myöhäinen (ei aikataulussa) merkitään pääsivulla perutuksi.
-  poisAikataulusta(nro, { tyhja = false } = {}) {
+  // Kilpailutoimisto poistaa saapumatta jääneen aikataulusta (nimen paikalle jää numero, tai tyhjä) ja merkitsee hänet
+  // pääsivulla perutuksi (saapumisen Peru). Laitteet pudottavat hänet jonosta seuraavassa luvussa. Pelkkä aikataulusta
+  // poisto ei riitä aikataulun suurimmalle numerolle: pääsivulla hän olisi myöhäinen (lisaaMyohaiset). peruttu: false
+  // jättää pääsivun ennalleen. Myöhäinen (ei aikataulussa) poistuu vain PERUTTU-merkinnällä.
+  poisAikataulusta(nro, { tyhja = false, peruttu = true } = {}) {
     const paaRivi = this.taulukko.rivit('OSALLISTUJAT+TULOKSET').find((r, i) => i > 0 && Number(r[0]) === nro);
-    if (String(paaRivi?.[2] || '').startsWith('Myöhäinen')) paaRivi[1] = 'PERUTTU';
+    if (paaRivi && (peruttu || String(paaRivi[2] || '').startsWith('Myöhäinen'))) paaRivi[1] = 'PERUTTU';
     for (const rivi of this.taulukko.rivit('Aikataulu La')) {
       for (let c = 1; c < rivi.length - 1; c++) {
         if (String(rivi[c]) === String(nro) && rivi[c + 1] && !/^\d+$/.test(String(rivi[c + 1]))) rivi[c + 1] = tyhja ? '' : String(nro);
