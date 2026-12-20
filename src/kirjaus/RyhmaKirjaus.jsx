@@ -36,6 +36,7 @@ import { KohdeMerkki, PinLomake } from './Haltija.jsx';
 import { PaperiNakyma } from './Paperi.jsx';
 import { paperiVastauksesta, usePaperi } from './paperi.js';
 import { soita } from './aanet.js';
+import { avauksenPohja, onUusiNollaus } from './nollaus.js';
 import { Asennus, NapitAsetus, SynkMerkki } from './Yhteiset.jsx';
 import { TapahtumaNapit, VetoKahva } from './TapahtumaVeto.jsx';
 import { useVeto } from './veto.js';
@@ -220,8 +221,11 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi', layoutNro 
           setLataus({ tila: 'virhe', viesti: data.error || `Virhe ${res.status}`, pysyva: res.status === 401 });
           return;
         }
-        const korvattu = Boolean(tilaRef.current.haltija) && !data.haltija?.oma && !data.haltija?.tamaLaite;
-        setTila((t) => {
+        // Kilpailutoimisto nollasi kirjauksen: puhelimen vanhat tiedot pois ennen yhdistämistä (nollaus.js).
+        const nollattu = onUusiNollaus(data.nollattu, tilaRef.current.nollaus);
+        const korvattu = !nollattu && Boolean(tilaRef.current.haltija) && !data.haltija?.oma && !data.haltija?.tamaLaite;
+        setTila((vanha) => {
+          const t = avauksenPohja(vanha, data.nollattu, () => alkutila({ aanet: vanha.aanet }));
           const kortit = sovitaPituudet(yhdistaPalvelimelta(t.kortit, data.kortit, { kaikki: true }), data.layoutit || [], t.avaus?.layoutit || []);
           // Layoutin puhelin: taulukon kortin ryhmä, jos tällä puhelimella ei ole omaa (puhelin vaihtui kesken layoutin).
           let korttiRyhmat = t.korttiRyhmat || {};
@@ -289,7 +293,7 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi', layoutNro 
         method: 'POST',
         keepalive: true,
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${koodi}` },
-        body: JSON.stringify({ laite, haltija, kortit: lahetetyt })
+        body: JSON.stringify({ laite, haltija, nollaus: tilaRef.current.nollaus || '', kortit: lahetetyt })
       });
       const data = await res.json().catch(() => ({}));
       if (res.status === 409 && data.korvattu) {
@@ -297,6 +301,12 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi', layoutNro 
           ...t, haltija: null, korvattu: korvausTieto(data.haltija, data.kirjattu, data.taydennetty),
           avaus: t.avaus ? { ...t.avaus, haltija: data.haltija || t.avaus.haltija } : t.avaus
         }));
+        setSynk({ virhe: '', viimeksi: null, katkesi: null });
+        return;
+      }
+      // Kilpailutoimisto nollasi kirjauksen: avaus poistaa vanhat tiedot (nollaus.js), mitään ei lähetetä.
+      if (res.status === 409 && data.nollattu) {
+        setLatausKierros((n) => n + 1);
         setSynk({ virhe: '', viimeksi: null, katkesi: null });
         return;
       }

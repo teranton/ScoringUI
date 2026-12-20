@@ -173,7 +173,7 @@ The master template groups the keys into sections by function (heading rows in t
 | Ilmoittautuminen ja saapuminen | `ILMOITTAUTUMISTAPA`, `ILMOITTAUTUMINEN_PAATTYY`, `ILMOITTAUTUMISEN_SARJAT`, `ILMOITTAUTUMISEN_MAKSIMI`, `ILMOITTAUTUMISEN_VARASIJAT`; `MAKSU_KISAPAIKALLA`, `OSALLISTUMISMAKSU` | sign-up keys UI and Lib, payment keys Lib |
 | Aikataulu ja ryhmät | `ALOITUS_AIKA`, `AMPUJAN_AIKA`, `LAYOUT/PÄIVÄ`, `AIKATAULU_MALLI`, `AIKATAULURYHMAKOKO`, `ALKUPAIVA`, `RYHMAVALI`, `ISTUNTOTAUKO`, `ALOITUSTAPA`, `RATOJA_RINNAKKAIN` | `LAYOUT/PÄIVÄ`, `AIKATAULU_MALLI`, `AIKATAULURYHMAKOKO`, `RATOJA_RINNAKKAIN` UI, all Lib |
 | Tuomarointi ja korostukset | `Ei tuomaroivat:`, `Bib tuomaroivat`, `Korostukset päällä`, `Syötössä korostukset`, `Isäntäseura`, `Järjestävät seurat:` | `Ei tuomaroivat:` UI (squad editor), all Lib or sheet formulas |
-| Mobiilikirjaus ja tuloskortit | `MOBIILI_TULOKSET`, `TOIMINTAHAIRIOT`, `Tyhjän ruudun symboli` | `MOBIILI_TULOKSET` UI and Lib, `TOIMINTAHAIRIOT` UI, the symbol Lib |
+| Mobiilikirjaus ja tuloskortit | `MOBIILI_TULOKSET`, `TOIMINTAHAIRIOT`, `MOBIILI_NOLLATTU`, `Tyhjän ruudun symboli` | `MOBIILI_TULOKSET` UI and Lib, `TOIMINTAHAIRIOT` UI, `MOBIILI_NOLLATTU` written by Lib and read by UI, the symbol Lib |
 | Tulokset ja palkintojako | `RATKO_PALKINTO_SIJA`, `OPEN_SARJA`, `HIGH_GUN`, `HIGH_GUN_POIS_SARJOISTA` | UI and Lib (`RATKO_PALKINTO_SIJA` UI only) |
 | Tuonnit | `Vain päivätulokset` | Lib |
 | Logot ja ohjeet | `LOGO:` / `OHJE:` rows, always last | UI |
@@ -458,6 +458,17 @@ targets (hidden by default): from the squad phone's card (Sporting / FITASC / ES
 - `Tulokset Y` has no shooter number, so the card is matched by name (trimmed, spaces collapsed, case and U+200B ignored);
   a name on two card numbers, or twice in `Tulokset Y`, is not shown. Station k is result column k. When the result differs from the card's hits, both
   are shown. An incomplete card with a result says the mobile card is unfinished and shows the result (e.g. from a paper card).
+
+### Reset (`MOBIILI_NOLLATTU`)
+
+`KISANSPEKSIT` key `MOBIILI_NOLLATTU` (section "Mobiilikirjaus ja tuloskortit"): the time of the office's last reset as
+text, written by ScoringLib's 📱 Mobiilikirjaus › Tyhjennä mobiilikirjauksen tiedot, which also empties the data rows of
+`MOBIILI Rata N`, `MOBIILI Layout N`, `MOBIILI_LOKI`, `MOBIILI_LAITTEET` and `MOBIILI_RYHMAT` (headers stay).
+Every open (`avaa`, layout, squad and layout phone) returns it as `nollattu`. A device that sees a value it hasn't seen
+before drops its local cards, line state and holder key for that layout or squad (its tap log stays), and sends the
+value it has seen with each save. A save whose value differs from the sheet's (also a device that sends none) gets
+409 with `nollattu` and writes nothing, so cards from before the reset never come back, not even as hand-over marks.
+Empty or missing key: no check. The value is compared as text, so any change counts as a new reset.
 
 ### Results into the result columns (`MOBIILI_TULOKSET`)
 

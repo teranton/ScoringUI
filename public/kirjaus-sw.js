@@ -181,10 +181,10 @@ function tallennusOsoite(rivi) {
 
 // Korvatun laitteen tila takaisin tietokantaan (sama muoto kuin KirjausApp: haltija pois, korvattu-tieto).
 // Järjestysnumero kasvaa, joten sivu käyttää tätä kopiota avatessaan.
-async function merkitseKorvatuksi(rivi, data) {
-  if (!data?.korvattu) return;
-  const h = data.haltija || {};
-  const tila = {
+async function merkitseKorvatuksi(rivi, data, valmis = null) {
+  if (!valmis && !data?.korvattu) return;
+  const h = data?.haltija || {};
+  const tila = valmis || {
     ...rivi.tila,
     haltija: null,
     korvattu: { nimi: h.nimi || '', otettu: h.otettu || '', vapaa: Boolean(h.vapaa), kirjattu: data.kirjattu || 0, taydennetty: data.taydennetty || 0 },
@@ -201,6 +201,12 @@ async function merkitseKorvatuksi(rivi, data) {
   });
 }
 
+// Kilpailutoimisto nollasi kirjauksen (src/kirjaus/nollaus.js): kortit ja haltija pois, ettei taustalähetys yritä niitä
+// uudelleen. Sivu poistaa loput radan tiedot, kun se avaa radan ja näkee uuden nollauksen.
+async function merkitseNollatuksi(rivi) {
+  await merkitseKorvatuksi(rivi, null, { ...rivi.tila, kortit: {}, historia: [], haltija: null, jarjestys: (rivi.tila.jarjestys || 0) + 1 });
+}
+
 // Lähettää kaikkien ratojen kortit. Ei merkitse niitä lähetetyiksi: sivu saa kuittauksen avatessaan radan
 // (sama versio taulukossa), ja uudelleenlähetys kirjoittaa samat solut. Heittää virheen, jos jokin jäi
 // verkkovirheen takia lähettämättä, jotta selain yrittää myöhemmin uudelleen.
@@ -214,12 +220,15 @@ async function lahetaKaikki() {
       const res = await fetch(tallennusOsoite(rivi), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${rivi.koodi}` },
-        body: JSON.stringify({ laite: rivi.laite, haltija: rivi.tila.haltija, kortit })
+        body: JSON.stringify({ laite: rivi.laite, haltija: rivi.tila.haltija, nollaus: rivi.tila.nollaus || '', kortit })
       });
       // 5xx (ruuhka, Google) yritetään myöhemmin; 4xx (vanhentunut koodi ym.) näkyy sivulla, kun se avataan.
       if (res.status >= 500) verkkovirhe = new Error(`Virhe ${res.status}`);
       // Laite korvattu: merkitään radan tilaan, ettei sivu lähetä samoja kortteja (ja lokita niitä) uudelleen.
-      if (res.status === 409) await merkitseKorvatuksi(rivi, await res.json().catch(() => ({})));
+      if (res.status === 409) {
+        const data = await res.json().catch(() => ({}));
+        await (data.nollattu ? merkitseNollatuksi(rivi) : merkitseKorvatuksi(rivi, data));
+      }
     } catch (error) {
       verkkovirhe = error;
     }
