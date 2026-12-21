@@ -11,9 +11,8 @@ import { luoJoulukisa } from './joulukisa.js';
 import { SimLayoutPuhelin } from './layoutPuhelin.js';
 import { ASKEL_MS, SALAISUUS, SHEET_ID, asetaNykyinen, kutsuKasittelijaa, nollaaTaulukko, valmisteleYmparisto } from './ajo.js';
 import { lueRyhmaKorttiRivi } from '../api/_lib/kirjausRyhma.js';
+import { lahetysViive } from '../src/kirjaus/lahetys.js';
 
-const LAHETYS_VIIVE_MS = 1500;
-const KESKEN_VIIVE_MS = 10000;
 const SYNKRONOINTI_VALI_MS = 15000;
 // Ryhmät luetaan uudelleen 2 min välein (RyhmaKirjaus.jsx RYHMIEN_PAIVITYS_MS).
 const RYHMIEN_PAIVITYS_MS = 2 * 60 * 1000;
@@ -167,7 +166,7 @@ export class RyhmittainSimulaatio {
     return k.korjattavat.length > 0;
   }
 
-  // Lähetys kuten RyhmaKirjaus: muutoksesta 1,5 s (kierros valmis) tai 10 s, lisäksi 15 s välein (setInterval).
+  // Lähetys kuten RyhmaKirjaus (src/kirjaus/lahetys.js): kierros valmis 1,5 s, muuten 8 s ensimmäisestä lähettämättömästä (nollataan lähetyksen jälkeen), lisäksi 15 s välein.
   async lahetys() {
     const k = this.k;
     const p = k.puhelin;
@@ -194,12 +193,15 @@ export class RyhmittainSimulaatio {
     }
     const muutoksesta = p.viimeisinMuutos === null ? Infinity : Date.now() - p.viimeisinMuutos;
     const asemaValmis = !p.nakyma().kohta;
-    const ajastin = p.lahettamatta() > 0 && (p.viimeisinMuutos ?? 0) > k.viimeksiYritetty
-      && (muutoksesta >= KESKEN_VIIVE_MS || (asemaValmis && muutoksesta >= LAHETYS_VIIVE_MS));
+    if (p.lahettamatta() === 0) k.odottaaAlkaen = null;
+    else if (k.odottaaAlkaen == null) k.odottaaAlkaen = p.viimeisinMuutos ?? Date.now();
+    const viive = lahetysViive({ heti: asemaValmis, odottaaAlkaen: k.odottaaAlkaen, nyt: p.viimeisinMuutos ?? Date.now() });
+    const ajastin = p.lahettamatta() > 0 && (p.viimeisinMuutos ?? 0) > k.viimeksiYritetty && muutoksesta >= viive;
     if (ajastin || Date.now() - k.viimeksiVali >= SYNKRONOINTI_VALI_MS) {
       if (ajastin) k.viimeksiYritetty = Date.now();
       else k.viimeksiVali = Date.now();
       await p.laheta();
+      k.odottaaAlkaen = null;
       await p.vakiinnuta();
     }
   }

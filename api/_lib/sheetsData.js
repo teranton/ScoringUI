@@ -74,6 +74,11 @@ const JULKISET_SARAKKEET = [
 
 const julkinenValilehti = (normalisoitu) => JULKISET_SARAKKEET.find((j) => j.valilehti.test(normalisoitu)) || null;
 
+// Mobiilikirjauksen välilehti (Radat live, kiekkonäkymä): käynnissä olevan kisan vastaus pidetään vain hetken (kisaValimuisti.js).
+export function onMobiiliValilehti(nimi) {
+  return Boolean(julkinenValilehti(normalisoi(nimi)));
+}
+
 function julkisetSarakkeetValilehdelle(nimi) {
   return julkinenValilehti(normalisoi(nimi))?.sarake || null;
 }

@@ -11,11 +11,10 @@ import { SimLaite } from './laite.js';
 import { tarkistaKisa } from './tarkistus.js';
 import { linjanTilanneTilasta } from '../src/kirjaus/laiteTila.js';
 import { seuraavatAmpujat } from '../src/kirjaus/linja.js';
+import { lahetysViive } from '../src/kirjaus/lahetys.js';
 
 export const ASKEL_MS = 2000;
-// Laitteen lähetysviiveet (KirjausApp.jsx LAHETYS_VIIVE_MS, KESKEN_VIIVE_MS, TARKISTUS_VALI_MS).
-const LAHETYS_VIIVE_MS = 1500;
-const KESKEN_VIIVE_MS = 10000;
+// Laitteen lähetysviiveet: src/kirjaus/lahetys.js (lahetysViive) ja KirjausApp.jsx TARKISTUS_VALI_MS.
 const TARKISTUS_VALI_MS = 60000;
 const SYNKRONOINTI_VALI_MS = 15000;
 const JONON_PAIVITYS_MS = 2 * 60 * 1000;
@@ -231,12 +230,17 @@ export class Simulaatio {
     const muutoksesta = laite.viimeisinMuutos === null ? Infinity : Date.now() - laite.viimeisinMuutos;
     const odottavat = laite.lahettamatta();
     const asemaValmis = Object.values(laite.tila.kortit).some((c) => !c.lahetetty && [...c.merkit].filter((m) => m !== '-').length % 5 === 0);
+    // Ensimmäisen lähettämättömän merkinnän aika (KirjausApp odottaaAlkaenRef).
+    if (odottavat === 0) k.odottaaAlkaen = null;
+    else if (k.odottaaAlkaen == null) k.odottaaAlkaen = laite.viimeisinMuutos ?? Date.now();
+    const viive = lahetysViive({ heti: asemaValmis, odottaaAlkaen: k.odottaaAlkaen, nyt: laite.viimeisinMuutos ?? Date.now() });
     // Epäonnistunut lähetys yritetään uudelleen seuraavan merkinnän jälkeen tai 15 s välein (SYNKRONOINTI_VALI_MS).
     const uusiMuutos = (laite.viimeisinMuutos ?? 0) > (k.viimeksiYritetty ?? 0);
     const saaYrittaa = uusiMuutos || Date.now() - (k.viimeksiYritetty ?? 0) >= SYNKRONOINTI_VALI_MS;
-    if (odottavat > 0 && saaYrittaa && (muutoksesta >= KESKEN_VIIVE_MS || (asemaValmis && muutoksesta >= LAHETYS_VIIVE_MS))) {
+    if (odottavat > 0 && saaYrittaa && muutoksesta >= viive) {
       k.viimeksiYritetty = Date.now();
       await laite.laheta();
+      k.odottaaAlkaen = null;
     } else if (Date.now() - k.viimeksiTarkistettu >= TARKISTUS_VALI_MS) {
       k.viimeksiTarkistettu = Date.now();
       await laite.laheta({ pakota: true });
