@@ -10,6 +10,7 @@
 // Pääsivu luetaan soluina (spreadsheets.get, userEnteredValue ja effectiveValue). Ei Google-kutsuja (kirjausTulokset.test.js).
 import { normalisoiAsetus } from '../../src/utils/kisaAsetukset.js';
 import { KOHTEITA, laskeTulos, speksiArvo } from './kirjausData.js';
+import { MAKS_RATKO, ratkoOtsikko, ratkoSarake, ratkoTulos, tulosSarakkeenNimi } from '../../src/utils/ratkoJono.js';
 
 export const onSuoraan = (speksit) => normalisoiAsetus(speksiArvo(speksit, 'MOBIILI_TULOKSET')) === 'SUORAAN';
 
@@ -41,13 +42,18 @@ export function asemaTulokset(layout, kortti) {
 }
 
 // Pääsivun sarakkeet otsikkorivistä: { nro, tulos: { [k]: indeksi } }. NRO otsikon mukaan (muuten A), tulossarake k on
-// ensimmäinen otsikko, jonka teksti on k (sama kuin ScoringLibin MobiiliTulokset.paaSarakkeet).
+// ensimmäinen otsikko, jonka teksti on k, ratkolinjat Ratko1 / Ratko2 (sama kuin ScoringLibin MobiiliTulokset.paaSarakkeet).
 export function paaSarakkeet(otsikko) {
   const h = (otsikko || []).map((x) => String(x ?? '').trim());
   const tulos = {};
   h.forEach((x, i) => {
     if (/^\d+$/.test(x) && tulos[Number(x)] === undefined) tulos[Number(x)] = i;
   });
+  // Ratkolinjat (radat 51, 52) menevät Ratko1- ja Ratko2-sarakkeisiin (src/utils/ratkoJono.js).
+  for (let linja = 1; linja <= MAKS_RATKO; linja++) {
+    const i = h.findIndex((x) => normalisoiAsetus(x) === ratkoOtsikko(linja));
+    if (i >= 0) tulos[ratkoSarake(linja)] = i;
+  }
   const nro = h.findIndex((x) => normalisoiAsetus(x) === 'NRO');
   const nimi = h.findIndex((x) => normalisoiAsetus(x) === 'NIMI');
   return { nro: nro >= 0 ? nro : 0, nimi: nimi >= 0 ? nimi : 2, tulos };
@@ -76,7 +82,7 @@ export function tulosSolut(paaRivit, kohteet) {
     const rivi = rivit.get(k.nro);
     const sarakeIndeksi = s.tulos[k.sarake];
     if (rivi === undefined) return { ...k, puuttuu: 'AMPUJAA EI OLE PÄÄSIVULLA' };
-    if (sarakeIndeksi === undefined) return { ...k, puuttuu: `TULOSSARAKETTA ${k.sarake} EI OLE` };
+    if (sarakeIndeksi === undefined) return { ...k, puuttuu: `TULOSSARAKETTA ${tulosSarakkeenNimi(k.sarake)} EI OLE` };
     const paaNimi = String(paaRivit[rivi][s.nimi] ?? '').trim();
     if (!samaAmpuja(k.nimi, paaNimi)) return { ...k, puuttuu: `NIMI EI TÄSMÄÄ PÄÄSIVUUN (${paaNimi})` };
     return { ...k, rivi, sarakeIndeksi };
@@ -144,7 +150,9 @@ export function paperiTulokset(tiedot, sarake, kortit = []) {
   const s = paaSarakkeet((tiedot?.[0] || []).map((t) => t?.arvo));
   const c = s.tulos[sarake];
   if (c === undefined || kaavaSarakkeet(tiedot, [c]).has(c)) return {};
-  const valmiit = new Set(kortit.filter((k) => kompakTulos(k.merkit) !== null).map((k) => k.nro));
+  // Sudden death (src/utils/ratkoJono.js): kortti ei täyty, ja SUORAAN kirjoittaa osumat kesken, joten jokainen merkitty
+  // kortti on mobiilin oma (ei paperilta).
+  const valmiit = new Set(kortit.filter((k) => ratkoTulos(sarake, k.merkit, kompakTulos) !== null).map((k) => k.nro));
   const korttiNimet = new Map(kortit.map((k) => [k.nro, k.nimi]));
   const tulos = {};
   (tiedot || []).forEach((r, i) => {

@@ -3,12 +3,15 @@
 
 import { uusiVersio } from './kortit.js';
 import { tapahtumaTeksti } from './tapahtumat.js';
+import { onRatkoSarake } from '../utils/ratkoVakiot.js';
 
 // Radan nimi vaihdon näkymiin: "Rata 2 (R2)". Kilpailutoimiston PIN-lista nimeää radat samoin (ScoringLib pinRivi),
 // joten PIN-koodin pyytäjä näkee, minkä radan koodi tarvitaan.
 // Nimi, joka on vain radan numero ("2" tai "Rata 2"), jätetään pois toistamasta.
 export function radanNimi(sarake, nimi) {
   const n = String(nimi ?? '').trim();
+  // Ratkolinja (src/utils/ratkoJono.js): API antaa nimen (Ratko, Ratko: sudden death).
+  if (onRatkoSarake(sarake)) return n || 'Ratko';
   const pelkkaNumero = new RegExp(`^(rata\\s*)?${sarake}$`, 'i').test(n);
   return `Rata ${sarake}${n && !pelkkaNumero ? ` (${n})` : ''}`;
 }

@@ -56,6 +56,13 @@ import { erotus, palautaTaulukosta, radanPoistetut, taytaPoistetut } from '../sr
 import {
   asemaTulokset, kaavaSarakkeet, kompakTulos, muuttuvat, onSuoraan, paaSolut, paperiTulokset, suoraTulos, tulosSolut
 } from './_lib/kirjausTulokset.js';
+import { RATKO_OHJELMA, RATKO_VALILEHTI, ratkoLinja, ratkonJono, ratkonNimi, ratkoTulos, tulosSarakkeenNimi } from '../src/utils/ratkoJono.js';
+
+// Ratkolinjan nimet pääsivulta (laitteen numerolla lisäys), jonon nimet ensin.
+function ratkonNimet(tiedot, paaRivit) {
+  const nimet = { ...lisaaMyohaiset({ ...tiedot, jono: [] }, paaRivit).nimet, ...tiedot.nimet };
+  return { ...tiedot, nimet };
+}
 
 const SHEETS = 'https://sheets.googleapis.com/v4/spreadsheets';
 const META_TTL_MS = 5 * 60 * 1000;
@@ -140,7 +147,9 @@ async function avaa(request, { sheetId, sarake, voimassaAsti }, { laite, haltija
   // poistetusta MOBIILI-välilehdestä, ja vaihtolaite saisi tyhjät kortit (tai luku kaatuisi).
   const meta = await metatiedot(request, sheetId, { tuore: true });
   const nimet = meta.valilehdet.map((v) => v.nimi);
-  const kohteet = kohdistaValilehdet([...AIKATAULU_VALILEHDET, 'KISANSPEKSIT'], nimet).loydetyt;
+  // Ratkolinjan jono on RATKOAIKATAULU-välilehdellä (src/utils/ratkoJono.js), muuten radan aikataulussa.
+  const linja = ratkoLinja(sarake);
+  const kohteet = kohdistaValilehdet([...(linja ? [RATKO_VALILEHTI] : AIKATAULU_VALILEHDET), 'KISANSPEKSIT'], nimet).loydetyt;
   const mobiili = etsiValilehti(meta, mobiiliValilehti(sarake));
   const laitteet = etsiValilehti(meta, LAITTEET_VALILEHTI);
   const paa = etsiValilehti(meta, PAA_VALILEHTI);
@@ -171,7 +180,10 @@ async function avaa(request, { sheetId, sarake, voimassaAsti }, { laite, haltija
   // PERUTTU pääsivulla poistaa ampujan jonosta, paitsi jos hänellä on jo merkintöjä tällä radalla (peruutus voi olla virhe;
   // kesken jättänyt merkitään laitteella keskeyttäneeksi).
   const aloittaneet = new Set(kortit.filter((k) => /[XO]/.test(k.merkit || '')).map((k) => k.nro));
-  const tiedot = lisaaMyohaiset(radanJono({ aikataulut, sarake, ratojaPaivassa }), paaRivit, { aloittaneet });
+  // Ratkoon ei tule myöhään ilmoittautuneita: pääsivulta vain nimet (laitteen numerolla lisäys).
+  const tiedot = linja
+    ? ratkonNimet(ratkonJono(aikataulut[0]?.rivit, linja), paaRivit)
+    : lisaaMyohaiset(radanJono({ aikataulut, sarake, ratojaPaivassa }), paaRivit, { aloittaneet });
   const rivi = lueLaiteRivi((laiteRivit || [])[0]);
   const julkinen = julkinenHaltija(rivi, laite);
 
@@ -194,9 +206,10 @@ async function avaa(request, { sheetId, sarake, voimassaAsti }, { laite, haltija
     nollattu: kirjauksenNollaus(speksit),
     kisa: meta.otsikko,
     sarake,
-    rataNimi: speksiArvo(speksit, `RATA${sarake}_NIMI`),
+    rataNimi: linja ? ratkonNimi(linja) : speksiArvo(speksit, `RATA${sarake}_NIMI`),
     // Radan ammuntaohjelma, sama kaikilla asemilla: SSSD, SDD tai SSSSS (laite jäsentää; puuttuessa asetetaan laitteella).
-    ohjelma: speksiArvo(speksit, `RATA${sarake}_OHJELMA`),
+    // Ratko: KISANSPEKSIT RATKO_OHJELMA, oletus virallinen SDD.
+    ohjelma: linja ? (speksiArvo(speksit, 'RATKO_OHJELMA') || RATKO_OHJELMA) : speksiArvo(speksit, `RATA${sarake}_OHJELMA`),
     // Kaikilta poistetut kiekot kortin indekseinä (POISTETUT_KIEKOT): laite merkitsee ne nollaksi ja ohittaa ne.
     poistetut: radanPoistetut(speksiArvo(speksit, 'POISTETUT_KIEKOT'), sarake, KOHTEITA),
     aikataulu: tiedot.aikataulu,
@@ -431,7 +444,9 @@ async function tallennaKerran(request, { sheetId, sarake }, { laite, haltija, no
   if (linja) requests.push(solut(tabit.laitteet, sarake, LINJA_SARAKE, [JSON.stringify(linja), aika]));
   const tulokset = onSuoraan(speksit)
     ? await suoratTulokset(request, sheetId, tabit.meta, kirjattavat.map(({ kortti, vanha }) => ({
-      avain: kortti.nro, nro: kortti.nro, nimi: kortti.nimi, sarake, vanha: kompakTulos(vanha?.merkit), uusi: kompakTulos(kortti.merkit)
+      avain: kortti.nro, nro: kortti.nro, nimi: kortti.nimi, sarake,
+      // Sudden death (ratkolinja 2): osumat siihen asti kuin ammuttu; muuten valmis 25 kiekon kortti.
+      vanha: ratkoTulos(sarake, vanha?.merkit, kompakTulos), uusi: ratkoTulos(sarake, kortti.merkit, kompakTulos)
     })))
     : eiTuloksia();
   const lokirivit = (huomio) => kirjattavat.map(({ kortti, vanha }) => [aika, sarake, kortti.nro, laite, kortti.versio,
@@ -864,7 +879,7 @@ async function suoratTulokset(request, sheetId, meta, kohteet) {
   const kaavoilla = kaavaSarakkeet(tiedot, [...new Set(loydetyt.map((k) => k.sarakeIndeksi))]);
   loydetyt.forEach((k) => {
     const solu = kaavoilla.has(k.sarakeIndeksi) ? { ...tiedot[k.rivi]?.[k.sarakeIndeksi], kaava: true } : tiedot[k.rivi]?.[k.sarakeIndeksi];
-    const p = suoraTulos({ solu, vanha: k.vanha, uusi: k.uusi, sarake: k.sarake });
+    const p = suoraTulos({ solu, vanha: k.vanha, uusi: k.uusi, sarake: tulosSarakkeenNimi(k.sarake) });
     if (p.huom) lisaa(k.avain, { teksti: p.huom, estetty: p.estetty });
     if (p.arvo !== undefined) tulos.requests.push(solut(paa, k.rivi, k.sarakeIndeksi, [p.arvo]));
   });

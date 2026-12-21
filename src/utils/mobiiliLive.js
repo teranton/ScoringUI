@@ -5,6 +5,7 @@ import { parseCsvRows } from './csv.js';
 import { lisaaMyohaiset, radanJono, speksiArvo, tarkistaLinja } from './radanJono.js';
 import { radanPoistetut } from '../kirjaus/poistetut.js';
 import { KOHTEITA, taytetyt } from '../kirjaus/kortit.js';
+import { RATKO_SARAKE } from './ratkoVakiot.js';
 import {
   jasennaOhjelma, laskeVuorot, linjanJono, linjanTilanne, ohjelmaTekstiksi, seuraavatAmpujat, valmiitAmpujat
 } from '../kirjaus/linja.js';
@@ -43,7 +44,8 @@ export function lueRadanLaitteet(csv) {
   const radat = new Map();
   rivit.slice(1).forEach((rivi) => {
     const sarake = kokonaisluku(rivi[iRata]);
-    if (!sarake || radat.has(sarake)) return;
+    // Ratkolinjat (rivit 51, 52, src/utils/ratkoJono.js) eivät ole kisan ratoja.
+    if (!sarake || sarake > RATKO_SARAKE || radat.has(sarake)) return;
     let linja;
     try {
       linja = iLinja === -1 || !rivi[iLinja] ? null : tarkistaLinja(JSON.parse(rivi[iLinja])).linja || null;

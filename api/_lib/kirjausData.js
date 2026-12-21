@@ -6,6 +6,7 @@ import { MAKS_NRO, puhdasTeksti } from '../../src/utils/radanJono.js';
 import { normalisoi, onkoTapahtumat } from '../../src/kirjaus/tapahtumat.js';
 import { lueLaitteenPoistetut } from '../../src/kirjaus/poistetut.js';
 import { speksiArvo as speksinArvo } from '../../src/utils/radanJono.js';
+import { onRatkoSarake, ratkoLinja, ratkoValilehti } from '../../src/utils/ratkoJono.js';
 
 // Kilpailutoimiston nollaus (ScoringLibin 📱 Mobiilikirjaus › Tyhjennä mobiilikirjauksen tiedot): KISANSPEKSIT
 // MOBIILI_NOLLATTU on nollauksen aika tekstinä. Laite, joka ei ole nähnyt viimeisintä nollausta, ei saa tallentaa
@@ -23,7 +24,8 @@ export function nollauksenEste(speksit, nollaus) {
 export const KOHTEITA = 25;
 export const AIKATAULU_VALILEHDET = ['Aikataulu', 'Aikataulu La', 'Aikataulu Su'];
 export const LOKI_VALILEHTI = 'MOBIILI_LOKI';
-export const mobiiliValilehti = (sarake) => `MOBIILI Rata ${sarake}`;
+// Ratkolinja (src/utils/ratkoJono.js) on rata numerolla 50 + linja, ja sen kortit ovat MOBIILI Ratko N -välilehdellä.
+export const mobiiliValilehti = (sarake) => (onRatkoSarake(sarake) ? ratkoValilehti(ratkoLinja(sarake)) : `MOBIILI Rata ${sarake}`);
 // Rivi = ampujan numero + 1 (rivi 1 on otsikko), joten jokaisella kortilla on kiinteä osoite (MAKS_NRO: radanJono.js).
 export const META_SARAKKEITA = 6;
 
