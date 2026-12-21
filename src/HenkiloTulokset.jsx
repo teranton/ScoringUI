@@ -12,7 +12,7 @@ import {
   parseAsemaSpeksitCsv,
   ratkoPalkintoSijaOletus
 } from './utils/henkiloTulokset';
-import { aktiivinenSarja, haeOpenSarjaSpekseista, sarjaNakyma, sarjanNimi } from './utils/openSarja';
+import { aktiivinenSarja, haeOpenSarjaSpekseista, sarjaNakyma, sarjanNimi, valittavatSarjat } from './utils/openSarja';
 import { haeHighGunSpekseista, laskeSarjanSijoitukset, laskentaSarja, sarjanRatkoSija } from './utils/highGun';
 import { listaaSarjat } from './utils/henkiloTaulukko';
 import { getStatusLabelSizeClass, getStatusLabelToneClass } from './utils/statusLabels';
@@ -206,11 +206,12 @@ export default function HenkiloTulokset({ rawCsv, speksitCsv, rawRows, parsedSpe
 
   // Kaikkien ampujien sarja on Y tai Y (OPEN), luokkakilpailussa sitä ei ole (KISANSPEKSIT: OPEN_SARJA).
   // High Gun -nappi, kun KISANSPEKSIT: HIGH_GUN > 0.
-  const { yhteinenSarja, napit: sarjaNapit } = useMemo(
+  const sarjaValinta = useMemo(
     () => sarjaNakyma(listaaSarjat(ampujat), openSarja, highGun),
     [ampujat, openSarja, highGun]
   );
-  const sarjaSuodatin = aktiivinenSarja(valittuSarja, sarjaNapit);
+  const { yhteinenSarja, napit: sarjaNapit, naytaNapit: naytaSarjaNapit } = sarjaValinta;
+  const sarjaSuodatin = aktiivinenSarja(valittuSarja, valittavatSarjat(sarjaValinta));
 
   const naytettavatAmpujat = useMemo(
     () => laskeSarjanSijoitukset(ampujat, sarjaSuodatin, ratkoPalkintoSija, highGun),
@@ -320,29 +321,31 @@ export default function HenkiloTulokset({ rawCsv, speksitCsv, rawRows, parsedSpe
 
   return (
     <div className="w-full">
-      <div
-        ref={sarjaScrollRef}
-        className="mb-3 flex cursor-grab gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [-ms-overflow-style:none] [touch-action:pan-y] active:cursor-grabbing [&::-webkit-scrollbar]:hidden"
-        onPointerDown={onSarjaPointerDown}
-        onPointerMove={onSarjaPointerMove}
-        onPointerUp={onSarjaPointerUp}
-        onPointerCancel={onSarjaPointerUp}
-        onPointerLeave={onSarjaPointerUp}
-        onClickCapture={onSarjaClickCapture}
-      >
-        {sarjaNapit.map(sarja => (
-          <Button
-            key={sarja}
-            type="button"
-            size="sm"
-            className="shrink-0"
-            variant={sarjaSuodatin === sarja ? 'default' : 'outline'}
-            onClick={() => { setSarjaSuodatin(sarja); setValittuAmpujaId(null); }}
-          >
-            {sarjanNimi(sarja, yhteinenSarja)}
-          </Button>
-        ))}
-      </div>
+      {naytaSarjaNapit && (
+        <div
+          ref={sarjaScrollRef}
+          className="mb-3 flex cursor-grab gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [-ms-overflow-style:none] [touch-action:pan-y] active:cursor-grabbing [&::-webkit-scrollbar]:hidden"
+          onPointerDown={onSarjaPointerDown}
+          onPointerMove={onSarjaPointerMove}
+          onPointerUp={onSarjaPointerUp}
+          onPointerCancel={onSarjaPointerUp}
+          onPointerLeave={onSarjaPointerUp}
+          onClickCapture={onSarjaClickCapture}
+        >
+          {sarjaNapit.map(sarja => (
+            <Button
+              key={sarja}
+              type="button"
+              size="sm"
+              className="shrink-0"
+              variant={sarjaSuodatin === sarja ? 'default' : 'outline'}
+              onClick={() => { setSarjaSuodatin(sarja); setValittuAmpujaId(null); }}
+            >
+              {sarjanNimi(sarja, yhteinenSarja)}
+            </Button>
+          ))}
+        </div>
+      )}
 
       <div className="flex items-center justify-end gap-2">
         <label htmlFor="henkilo-tulokset-sort" className="text-xs font-semibold text-slate-500">
