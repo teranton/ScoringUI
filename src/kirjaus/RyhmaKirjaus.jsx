@@ -151,6 +151,9 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi', layoutNro 
   // Puhelimen omien paperimuutosten laskuri (paperi.js): vanhentunut tallennusvastaus ei kumoa niitä.
   const paperiVersioRef = useRef(0);
   const lahettaaRef = useRef(false);
+  // Ensimmäisen lähettämättömän merkinnän aika (src/kirjaus/lahetys.js); nollataan jokaisen lähetyksen jälkeen,
+  // ettei kesken lähetyksen tai epäonnistuneen lähetyksen aikana tullut napautus lähetä 1,5 s välein.
+  const odottaaAlkaenRef = useRef(null);
   // Viimeisin poistolistan lyhenemä, jonka takia ryhmä avattiin uudelleen (sama muutos vain kerran).
   const poistoLatausRef = useRef('');
   const otetaanRef = useRef(false);
@@ -421,6 +424,7 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi', layoutNro 
       if (verkko) pyydaTaustalahetys().then((pyydetty) => { if (pyydetty) taustaRef.current = true; });
     } finally {
       lahettaaRef.current = false;
+      odottaaAlkaenRef.current = null;
     }
   }, [koodi, kysely, laite, otaRyhma, layoutTila, lahetaMuutLayoutit]);
 
@@ -508,7 +512,6 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi', layoutNro 
   const lahettamatta = odottavat.length;
   const asemaValmis = layout ? !kohta : false;
 
-  const odottaaAlkaenRef = useRef(null);
   useEffect(() => {
     if (lahettamatta === 0) {
       odottaaAlkaenRef.current = null;

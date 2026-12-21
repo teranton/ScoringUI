@@ -1,5 +1,5 @@
 // Radat live (src/LiveRadat.jsx, src/LiveLayoutit.jsx): mobiilikirjauksen välilehdet api/kisa.js:n kautta 5 s välein,
-// kun sivu on näkyvissä. CDN:n välimuisti (käynnissä olevan kisan mobiilivälilehdet 5 s, api/_lib/kisaValimuisti.js
+// kun sivu on näkyvissä. CDN:n välimuisti (käynnissä olevan kisan mobiilivälilehdet 10 s, api/_lib/kisaValimuisti.js
 // kaynnissaLive) pitää Google-haut vähäisinä katsojien määrästä riippumatta: katsojien haut osuvat CDN:ään.
 // Esikatselussa (?preview=1) haku ohittaa välimuistit kuten kisasivu (piilotettu kisa näkyy järjestäjälle tuoreena).
 import { useEffect, useState } from 'react';

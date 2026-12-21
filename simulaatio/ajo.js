@@ -240,6 +240,7 @@ export class Simulaatio {
     if (odottavat > 0 && saaYrittaa && muutoksesta >= viive) {
       k.viimeksiYritetty = Date.now();
       await laite.laheta();
+      k.odottaaAlkaen = null;
     } else if (Date.now() - k.viimeksiTarkistettu >= TARKISTUS_VALI_MS) {
       k.viimeksiTarkistettu = Date.now();
       await laite.laheta({ pakota: true });

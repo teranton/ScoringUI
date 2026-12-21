@@ -74,8 +74,9 @@ timetables for competitions run on Google Sheets. Deployed on Vercel.
   organiser, one row per match (round, seeds, shooters, scores, winner); drawn as a bracket per class with the bronze match under the final.
 - `api/kisa.js` reads tabs with one Sheets API `values:batchGet` and returns them as CSV in JSON. CDN cache
   time follows the registry dates (finished 1 h, served stale up to 1 day in the 14-day correction window and 30 days after it; running 15 s,
-  or 5 s + 5 s stale for a request of only mobile-entry tabs (Radat live, `kaynnissaLive`, polled every 5 s); upcoming 60 s).
-  Mobile devices send a finished station after 1.5 s and other marks at most 5 s after the first unsent one (`src/kirjaus/lahetys.js`).
+  or 10 s + 5 s stale for a request of only mobile-entry tabs (Radat live, `kaynnissaLive`, polled every 5 s); upcoming 60 s).
+  Mobile devices send a finished station after 1.5 s and other marks at most 8 s after the first unsent one (`src/kirjaus/lahetys.js`,
+  about 8 saves a minute per scoring device: one writer account covers about 7 devices at once).
   With `BLOB_READ_WRITE_TOKEN` set, finished competitions are also stored in Vercel Blob and served from there.
   After the 14-day correction window a Blob copy older than 1 day is still served at once (up to 30 days) and
   refreshed from Google in the background (`waitUntil`; awaited when there is no Vercel request context, e.g. `vercel dev`).

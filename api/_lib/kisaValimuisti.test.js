@@ -62,12 +62,12 @@ test('palvelimen välimuistista CDN saa vain jäljellä olevan tuoreusajan', () 
   assert.equal(cdnOtsikko('kaynnissa', live, nyt.getTime(), 60000), 'public, s-maxage=1, stale-while-revalidate=15');
 });
 
-test('käynnissä olevan kisan pelkät mobiilivälilehdet (Radat live) ovat tuoreita 5 s', () => {
+test('käynnissä olevan kisan pelkät mobiilivälilehdet (Radat live) ovat tuoreita 10 s', () => {
   const onMobiili = (n) => n.startsWith('MOBIILI');
   assert.equal(valimuistiTila('kaynnissa', ['MOBIILI Rata 1', 'MOBIILI_LAITTEET'], onMobiili), 'kaynnissaLive');
   assert.equal(valimuistiTila('kaynnissa', ['MOBIILI Rata 1', 'Tulokset Y'], onMobiili), 'kaynnissa');
   assert.equal(valimuistiTila('paattynyt', ['MOBIILI Rata 1'], onMobiili), 'paattynyt');
   assert.equal(valimuistiTila('kaynnissa', [], onMobiili), 'kaynnissa');
-  assert.equal(cdnOtsikko('kaynnissaLive', null, nyt.getTime()), 'public, s-maxage=5, stale-while-revalidate=5');
-  assert.equal(vastausTuoreMs('kaynnissaLive', null, nyt.getTime()), 5000);
+  assert.equal(cdnOtsikko('kaynnissaLive', null, nyt.getTime()), 'public, s-maxage=10, stale-while-revalidate=5');
+  assert.equal(vastausTuoreMs('kaynnissaLive', null, nyt.getTime()), 10000);
 });

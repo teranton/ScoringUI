@@ -166,7 +166,7 @@ export class RyhmittainSimulaatio {
     return k.korjattavat.length > 0;
   }
 
-  // Lähetys kuten RyhmaKirjaus (src/kirjaus/lahetys.js): kierros valmis 1,5 s, muuten 5 s ensimmäisestä lähettämättömästä, lisäksi 15 s välein.
+  // Lähetys kuten RyhmaKirjaus (src/kirjaus/lahetys.js): kierros valmis 1,5 s, muuten 8 s ensimmäisestä lähettämättömästä (nollataan lähetyksen jälkeen), lisäksi 15 s välein.
   async lahetys() {
     const k = this.k;
     const p = k.puhelin;
@@ -201,6 +201,7 @@ export class RyhmittainSimulaatio {
       if (ajastin) k.viimeksiYritetty = Date.now();
       else k.viimeksiVali = Date.now();
       await p.laheta();
+      k.odottaaAlkaen = null;
       await p.vakiinnuta();
     }
   }

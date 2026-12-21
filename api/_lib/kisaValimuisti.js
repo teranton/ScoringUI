@@ -12,9 +12,10 @@ const SAANNOT = {
   paattynytKorjausaika: { tuore: 3600, vanha: 86400 },
   paattynyt: { tuore: 3600, vanha: 2592000 },
   kaynnissa: { tuore: 15, vanha: 15 },
-  // Käynnissä olevan kisan mobiilikirjauksen välilehdet (Radat live): radalta verkkoon nopeasti. Google-haku on
-  // CDN-sijaintia kohden korkeintaan 5 s välein katsojien määrästä riippumatta (src/hooks/useLiveData.js).
-  kaynnissaLive: { tuore: 5, vanha: 5 },
+  // Käynnissä olevan kisan mobiilikirjauksen välilehdet (Radat live): radalta verkkoon nopeammin. Google-haku on
+  // välilehtilistaa (rata) ja CDN-sijaintia kohden korkeintaan 10 s välein katsojien määrästä riippumatta
+  // (src/hooks/useLiveData.js): kaksi kisaa, joissa kummassakin kolme rataa, on noin 36 lukua minuutissa (raja 60).
+  kaynnissaLive: { tuore: 10, vanha: 5 },
   tulossa: { tuore: 60, vanha: 300 }
 };
 

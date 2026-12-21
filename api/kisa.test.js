@@ -187,11 +187,11 @@ test('julkaistavat välilehdet annetaan, vaikka mukana olisi muita', async () =>
   assert.deepEqual(Object.keys(r.b.csvByName), ['Tulokset Y']);
 });
 
-test('käynnissä olevan kisan pelkät mobiilivälilehdet (Radat live) ovat CDN:ssä vain 5 s', async () => {
+test('käynnissä olevan kisan pelkät mobiilivälilehdet (Radat live) ovat CDN:ssä vain 10 s', async () => {
   const r = await hae(RANKING, 'MOBIILI Rata 1');
   assert.equal(r.s, 200);
-  assert.equal(r.h['Cache-Control'], 'public, s-maxage=5, stale-while-revalidate=5');
-  assert.equal(r.h['Cloudflare-CDN-Cache-Control'], 'max-age=5, stale-while-revalidate=5');
+  assert.equal(r.h['Cache-Control'], 'public, s-maxage=10, stale-while-revalidate=5');
+  assert.equal(r.h['Cloudflare-CDN-Cache-Control'], 'max-age=10, stale-while-revalidate=5');
   assert.equal(r.h['Vercel-CDN-Cache-Control'], 'max-age=5');
   await tyhjennaValilehtiCache();
 });

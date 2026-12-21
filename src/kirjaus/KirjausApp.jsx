@@ -244,6 +244,9 @@ function RataNakyma({ koodi, onVaihda, locale = 'fi' }) {
   // Laitteen omien paperimuutosten laskuri (paperi.js): vanhentunut tallennusvastaus ei kumoa niitä.
   const paperiVersioRef = useRef(0);
   const lahettaaRef = useRef(false);
+  // Ensimmäisen lähettämättömän merkinnän aika (src/kirjaus/lahetys.js); nollataan jokaisen lähetyksen jälkeen,
+  // ettei kesken lähetyksen tai epäonnistuneen lähetyksen aikana tullut napautus lähetä 1,5 s välein.
+  const odottaaAlkaenRef = useRef(null);
   const tarkistettuRef = useRef(Date.now());
   // Testiversion "Tyhjennä rata laitteelta": ei enää tallenneta eikä lähetetä ennen sivun uudelleenlatausta.
   const tyhjennettyRef = useRef(false);
@@ -446,6 +449,7 @@ function RataNakyma({ koodi, onVaihda, locale = 'fi' }) {
       if (verkko) pyydaTaustalahetys().then((pyydetty) => { if (pyydetty) taustaRef.current = true; });
     } finally {
       lahettaaRef.current = false;
+      odottaaAlkaenRef.current = null;
     }
   }, [koodi, laite, otaRata]);
 
@@ -456,7 +460,6 @@ function RataNakyma({ koodi, onVaihda, locale = 'fi' }) {
 
   // Lähetys pian muutoksen jälkeen, varmuuden vuoksi määrävälein, kun yhteys palaa ja kun sivu jää taustalle
   // (laitteen vaihto: viimeisetkin merkinnät taulukkoon ennen kuin toinen laite avaa radan).
-  const odottaaAlkaenRef = useRef(null);
   useEffect(() => {
     if (lahettamatta === 0) odottaaAlkaenRef.current = null;
     else if (odottaaAlkaenRef.current == null) odottaaAlkaenRef.current = Date.now();
