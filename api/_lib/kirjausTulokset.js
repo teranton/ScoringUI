@@ -10,7 +10,7 @@
 // Pääsivu luetaan soluina (spreadsheets.get, userEnteredValue ja effectiveValue). Ei Google-kutsuja (kirjausTulokset.test.js).
 import { normalisoiAsetus } from '../../src/utils/kisaAsetukset.js';
 import { KOHTEITA, laskeTulos, speksiArvo } from './kirjausData.js';
-import { MAKS_RATKO, ratkoOtsikko, ratkoSarake, tulosSarakkeenNimi } from '../../src/utils/ratkoJono.js';
+import { MAKS_RATKO, ratkoOtsikko, ratkoSarake, ratkoTulos, tulosSarakkeenNimi } from '../../src/utils/ratkoJono.js';
 
 export const onSuoraan = (speksit) => normalisoiAsetus(speksiArvo(speksit, 'MOBIILI_TULOKSET')) === 'SUORAAN';
 
@@ -150,7 +150,9 @@ export function paperiTulokset(tiedot, sarake, kortit = []) {
   const s = paaSarakkeet((tiedot?.[0] || []).map((t) => t?.arvo));
   const c = s.tulos[sarake];
   if (c === undefined || kaavaSarakkeet(tiedot, [c]).has(c)) return {};
-  const valmiit = new Set(kortit.filter((k) => kompakTulos(k.merkit) !== null).map((k) => k.nro));
+  // Sudden death (src/utils/ratkoJono.js): kortti ei täyty, ja SUORAAN kirjoittaa osumat kesken, joten jokainen merkitty
+  // kortti on mobiilin oma (ei paperilta).
+  const valmiit = new Set(kortit.filter((k) => ratkoTulos(sarake, k.merkit, kompakTulos) !== null).map((k) => k.nro));
   const korttiNimet = new Map(kortit.map((k) => [k.nro, k.nimi]));
   const tulos = {};
   (tiedot || []).forEach((r, i) => {

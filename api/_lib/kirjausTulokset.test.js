@@ -114,3 +114,16 @@ test('Compak ryhmittäin: tulos vasta, kun koko kortti on hyväksytty (aseman tu
   assert.deepEqual(asemaTulokset(layout, { merkit, kuitatut: ['1', '2', '3', '4'] }), [{ sarake: 2, tulos: null }]);
   assert.deepEqual(asemaTulokset(layout, { merkit, kuitatut: ['1', '2', '3', '4', '5'], hyvaksytty: 1 }), [{ sarake: 2, tulos: 25 }]);
 });
+
+test('paperiTulokset: sudden deathin merkitty kortti on mobiilin oma, vaikka Ratko2-solussa on osumat', () => {
+  const tiedot = paaSolut([
+    { values: [{ userEnteredValue: { stringValue: 'NRO' }, effectiveValue: { stringValue: 'NRO' } }, { effectiveValue: { stringValue: 'NIMI' }, userEnteredValue: { stringValue: 'NIMI' } },
+      { effectiveValue: { stringValue: 'Ratko2' }, userEnteredValue: { stringValue: 'Ratko2' } }] },
+    { values: [{ userEnteredValue: { numberValue: 4 }, effectiveValue: { numberValue: 4 } }, { userEnteredValue: { stringValue: 'Dahl D' }, effectiveValue: { stringValue: 'Dahl D' } },
+      { userEnteredValue: { numberValue: 2 }, effectiveValue: { numberValue: 2 } }] },
+    { values: [{ userEnteredValue: { numberValue: 2 }, effectiveValue: { numberValue: 2 } }, { userEnteredValue: { stringValue: 'Berg B' }, effectiveValue: { stringValue: 'Berg B' } },
+      { userEnteredValue: { numberValue: 5 }, effectiveValue: { numberValue: 5 } }] }
+  ]).tiedot;
+  const kortit = [{ nro: 4, merkit: 'XX' + '-'.repeat(23), nimi: 'Dahl D' }];
+  assert.deepEqual(paperiTulokset(tiedot, 52, kortit), { 2: '5' });
+});
