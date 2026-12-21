@@ -3,7 +3,7 @@
 // tapahtumat: toimintahäiriöt ja varoitukset tekstinä (tapahtumat.js; puuttuu = ei tapahtumia) }.
 import { hairiot, lisaa } from './tapahtumat.js';
 import { palautaTaulukosta, taytaPoistetut, tyhjennaAloittamaton } from './poistetut.js';
-import { ratkoSarake } from '../utils/ratkoJono.js';
+import { ratkoSarake } from '../utils/ratkoVakiot.js';
 
 export const KOHTEITA = 25;
 export const ASEMAN_KOHTEET = 5;

@@ -6,16 +6,13 @@
 // MAKS_SARAKE (50), joten numero ei osu radalle. Kortit ovat MOBIILI Ratko N -välilehdellä, haltija MOBIILI_LAITTEET-
 // välilehden rivillä RATKO_SARAKE + linja + 1 (ScoringLib laskee PIN-koodin samalla numerolla). Puhtaita funktioita.
 import { normalisoiAsetus } from './kisaAsetukset.js';
-import { MAKS_RATKO, RATKO_SARAKE } from './ratkoVakiot.js';
+import { MAKS_RATKO, RATKO_SARAKE, onRatkoSarake, ratkoLinja, ratkoSarake } from './ratkoVakiot.js';
 
-export { MAKS_RATKO, RATKO_SARAKE };
+export { MAKS_RATKO, RATKO_SARAKE, onRatkoSarake, ratkoLinja, ratkoSarake };
 export const RATKO_VALILEHTI = 'RATKOAIKATAULU';
 // Virallinen Compak-ratko; KISANSPEKSIT RATKO_OHJELMA voi muuttaa.
 export const RATKO_OHJELMA = 'SDD';
 
-export const ratkoSarake = (linja) => RATKO_SARAKE + linja;
-export const onRatkoSarake = (sarake) => Number.isInteger(sarake) && sarake > RATKO_SARAKE && sarake <= RATKO_SARAKE + MAKS_RATKO;
-export const ratkoLinja = (sarake) => (onRatkoSarake(sarake) ? sarake - RATKO_SARAKE : null);
 // Sudden death: tulos on osumat, vaikka kortti ei ole täynnä.
 export const onSuddenDeath = (sarake) => ratkoLinja(sarake) === 2;
 export const ratkoValilehti = (linja) => `MOBIILI Ratko ${linja}`;

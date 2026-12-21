@@ -43,7 +43,7 @@ import { NOLLA_AANET, OLETUS_NOLLA_AANI, soita } from './aanet.js';
 import RyhmaNakyma from './RyhmaKirjaus.jsx';
 import { Asennus, NapitAsetus, SynkMerkki } from './Yhteiset.jsx';
 import { avauksenPohja, nollausVastaus } from './nollaus.js';
-import { onRatkoSarake } from '../utils/ratkoJono.js';
+import { onRatkoSarake } from '../utils/ratkoVakiot.js';
 
 const SYNKRONOINTI_VALI_MS = 15000;
 // Ilman lähetettävää haltija tarkistaa radan näin usein: korvattujen laitteiden täydennykset ja oma korvaus.

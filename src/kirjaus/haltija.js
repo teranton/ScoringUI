@@ -3,7 +3,7 @@
 
 import { uusiVersio } from './kortit.js';
 import { tapahtumaTeksti } from './tapahtumat.js';
-import { onRatkoSarake } from '../utils/ratkoJono.js';
+import { onRatkoSarake } from '../utils/ratkoVakiot.js';
 
 // Radan nimi vaihdon näkymiin: "Rata 2 (R2)". Kilpailutoimiston PIN-lista nimeää radat samoin (ScoringLib pinRivi),
 // joten PIN-koodin pyytäjä näkee, minkä radan koodi tarvitaan.
