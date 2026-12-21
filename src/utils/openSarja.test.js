@@ -63,3 +63,23 @@ test('sarjavalinnat ja nimet', () => {
   assert.equal(aktiivinenSarja('B', ['A', 'B']), 'B');
   assert.equal(aktiivinenSarja(KAIKKI_SARJAT, []), KAIKKI_SARJAT);
 });
+
+test('vain yksi sarja: sarjanapit piilotetaan, näkymä jää ensimmäiseen valintaan', () => {
+  const yksiY = sarjaNakyma(['Y'], null);
+  assert.equal(yksiY.naytaNapit, false);
+  assert.equal(aktiivinenSarja(KAIKKI_SARJAT, yksiY.napit), KAIKKI_SARJAT);
+  const yksiLuokka = sarjaNakyma(['A'], null);
+  assert.deepEqual(yksiLuokka.napit, ['A']);
+  assert.equal(yksiLuokka.naytaNapit, false);
+  const yksiN = sarjaNakyma(['N'], 'y');
+  assert.deepEqual(yksiN.napit, [KAIKKI_SARJAT, 'N']);
+  assert.equal(yksiN.naytaNapit, false);
+  assert.equal(sarjaNakyma([], null).naytaNapit, false);
+});
+
+test('useampi sarja tai High Gun: sarjanapit näytetään', () => {
+  assert.equal(sarjaNakyma(['Y', 'N'], null).naytaNapit, true);
+  assert.equal(sarjaNakyma(['A', 'B'], null).naytaNapit, true);
+  assert.equal(sarjaNakyma(['Y'], null, { paikat: 3 }).naytaNapit, true);
+  assert.equal(sarjaNakyma(['A'], null, { paikat: 3 }).naytaNapit, true);
+});

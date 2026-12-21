@@ -206,7 +206,7 @@ export default function HenkiloTulokset({ rawCsv, speksitCsv, rawRows, parsedSpe
 
   // Kaikkien ampujien sarja on Y tai Y (OPEN), luokkakilpailussa sitä ei ole (KISANSPEKSIT: OPEN_SARJA).
   // High Gun -nappi, kun KISANSPEKSIT: HIGH_GUN > 0.
-  const { yhteinenSarja, napit: sarjaNapit } = useMemo(
+  const { yhteinenSarja, napit: sarjaNapit, naytaNapit: naytaSarjaNapit } = useMemo(
     () => sarjaNakyma(listaaSarjat(ampujat), openSarja, highGun),
     [ampujat, openSarja, highGun]
   );
@@ -320,29 +320,31 @@ export default function HenkiloTulokset({ rawCsv, speksitCsv, rawRows, parsedSpe
 
   return (
     <div className="w-full">
-      <div
-        ref={sarjaScrollRef}
-        className="mb-3 flex cursor-grab gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [-ms-overflow-style:none] [touch-action:pan-y] active:cursor-grabbing [&::-webkit-scrollbar]:hidden"
-        onPointerDown={onSarjaPointerDown}
-        onPointerMove={onSarjaPointerMove}
-        onPointerUp={onSarjaPointerUp}
-        onPointerCancel={onSarjaPointerUp}
-        onPointerLeave={onSarjaPointerUp}
-        onClickCapture={onSarjaClickCapture}
-      >
-        {sarjaNapit.map(sarja => (
-          <Button
-            key={sarja}
-            type="button"
-            size="sm"
-            className="shrink-0"
-            variant={sarjaSuodatin === sarja ? 'default' : 'outline'}
-            onClick={() => { setSarjaSuodatin(sarja); setValittuAmpujaId(null); }}
-          >
-            {sarjanNimi(sarja, yhteinenSarja)}
-          </Button>
-        ))}
-      </div>
+      {naytaSarjaNapit && (
+        <div
+          ref={sarjaScrollRef}
+          className="mb-3 flex cursor-grab gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [-ms-overflow-style:none] [touch-action:pan-y] active:cursor-grabbing [&::-webkit-scrollbar]:hidden"
+          onPointerDown={onSarjaPointerDown}
+          onPointerMove={onSarjaPointerMove}
+          onPointerUp={onSarjaPointerUp}
+          onPointerCancel={onSarjaPointerUp}
+          onPointerLeave={onSarjaPointerUp}
+          onClickCapture={onSarjaClickCapture}
+        >
+          {sarjaNapit.map(sarja => (
+            <Button
+              key={sarja}
+              type="button"
+              size="sm"
+              className="shrink-0"
+              variant={sarjaSuodatin === sarja ? 'default' : 'outline'}
+              onClick={() => { setSarjaSuodatin(sarja); setValittuAmpujaId(null); }}
+            >
+              {sarjanNimi(sarja, yhteinenSarja)}
+            </Button>
+          ))}
+        </div>
+      )}
 
       <div className="flex items-center justify-end gap-2">
         <label htmlFor="henkilo-tulokset-sort" className="text-xs font-semibold text-slate-500">

@@ -50,15 +50,21 @@ export function sarjaValinnat(sarjat, openSarja) {
   return [KAIKKI_SARJAT, ...lajitellut.filter((sarja) => sarja.toUpperCase() !== 'Y')];
 }
 
-// Sarjanapit näkymille: { yhteinenSarja: 'y' | 'open' | 'ei', napit: [KAIKKI_SARJAT?, HIGH_GUN?, ...sarjat] }.
-// sarjat ilman kirjainkoon kaksoiskappaleita (listaaSarjat). High Gun -nappi, kun highGun.paikat > 0: yhteisen
-// sarjan jälkeen, luokkakilpailussa viimeisenä, jotta näkymä avautuu ensimmäiseen luokkaan.
+// Sarjanapit näkymille: { yhteinenSarja: 'y' | 'open' | 'ei', napit: [KAIKKI_SARJAT?, HIGH_GUN?, ...sarjat],
+// naytaNapit }. sarjat ilman kirjainkoon kaksoiskappaleita (listaaSarjat). High Gun -nappi, kun highGun.paikat > 0:
+// yhteisen sarjan jälkeen, luokkakilpailussa viimeisenä, jotta näkymä avautuu ensimmäiseen luokkaan.
+// naytaNapit on false, kun kaikki ampujat ovat samassa sarjassa eikä High Gunia ole: napit näyttäisivät samat ampujat,
+// joten ne piilotetaan ja näkymä jää ensimmäiseen valintaan.
 export function sarjaNakyma(sarjat, asetus, highGun = null) {
   const yhteinenSarja = paatteleOpenSarja(asetus, sarjat);
   const valinnat = sarjaValinnat(sarjat, yhteinenSarja);
-  if (!(highGun?.paikat > 0)) return { yhteinenSarja, napit: valinnat };
-  if (valinnat[0] !== KAIKKI_SARJAT) return { yhteinenSarja, napit: [...valinnat, HIGH_GUN] };
-  return { yhteinenSarja, napit: [KAIKKI_SARJAT, HIGH_GUN, ...valinnat.slice(1)] };
+  if (!(highGun?.paikat > 0)) {
+    return { yhteinenSarja, napit: valinnat, naytaNapit: (sarjat?.length || 0) > 1 };
+  }
+  const napit = valinnat[0] !== KAIKKI_SARJAT
+    ? [...valinnat, HIGH_GUN]
+    : [KAIKKI_SARJAT, HIGH_GUN, ...valinnat.slice(1)];
+  return { yhteinenSarja, napit, naytaNapit: napit.length > 1 };
 }
 
 // Valittu sarja, jos se on valittavissa; muuten ensimmäinen valinta (luokkakilpailussa ensimmäinen luokka).

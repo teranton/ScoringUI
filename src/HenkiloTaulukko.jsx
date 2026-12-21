@@ -158,7 +158,7 @@ export default function HenkiloTaulukko({ data, parsedRows, parsedSpeksit, kisaS
   );
   // Kaikkien ampujien sarja on Y tai Y (OPEN), luokkakilpailussa sitä ei ole (KISANSPEKSIT: OPEN_SARJA).
   // High Gun -nappi, kun KISANSPEKSIT: HIGH_GUN > 0.
-  const { yhteinenSarja, napit: sarjaNapit } = useMemo(
+  const { yhteinenSarja, napit: sarjaNapit, naytaNapit: naytaSarjaNapit } = useMemo(
     () => sarjaNakyma(loydetytSarjat, speksit.openSarja, speksit.highGun),
     [loydetytSarjat, speksit.openSarja, speksit.highGun]
   );
@@ -551,30 +551,32 @@ export default function HenkiloTaulukko({ data, parsedRows, parsedSpeksit, kisaS
         <CardTitle className={cn('text-lg font-bold text-slate-800', onkoKokoNaytto && '[@media(max-height:500px)]:hidden')}>{tx.title}</CardTitle>
 
         {/* Categories Toolbar Container */}
-        <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
-          <div
-            ref={sarjaScrollRef}
-            className="flex cursor-grab gap-1.5 overflow-x-auto [scrollbar-width:none] [-ms-overflow-style:none] [touch-action:pan-y] active:cursor-grabbing [&::-webkit-scrollbar]:hidden py-0.5"
-            onPointerDown={onSarjaPointerDown}
-            onPointerMove={onSarjaPointerMove}
-            onPointerUp={onSarjaPointerUp}
-            onPointerCancel={onSarjaPointerUp}
-            onPointerLeave={onSarjaPointerUp}
-            onClickCapture={onSarjaClickCapture}
-          >
-            {sarjaNapit.map((sarja) => (
-              <Button
-                key={sarja}
-                type="button"
-                onClick={() => setSarjaSuodatin(sarja)}
-                size="sm"
-                className="shrink-0 rounded-lg h-8 px-3 text-xs font-semibold shadow-none"
-                variant={sarjaSuodatin === sarja ? 'default' : 'outline'}
-              >
-                {sarjanNimi(sarja, yhteinenSarja)}
-              </Button>
-            ))}
-          </div>
+        <div className={cn('flex flex-col gap-2.5 sm:flex-row sm:items-center', naytaSarjaNapit ? 'sm:justify-between' : 'sm:justify-end')}>
+          {naytaSarjaNapit && (
+            <div
+              ref={sarjaScrollRef}
+              className="flex cursor-grab gap-1.5 overflow-x-auto [scrollbar-width:none] [-ms-overflow-style:none] [touch-action:pan-y] active:cursor-grabbing [&::-webkit-scrollbar]:hidden py-0.5"
+              onPointerDown={onSarjaPointerDown}
+              onPointerMove={onSarjaPointerMove}
+              onPointerUp={onSarjaPointerUp}
+              onPointerCancel={onSarjaPointerUp}
+              onPointerLeave={onSarjaPointerUp}
+              onClickCapture={onSarjaClickCapture}
+            >
+              {sarjaNapit.map((sarja) => (
+                <Button
+                  key={sarja}
+                  type="button"
+                  onClick={() => setSarjaSuodatin(sarja)}
+                  size="sm"
+                  className="shrink-0 rounded-lg h-8 px-3 text-xs font-semibold shadow-none"
+                  variant={sarjaSuodatin === sarja ? 'default' : 'outline'}
+                >
+                  {sarjanNimi(sarja, yhteinenSarja)}
+                </Button>
+              ))}
+            </div>
+          )}
 
           <div className="flex w-full items-center gap-1.5 self-start overflow-x-auto [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden sm:w-auto sm:self-auto sm:overflow-visible">
             {(asettelu.piilotettuja || kaikkiSarakkeet) && (
