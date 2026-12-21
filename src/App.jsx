@@ -616,16 +616,17 @@ export default function App() {
             {tx.registrations}
           </Button>
         )}
-        {onkoAikatauluSallittu && (
-          <Button onClick={() => setAktiivinenSivu('aikataulu')} variant={aktiivinenSivu === 'aikataulu' ? 'default' : 'outline'} size="sm" className="gap-1.5">
-            <CalendarDays className="h-4 w-4" aria-hidden="true" />
-            {tx.timetable}
-          </Button>
-        )}
+        {/* Radat live ennen aikataulua: kisan aikana se on aikataulua tärkeämpi. */}
         {onkoLiveSallittu && (
           <Button onClick={() => setAktiivinenSivu('live')} variant={aktiivinenSivu === 'live' ? 'default' : 'outline'} size="sm" className="gap-1.5">
             <Radio className="h-4 w-4" aria-hidden="true" />
             {tx.liveLanes}
+          </Button>
+        )}
+        {onkoAikatauluSallittu && (
+          <Button onClick={() => setAktiivinenSivu('aikataulu')} variant={aktiivinenSivu === 'aikataulu' ? 'default' : 'outline'} size="sm" className="gap-1.5">
+            <CalendarDays className="h-4 w-4" aria-hidden="true" />
+            {tx.timetable}
           </Button>
         )}
         {onkoMateriaaleja && (
