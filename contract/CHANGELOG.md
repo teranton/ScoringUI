@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Shoot-off line: new tab `RATKOAIKATAULU` (written by ScoringLib's 🎯 Ratkot › Luo ratkoaikataulu) and cards `MOBIILI Ratko 1` /
+  `MOBIILI Ratko 2` (written by mobile entry). A shoot-off code `{ s, o, e }` opens the Compak lane device for the line; results go
+  to the main tab's `Ratko1` (25 targets) and `Ratko2` (sudden death) columns. Optional `KISANSPEKSIT` key `RATKO_OHJELMA`
+  (default `SDD`). Additive: sheets without the tab are unchanged.
+
 - New `KISANSPEKSIT` key `POISTETUT_KIEKOT` (section "Mobiilikirjaus ja tuloskortit"): targets removed from every card
   (`<result column>/<target>`, comma separated), written by ScoringLib's 📱 Mobiilikirjaus › Poista kiekko kaikilta.
   The Compak device and the squad phone skip them and mark them `O`, and every mobile save writes them as `O`.

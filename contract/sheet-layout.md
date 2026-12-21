@@ -28,6 +28,7 @@ Layout version: 1 (first pass, written from the UI code on 2026-10-07).
 | `Aikataulu`, `Aikataulu La`, `Aikataulu Su` | ScoringLib (`TimetableTauko.js` for Compak; `KilpailuPohja.js` menu "Luo aikataulu" for the group timetable, after registration; a new competition has only an instruction text in A1) or template (`templates/sheets/Aikataulu_*_template.csv`) | `AikatauluNakyma.jsx`, `AikatauluRyhmaNakyma.jsx`, `TulosteAikataulu.jsx` (Compak printout), `utils/aikatauluRadat.js` |
 | `OSALLISTUJAT+TULOKSET` (named range `OSALLISTUJAT`) | Organiser, ScoringLib (`Distributor.js` shuffle, `MobiiliTulokset.js` import of mobile results), squad editor (`RyhmaJako.jsx`, organiser's own account), mobile entry (`api/kirjaus.js`, writer account: result cells only with `MOBIILI_TULOKSET` = `SUORAAN`) | `RyhmaJako.jsx`; `api/kirjaus.js` with the writer account (squad phone, direct results), not through `api/kisa.js` |
 | `MOBIILI Rata N`, `MOBIILI_LAITTEET` | Mobile entry (`api/kirjaus.js`, writer account), see "Mobile score entry" | `LiveRadat.jsx`, `utils/mobiiliLive.js` through `api/kisa.js`, only the public columns (see "Public live view") |
+| `RATKOAIKATAULU`, `MOBIILI Ratko N` (shoot-off line) | ScoringLib (`Ratkot.js`, menu 🎯 Ratkot: the line's rows); mobile entry (`api/kirjaus.js`, writer account: the cards) | `api/kirjaus.js` with the writer account, `src/utils/ratkoJono.js` (see "Shoot-off line"); not served by `api/kisa.js` |
 | `MOBIILI Layout N`, `MOBIILI_RYHMAT` | Squad phone (`api/kirjaus.js`, writer account) | `HenkiloTulokset.jsx`, `utils/mobiiliKiekot.js` through `api/kisa.js`, only the public columns (see "Targets in the results") |
 | `RANKING_vvvv` (season ranking sheet, e.g. `RANKING_2026`) | Sheet formulas from the ranking sheet's `TULOKSET` / `KISAT` tabs | `RankingTulokset.jsx`, `utils/rankingTulokset.js` |
 | `KISAT` (season ranking sheet) | Tero | `RankingTulokset.jsx`, `utils/rankingTulokset.js` (competition names) |
@@ -288,6 +289,20 @@ Reads (with the writer account):
 The device runs the Compak inline line: shooters enter stand 1 in queue order, the shooters on the line shoot one
 single or double each in stand order 1 → 5 until each has shot the 5 targets of their stand, then everyone moves one
 stand on. The card format does not depend on this; marks are still written per target.
+
+**Shoot-off line** (`src/utils/ratkoJono.js`, ScoringLib's `Ratkot.js`): the official Compak shoot-off is one layout with
+`SDD`, all classes in one line; still tied after 25 targets, sudden death with the same program. A shoot-off code
+`{ s, o: line, e }` (line 1 = 25 targets, 2 = sudden death) opens the same lane device as line 50 + line (51, 52; a normal
+result column is at most 50):
+- The queue is the line's rows of `RATKOAIKATAULU` in row order: header row 1 with `LINJA`, `NRO`, `NIMI` (also `AIKA`, `RATKO`,
+  `SARJA`, `SIJA`, `TULOS`, `SEURA` for people); an empty `LINJA` repeats the row above; the first `AIKA` of the line is the
+  first shooter's time. No late entries are added; the main tab gives the names for adding a shooter by number.
+- Program: `KISANSPEKSIT` `RATKO_OHJELMA` (optional), else `SDD`. Name: `Ratko` / `Ratko: sudden death`.
+- Cards go to `MOBIILI Ratko <line>` (format of `MOBIILI Rata N`), the holder to `MOBIILI_LAITTEET` row 50 + line + 1 (`RATA` 51
+  or 52; its PIN is computed with that number and listed by ScoringLib). Radat live leaves these rows out. Removed targets
+  (`POISTETUT_KIEKOT`) never apply.
+- Results: line 1's complete card → the main tab's `Ratko1` column, line 2's hits marked so far → `Ratko2` (an eliminated
+  shooter is marked retired on the device), with `MOBIILI_TULOKSET` = `SUORAAN` on each save, else by ScoringLib's import.
 
 Writes (created on the first save or change of device if missing):
 - `MOBIILI Rata N` (N = result column `1`..`N` of `OSALLISTUJAT+TULOKSET`): header row

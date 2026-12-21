@@ -69,3 +69,13 @@ test('kiinteä layoutkoodi (g: 1) vastaa ScoringLibin tekemää; g muu kuin 1 ta
   assert.ok(tarkistaAvain(allekirjoita({ s: ID, c: 3, g: 2, e: 1800000000 }), SALAISUUS, 1000).virhe);
   assert.ok(tarkistaAvain(allekirjoita({ s: ID, r: 3, g: 1, e: 1800000000 }), SALAISUUS, 1000).virhe);
 });
+
+// Sama kiinteä ratkokoodi on ScoringLibin testissä (tests/mobiilikirjaus.test.js).
+test('ratkokoodi: linja kirjataan ratana 50 + linja, kiinteä koodi vastaa ScoringLibin tekemää', () => {
+  const koodi = 'v1.eyJzIjoiMXJzX1p3Q2NsWVV4ckR1ZUJJYzY1TS00OVpBaDRYcHhTRkdPUE5xRVUzaVUiLCJvIjoxLCJlIjoxODAwMDAwMDAwfQ.e2LNzC_y8tDZ2x64xFrQ5Q8ZTogyKorTDFyYevLrbgM';
+  assert.equal(luoAvain({ sheetId: ID, ratko: 1, voimassaAsti: 1800000000 }, SALAISUUS), koodi);
+  assert.deepEqual(tarkistaAvain(koodi, SALAISUUS, 1000), { sheetId: ID, ratko: 1, sarake: 51, voimassaAsti: 1800000000 });
+  for (const ratko of [0, 3, 1.5]) {
+    assert.ok(tarkistaAvain(luoAvain({ sheetId: ID, ratko, voimassaAsti: 2000 }, SALAISUUS), SALAISUUS, 1000).virhe, String(ratko));
+  }
+});

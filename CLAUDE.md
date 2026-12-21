@@ -51,6 +51,9 @@ timetables for competitions run on Google Sheets. Deployed on Vercel.
   paper or formula cells are never changed. Default `TOIMISTO`: the office imports with ScoringLib's Tuo mobiilitulokset.
   Malfunctions (Häiriö, limit `KISANSPEKSIT` `TOIMINTAHAIRIOT`, default 1 per card for Compak / FITASC, 2 per stand for ESP, 2 per card otherwise) and warnings (big buttons shown by swiping the status line above NOLLA/OSUMA up, `src/kirjaus/TapahtumaVeto.jsx`, texts in `src/i18n.js` `kirjausTapahtumat` like the public views; from the second warning on a card the phone asks to mark the target 0) are card
   events (`src/kirjaus/tapahtumat.js`, column `TAPAHTUMAT`), shown as a shaded target corner; they never change a result by themselves (a zeroed target is an `O`).
+  Shoot-offs (`src/utils/ratkoJono.js`): ScoringLib's 🎯 Ratkot writes `RATKOAIKATAULU` (one Compak line with `SDD`, line 2 = sudden death)
+  and a shoot-off code `{ s, o: line, e }`, which opens the lane device as lane 50 + line: queue from the tab's rows, cards in
+  `MOBIILI Ratko N`, results to the main tab's `Ratko1` (complete card) / `Ratko2` (sudden death hits so far).
   Targets removed from every card (`KISANSPEKSIT` `POISTETUT_KIEKOT`, `<result column>/<target>`, written by ScoringLib's
   Poista kiekko kaikilta when a trap breaks): `src/kirjaus/poistetut.js`; the device and the squad phone skip them and mark them `O`, and
   `api/kirjaus.js` writes them as `O` on every save and hands the card back in `uudemmat` with the same version.

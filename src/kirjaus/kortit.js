@@ -3,6 +3,7 @@
 // tapahtumat: toimintahäiriöt ja varoitukset tekstinä (tapahtumat.js; puuttuu = ei tapahtumia) }.
 import { hairiot, lisaa } from './tapahtumat.js';
 import { palautaTaulukosta, taytaPoistetut, tyhjennaAloittamaton } from './poistetut.js';
+import { ratkoSarake } from '../utils/ratkoJono.js';
 
 export const KOHTEITA = 25;
 export const ASEMAN_KOHTEET = 5;
@@ -150,6 +151,8 @@ export function lueKoodi(koodi) {
     const data = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))));
     if (typeof data?.s !== 'string') return null;
     if (Number.isInteger(data.r)) return { sheetId: data.s, ryhma: data.r, voimassaAsti: data.e };
+    // Ratkolinja: Compak-radan laite numerolla 50 + linja (src/utils/ratkoJono.js).
+    if (Number.isInteger(data.o)) return { sheetId: data.s, ratko: data.o, sarake: ratkoSarake(data.o), voimassaAsti: data.e };
     if (!Number.isInteger(data.c)) return null;
     return { sheetId: data.s, sarake: data.c, voimassaAsti: data.e, ...(data.g === 1 ? { ryhmittain: true } : {}) };
   } catch {

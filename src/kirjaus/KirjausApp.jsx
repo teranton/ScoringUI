@@ -43,6 +43,7 @@ import { NOLLA_AANET, OLETUS_NOLLA_AANI, soita } from './aanet.js';
 import RyhmaNakyma from './RyhmaKirjaus.jsx';
 import { Asennus, NapitAsetus, SynkMerkki } from './Yhteiset.jsx';
 import { avauksenPohja, nollausVastaus } from './nollaus.js';
+import { onRatkoSarake } from '../utils/ratkoJono.js';
 
 const SYNKRONOINTI_VALI_MS = 15000;
 // Ilman lähetettävää haltija tarkistaa radan näin usein: korvattujen laitteiden täydennykset ja oma korvaus.
@@ -785,7 +786,7 @@ function RataNakyma({ koodi, onVaihda, locale = 'fi' }) {
 
   const tyhjennaRata = async () => {
     const varoitus = lahettamatta > 0 ? ` ${lahettamatta} lähettämätöntä korttia häviää.` : '';
-    if (!window.confirm(`Tyhjennetäänkö radan ${info.sarake} tiedot tältä laitteelta?${varoitus} Taulukkoon tallennetut tulokset eivät muutu.`)) return;
+    if (!window.confirm(`Tyhjennetäänkö ${onRatkoSarake(info.sarake) ? 'ratkon' : `radan ${info.sarake}`} tiedot tältä laitteelta?${varoitus} Taulukkoon tallennetut tulokset eivät muutu.`)) return;
     tyhjennettyRef.current = true;
     tallennaRata(info.sheetId, info.sarake, null);
     // Merkintäloki jää; radan kopio poistetaan ennen uudelleenlatausta, ettei sitä palauteta.
@@ -1315,13 +1316,16 @@ function RataNakyma({ koodi, onVaihda, locale = 'fi' }) {
 
 const OHJELMAN_NIMET = { SSSD: '3 yksittäistä + tupla', SDD: 'yksittäinen + 2 tuplaa', SSSSS: '5 yksittäistä' };
 
+// Ohjelman KISANSPEKSIT-avain: radan RATAn_OHJELMA tai ratkolinjan RATKO_OHJELMA.
+const ohjelmaAvain = (sarake) => (onRatkoSarake(sarake) ? 'RATKO_OHJELMA' : `RATA${sarake}_OHJELMA`);
+
 function OhjelmaEditori({ alku, kisanArvo, kisanOhjelma, sarake, onTallenna, onPeru }) {
   const [valittu, setValittu] = useState(alku || ohjelmaTekstiksi(OHJELMAT[0]));
   const selitys = kisanArvo && !kisanOhjelma
-    ? `Kisan asetuksen RATA${sarake}_OHJELMA arvoa "${kisanArvo}" ei voitu lukea (käy SSSD, SDD tai SSSSS).`
+    ? `Kisan asetuksen ${ohjelmaAvain(sarake)} arvoa "${kisanArvo}" ei voitu lukea (käy SSSD, SDD tai SSSSS).`
     : kisanOhjelma
       ? `Kisan asetuksissa ohjelma on ${kisanOhjelma}. Muu valinta koskee vain tätä laitetta.`
-      : `Kisan asetuksissa (KISANSPEKSIT, RATA${sarake}_OHJELMA) ei ole ohjelmaa. Valitse radan ohjelma menukortin mukaan.`;
+      : `Kisan asetuksissa (KISANSPEKSIT, ${ohjelmaAvain(sarake)}) ei ole ohjelmaa. Valitse radan ohjelma menukortin mukaan.`;
   return (
     <section className="mx-auto flex w-full max-w-md flex-col gap-3 p-4">
       <h2 className="text-lg font-bold">Radan ammuntaohjelma</h2>

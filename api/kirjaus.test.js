@@ -977,3 +977,56 @@ test('palautettu kiekko: laitteen vanhentunut poistonolla saa taulukon merkin, l
   assert.match(taulukko.MOBIILI_LOKI.rivit.at(-1)[7], /^POISTETUT KIEKOT NOLLATTU, LÄHETETTY XXXX-/);
   assert.equal(taulukko['MOBIILI Rata 2'].rivit[3][6 + 2], 'O');
 });
+
+// --- Ratko (ratkoaikataulu, ScoringLibin Ratkot.js) ---
+
+const ratkoAvain = (ratko) => luoAvain({ sheetId: ID, ratko, voimassaAsti: Math.floor(Date.now() / 1000) + 3600 }, process.env.KIRJAUS_SALAISUUS);
+
+test('ratko: linja avautuu Compak-ratana RATKOAIKATAULU-välilehden järjestyksessä, tulokset Ratko1- ja Ratko2-sarakkeisiin', async () => {
+  alusta();
+  taulukko.KISANSPEKSIT.rivit.push(['MOBIILI_TULOKSET', 'SUORAAN']);
+  taulukko.RATKOAIKATAULU = { id: 40, rivit: [
+    ['LINJA', 'AIKA', 'RATKO', 'SARJA', 'SIJA', 'TULOS', 'NRO', 'NIMI', 'SEURA'],
+    [1, '15.30', 1, 'Y20', 'Y20 1.–2.', 90, 4, 'Dahl D', ''],
+    ['', '', '', '', '', '', 2, 'Berg B', ''],
+    ['', '', 2, 'Y', 'Y 2.–3.', 98, 3, 'Cederberg C', ''],
+    ['', '', '', '', '', '', 1, 'Aaltonen A', ''],
+    [2, '', 1, 'Y20', 'Y20 1.–2.', 90, 4, 'Dahl D', ''],
+    ['', '', '', '', '', '', 2, 'Berg B', '']
+  ] };
+  taulukko['OSALLISTUJAT+TULOKSET'] = { id: 9, rivit: [
+    ['NRO', 'SARJA', 'NIMI', 1, 'TULOS YHT.', 'Ratko1', 'Ratko2'], [1, 'Y', 'Aaltonen A', 98, 98, '', ''], [2, 'Y20', 'Berg B', 90, 90, '', ''],
+    [3, 'Y', 'Cederberg C', 98, 98, '', ''], [4, 'Y20', 'Dahl D', 90, 90, '', ''], [5, 'Y', 'Ek E', 80, 80, '', '']
+  ] };
+  const avattu = await kutsu({ token: ratkoAvain(1) });
+  assert.equal(avattu.statusCode, 200);
+  assert.equal(avattu.body.sarake, 51);
+  assert.equal(avattu.body.rataNimi, 'Ratko');
+  assert.equal(avattu.body.ohjelma, 'SDD');
+  assert.deepEqual(avattu.body.jono.map((a) => a.nro), [4, 2, 3, 1]);
+  assert.equal(avattu.body.jono[0].aika, '15.30');
+  assert.equal(avattu.body.nimet[5], 'Ek E', 'muut nimet pääsivulta');
+
+  const otto = await kutsu({ method: 'POST', toiminto: 'ota', token: ratkoAvain(1), body: { laite: 'laite-1', nimi: 'x' } });
+  assert.equal(otto.statusCode, 200);
+  assert.equal(taulukko.MOBIILI_LAITTEET.rivit[51][0], 51, 'haltija radan 51 rivillä');
+  // Kesken: ei tulosta; valmis 25 kiekkoa → Ratko1.
+  await kutsu({ method: 'POST', toiminto: 'tallenna', token: ratkoAvain(1), body: { laite: 'laite-1', haltija: otto.body.haltija,
+    kortit: [{ nro: 4, nimi: 'Dahl D', merkit: MERKIT, versio: VERSIO }, { nro: 2, nimi: 'Berg B', merkit: 'XXXXO'.repeat(5), versio: VERSIO }] } });
+  const paa = taulukko['OSALLISTUJAT+TULOKSET'].rivit;
+  assert.equal(taulukko['MOBIILI Ratko 1'].rivit[2][2], 20);
+  assert.equal(paa[2][5], 20);
+  assert.equal(paa[4][5], '');
+  assert.equal(taulukko.MOBIILI_LOKI.rivit.at(-1)[7], 'TULOS 20 SARAKKEESEEN RATKO1');
+
+  // Sudden death: osumat siihen asti kuin ammuttu, tulos seuraa korttia.
+  const sd = await kutsu({ method: 'POST', toiminto: 'ota', token: ratkoAvain(2), body: { laite: 'laite-1', nimi: 'x' } });
+  assert.equal((await kutsu({ token: ratkoAvain(2) })).body.rataNimi, 'Ratko: sudden death');
+  const tallennaSd = (nro, merkit, versio) => kutsu({ method: 'POST', toiminto: 'tallenna', token: ratkoAvain(2),
+    body: { laite: 'laite-1', haltija: sd.body.haltija, kortit: [{ nro, merkit: merkit + '-'.repeat(25 - merkit.length), versio }] } });
+  await tallennaSd(4, 'XX', VERSIO);
+  assert.equal(paa[4][6], 2);
+  await tallennaSd(4, 'XXXO', VERSIO + 1);
+  assert.equal(paa[4][6], 3);
+  assert.equal(taulukko['MOBIILI Ratko 2'].rivit[4][0], 4);
+});
