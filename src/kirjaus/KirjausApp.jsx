@@ -948,6 +948,8 @@ function RataNakyma({ koodi, onVaihda, locale = 'fi' }) {
       onHaeNumero={haeNumero}
       onVaihdaRata={vaihdaRata}
       onKorjaa={() => { setKorjaustila(true); setValikko(false); }}
+      linjalla={(tilanne?.linja || []).map((p) => ({ nro: p.nro, nimi: nimi(p.nro) }))}
+      onKeskeyta={(nro) => { setValikko(false); vaihdaKeskeytys(nro); }}
       aanet={tila.aanet !== false}
       nollaAani={tila.nollaAani || OLETUS_NOLLA_AANI}
       onNollaAani={(avain) => {
@@ -1349,7 +1351,7 @@ function OhjelmaEditori({ alku, kisanArvo, kisanOhjelma, sarake, onTallenna, onP
 }
 
 function Valikko({
-  ohjelma, onMuokkaaOhjelmaa, onHaeNumero, onVaihdaRata, onKorjaa, aanet, onAanet, nollaAani, onNollaAani, onTyhjenna,
+  ohjelma, onMuokkaaOhjelmaa, onHaeNumero, onVaihdaRata, onKorjaa, linjalla = [], onKeskeyta, aanet, onAanet, nollaAani, onNollaAani, onTyhjenna,
   hereilla, lataus, viimeksi, tallennus, asennus, onKopioiKoodi, onLataaLoki, laitteenNimi: nimi, onLuovuta, onSiirra,
   napit, onNapit, onPaperille
 }) {
@@ -1374,6 +1376,19 @@ function Valikko({
         <button type="submit" className="rounded bg-blue-800 px-3 py-2 text-white">Hae / lisää</button>
       </form>
       <p className="text-slate-600">Jonossa oleva ampuja avataan korjattavaksi; muu numero lisätään linjaan seuraavaksi.</p>
+      {/* Keskeytys suoraan valikosta (NoSA 21.12.: ase rikki, keskeytystä ei löydetty korjaustilasta). */}
+      {linjalla.length > 0 && (
+        <div className="flex flex-col gap-1">
+          <span><b>Ampuja keskeyttää</b> (esim. ase rikki) · hänen loput vuoronsa ohitetaan:</span>
+          <div className="flex flex-wrap gap-1">
+            {linjalla.map((a) => (
+              <button key={a.nro} type="button" className="rounded border border-slate-400 px-2 py-1" onClick={() => onKeskeyta(a.nro)}>
+                {a.nro} {a.nimi}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
       <button type="button" className="rounded border border-amber-600 bg-amber-50 px-3 py-2 text-left" onClick={onKorjaa}>
         <b>Korjaa merkintöjä</b> · muuta kiekko osumaksi tai nollaksi tai merkitse keskeytys
       </button>
