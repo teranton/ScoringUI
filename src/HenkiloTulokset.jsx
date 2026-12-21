@@ -12,7 +12,7 @@ import {
   parseAsemaSpeksitCsv,
   ratkoPalkintoSijaOletus
 } from './utils/henkiloTulokset';
-import { aktiivinenSarja, haeOpenSarjaSpekseista, sarjaNakyma, sarjanNimi } from './utils/openSarja';
+import { aktiivinenSarja, haeOpenSarjaSpekseista, sarjaNakyma, sarjanNimi, valittavatSarjat } from './utils/openSarja';
 import { haeHighGunSpekseista, laskeSarjanSijoitukset, laskentaSarja, sarjanRatkoSija } from './utils/highGun';
 import { listaaSarjat } from './utils/henkiloTaulukko';
 import { getStatusLabelSizeClass, getStatusLabelToneClass } from './utils/statusLabels';
@@ -206,11 +206,12 @@ export default function HenkiloTulokset({ rawCsv, speksitCsv, rawRows, parsedSpe
 
   // Kaikkien ampujien sarja on Y tai Y (OPEN), luokkakilpailussa sitä ei ole (KISANSPEKSIT: OPEN_SARJA).
   // High Gun -nappi, kun KISANSPEKSIT: HIGH_GUN > 0.
-  const { yhteinenSarja, napit: sarjaNapit, naytaNapit: naytaSarjaNapit } = useMemo(
+  const sarjaValinta = useMemo(
     () => sarjaNakyma(listaaSarjat(ampujat), openSarja, highGun),
     [ampujat, openSarja, highGun]
   );
-  const sarjaSuodatin = aktiivinenSarja(valittuSarja, sarjaNapit);
+  const { yhteinenSarja, napit: sarjaNapit, naytaNapit: naytaSarjaNapit } = sarjaValinta;
+  const sarjaSuodatin = aktiivinenSarja(valittuSarja, valittavatSarjat(sarjaValinta));
 
   const naytettavatAmpujat = useMemo(
     () => laskeSarjanSijoitukset(ampujat, sarjaSuodatin, ratkoPalkintoSija, highGun),

@@ -8,6 +8,7 @@ import {
   onkoLuokkakisa,
   paatteleOpenSarja,
   sarjaNakyma,
+  valittavatSarjat,
   sarjaValinnat,
   sarjanNimi
 } from './openSarja.js';
@@ -74,6 +75,9 @@ test('vain yksi sarja: sarjanapit piilotetaan, näkymä jää ensimmäiseen vali
   const yksiN = sarjaNakyma(['N'], 'y');
   assert.deepEqual(yksiN.napit, [KAIKKI_SARJAT, 'N']);
   assert.equal(yksiN.naytaNapit, false);
+  // Katsoja valitsi N:n, kun sarjoja oli kaksi; päivityksen jälkeen napit ovat piilossa ja näkymä palaa yhteiseen.
+  assert.equal(aktiivinenSarja('N', valittavatSarjat(yksiN)), KAIKKI_SARJAT);
+  assert.equal(aktiivinenSarja('N', valittavatSarjat(sarjaNakyma(['N', 'Y'], 'y'))), 'N');
   assert.equal(sarjaNakyma([], null).naytaNapit, false);
 });
 

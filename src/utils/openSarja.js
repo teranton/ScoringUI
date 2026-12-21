@@ -54,7 +54,8 @@ export function sarjaValinnat(sarjat, openSarja) {
 // naytaNapit }. sarjat ilman kirjainkoon kaksoiskappaleita (listaaSarjat). High Gun -nappi, kun highGun.paikat > 0:
 // yhteisen sarjan jälkeen, luokkakilpailussa viimeisenä, jotta näkymä avautuu ensimmäiseen luokkaan.
 // naytaNapit on false, kun kaikki ampujat ovat samassa sarjassa eikä High Gunia ole: napit näyttäisivät samat ampujat,
-// joten ne piilotetaan ja näkymä jää ensimmäiseen valintaan.
+// joten näkymät piilottavat ne ja näyttävät ensimmäisen valinnan (valittavatSarjat), vaikka katsoja olisi valinnut
+// toisen sarjan ennen kuin päivitys jätti jäljelle vain yhden. Tuloste käyttää kaikkia nappeja kuten ennenkin.
 export function sarjaNakyma(sarjat, asetus, highGun = null) {
   const yhteinenSarja = paatteleOpenSarja(asetus, sarjat);
   const valinnat = sarjaValinnat(sarjat, yhteinenSarja);
@@ -65,6 +66,11 @@ export function sarjaNakyma(sarjat, asetus, highGun = null) {
     ? [...valinnat, HIGH_GUN]
     : [KAIKKI_SARJAT, HIGH_GUN, ...valinnat.slice(1)];
   return { yhteinenSarja, napit, naytaNapit: napit.length > 1 };
+}
+
+// Näkymän valittavissa olevat sarjat: piilotetuista napeista vain ensimmäinen.
+export function valittavatSarjat({ napit, naytaNapit }) {
+  return naytaNapit ? napit : napit.slice(0, 1);
 }
 
 // Valittu sarja, jos se on valittavissa; muuten ensimmäinen valinta (luokkakilpailussa ensimmäinen luokka).

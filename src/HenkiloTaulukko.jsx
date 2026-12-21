@@ -20,7 +20,7 @@ import {
   parsiTaulukkoAmpujat,
   tunnistaPaivaSarakeNimet
 } from './utils/henkiloTaulukko';
-import { aktiivinenSarja, haeOpenSarjaSpekseista, sarjaNakyma, sarjanNimi } from './utils/openSarja';
+import { aktiivinenSarja, haeOpenSarjaSpekseista, sarjaNakyma, sarjanNimi, valittavatSarjat } from './utils/openSarja';
 import { HIGH_GUN, haeHighGunSpekseista, laskeSarjanSijoitukset, laskentaSarja, sarjanRatkoSija } from './utils/highGun';
 import { getStatusLabelSizeClass, getStatusLabelToneClass } from './utils/statusLabels';
 import { Button } from './components/ui/button';
@@ -158,11 +158,12 @@ export default function HenkiloTaulukko({ data, parsedRows, parsedSpeksit, kisaS
   );
   // Kaikkien ampujien sarja on Y tai Y (OPEN), luokkakilpailussa sitä ei ole (KISANSPEKSIT: OPEN_SARJA).
   // High Gun -nappi, kun KISANSPEKSIT: HIGH_GUN > 0.
-  const { yhteinenSarja, napit: sarjaNapit, naytaNapit: naytaSarjaNapit } = useMemo(
+  const sarjaValinta = useMemo(
     () => sarjaNakyma(loydetytSarjat, speksit.openSarja, speksit.highGun),
     [loydetytSarjat, speksit.openSarja, speksit.highGun]
   );
-  const sarjaSuodatin = aktiivinenSarja(valittuSarja, sarjaNapit);
+  const { yhteinenSarja, napit: sarjaNapit, naytaNapit: naytaSarjaNapit } = sarjaValinta;
+  const sarjaSuodatin = aktiivinenSarja(valittuSarja, valittavatSarjat(sarjaValinta));
   
   const sijoitetutAmpujat = useMemo(() => {
     const perfStart = perfNow();
