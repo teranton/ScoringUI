@@ -6,9 +6,9 @@
 // MAKS_SARAKE (50), joten numero ei osu radalle. Kortit ovat MOBIILI Ratko N -välilehdellä, haltija MOBIILI_LAITTEET-
 // välilehden rivillä RATKO_SARAKE + linja + 1 (ScoringLib laskee PIN-koodin samalla numerolla). Puhtaita funktioita.
 import { normalisoiAsetus } from './kisaAsetukset.js';
+import { MAKS_RATKO, RATKO_SARAKE } from './ratkoVakiot.js';
 
-export const RATKO_SARAKE = 50;
-export const MAKS_RATKO = 2;
+export { MAKS_RATKO, RATKO_SARAKE };
 export const RATKO_VALILEHTI = 'RATKOAIKATAULU';
 // Virallinen Compak-ratko; KISANSPEKSIT RATKO_OHJELMA voi muuttaa.
 export const RATKO_OHJELMA = 'SDD';

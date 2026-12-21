@@ -5,7 +5,7 @@ import { parseCsvRows } from './csv.js';
 import { lisaaMyohaiset, radanJono, speksiArvo, tarkistaLinja } from './radanJono.js';
 import { radanPoistetut } from '../kirjaus/poistetut.js';
 import { KOHTEITA, taytetyt } from '../kirjaus/kortit.js';
-import { RATKO_SARAKE } from './ratkoJono.js';
+import { RATKO_SARAKE } from './ratkoVakiot.js';
 import {
   jasennaOhjelma, laskeVuorot, linjanJono, linjanTilanne, ohjelmaTekstiksi, seuraavatAmpujat, valmiitAmpujat
 } from '../kirjaus/linja.js';
