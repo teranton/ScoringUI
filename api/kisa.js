@@ -10,8 +10,8 @@ import { waitUntil } from '@vercel/functions';
 
 import { normalisoiSheetId, onSallittuSheetId } from './_lib/sheetAllowlist.js';
 import { haeGoogleAsiakas, onKiintioVirhe, pyyntoUudelleenyrittaen } from './_lib/googleAuth.js';
-import { haeValilehdetCsv, kanoninenValilehti, onPaaValilehti, onRankingValilehti } from './_lib/sheetsData.js';
-import { KESKEN_TUORE_MS, VANHA_KUVA_OTSIKKO, VARALLA_OTSIKKO, cdnOtsikko, keskenOtsikko, kisanPaivaTila, onkoKuvaKaytettava, onkoKuvaTuore, vastausTuoreMs } from './_lib/kisaValimuisti.js';
+import { haeValilehdetCsv, kanoninenValilehti, onMobiiliValilehti, onPaaValilehti, onRankingValilehti } from './_lib/sheetsData.js';
+import { KESKEN_TUORE_MS, VANHA_KUVA_OTSIKKO, VARALLA_OTSIKKO, cdnOtsikko, keskenOtsikko, kisanPaivaTila, onkoKuvaKaytettava, onkoKuvaTuore, valimuistiTila, vastausTuoreMs } from './_lib/kisaValimuisti.js';
 import { datanVersio, kuvanPolku, lueKuva, onkoKuvatKaytossa, tallennaKuva } from './_lib/kisaKuva.js';
 import { luoValimuisti, luoYhdistaja } from './_lib/valimuisti.js';
 import { ESIKATSELU_OTSIKKO, asetaValimuisti } from './_lib/cdnOtsikot.js';
@@ -60,7 +60,7 @@ function lahetaData(req, res, { csvByName, notFound, cacheControl, timing, paiva
   res.setHeader('Content-Type', 'application/json');
   // Käynnissä olevan kisan vastaus Vercelin CDN:ssä vain hetken, ettei se kasaudu Cloudflaren kanssa (api/_lib/cdnOtsikot.js).
   if (esikatselu) res.setHeader('Cache-Control', ESIKATSELU_OTSIKKO);
-  else asetaValimuisti(res, cacheControl, { vercelEnintaan: paivaTila === 'kaynnissa' ? VERCEL_LIVE_S : undefined });
+  else asetaValimuisti(res, cacheControl, { vercelEnintaan: paivaTila === 'kaynnissa' || paivaTila === 'kaynnissaLive' ? VERCEL_LIVE_S : undefined });
   res.setHeader('ETag', etag);
   res.setHeader('X-ScoringUI-Lahde', timing.source);
   if (req.headers?.['if-none-match'] === etag) return res.status(304).end();
@@ -181,7 +181,7 @@ export default async function handler(req, res) {
   if (!kisa?.ranking && nimet.some(onRankingValilehti)) {
     return lahetaVirhe(res, 400, { error: 'Välilehteä ei julkaista', sheetNames: nimet.filter(onRankingValilehti) });
   }
-  const paivaTila = kisanPaivaTila(kisa);
+  const paivaTila = valimuistiTila(kisanPaivaTila(kisa), nimet, onMobiiliValilehti);
   const esikatselu = esikatseluPyydetty && Boolean(kisa?.piilotettu);
   const laheta = (tiedot) => lahetaData(req, res, { ...tiedot, esikatselu });
 

@@ -12,6 +12,9 @@ const SAANNOT = {
   paattynytKorjausaika: { tuore: 3600, vanha: 86400 },
   paattynyt: { tuore: 3600, vanha: 2592000 },
   kaynnissa: { tuore: 15, vanha: 15 },
+  // Käynnissä olevan kisan mobiilikirjauksen välilehdet (Radat live): radalta verkkoon nopeasti. Google-haku on
+  // CDN-sijaintia kohden korkeintaan 5 s välein katsojien määrästä riippumatta (src/hooks/useLiveData.js).
+  kaynnissaLive: { tuore: 5, vanha: 5 },
   tulossa: { tuore: 60, vanha: 300 }
 };
 
@@ -40,6 +43,11 @@ export function kisanPaivaTila(kisa, nyt = new Date()) {
     return alku && laskeKisanStatusJaTyyli(kisa.alkuPvm, '', nyt).status === 'tulossa' ? 'tulossa' : 'kaynnissa';
   }
   return laskeKisanStatusJaTyyli(kisa?.alkuPvm, kisa?.loppuPvm, nyt).status;
+}
+
+// Välimuistin tila pyynnölle: käynnissä olevan kisan pelkät mobiilikirjauksen välilehdet ovat 'kaynnissaLive'.
+export function valimuistiTila(paivaTila, nimet, onMobiili) {
+  return paivaTila === 'kaynnissa' && nimet.length > 0 && nimet.every(onMobiili) ? 'kaynnissaLive' : paivaTila;
 }
 
 // Onko kisan päättymisestä kulunut yli korjausajan.

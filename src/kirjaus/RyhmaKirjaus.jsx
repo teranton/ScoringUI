@@ -41,12 +41,10 @@ import { avauksenPohja, nollausVastaus, onUusiNollaus } from './nollaus.js';
 import { Asennus, NapitAsetus, SynkMerkki } from './Yhteiset.jsx';
 import { TapahtumaNapit, VetoKahva } from './TapahtumaVeto.jsx';
 import { useVeto } from './veto.js';
+import { lahetysViive } from './lahetys.js';
 
 const SYNKRONOINTI_VALI_MS = 15000;
 const TARKISTUS_VALI_MS = 60000;
-// Valmis asema lähetetään heti; kesken olevat merkinnät kootaan (kirjuritilin kiintiö 60 kirjoitusta minuutissa).
-const LAHETYS_VIIVE_MS = 1500;
-const KESKEN_VIIVE_MS = 10000;
 const NAPAUTUSVALI_MS = 150;
 // Vahvistusnappi ei toimi heti avaamisen jälkeen, ettei hyväksyntänapin toistuva napautus osu siihen.
 const VAHVISTUSVIIVE_MS = 700;
@@ -510,9 +508,14 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi', layoutNro 
   const lahettamatta = odottavat.length;
   const asemaValmis = layout ? !kohta : false;
 
+  const odottaaAlkaenRef = useRef(null);
   useEffect(() => {
-    if (lahettamatta === 0) return undefined;
-    const ajastin = setTimeout(laheta, asemaValmis ? LAHETYS_VIIVE_MS : KESKEN_VIIVE_MS);
+    if (lahettamatta === 0) {
+      odottaaAlkaenRef.current = null;
+      return undefined;
+    }
+    if (odottaaAlkaenRef.current == null) odottaaAlkaenRef.current = Date.now();
+    const ajastin = setTimeout(laheta, lahetysViive({ heti: asemaValmis, odottaaAlkaen: odottaaAlkaenRef.current }));
     return () => clearTimeout(ajastin);
   }, [tila.kortit, lahettamatta, asemaValmis, laheta]);
 

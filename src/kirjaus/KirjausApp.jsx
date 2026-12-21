@@ -43,14 +43,11 @@ import { NOLLA_AANET, OLETUS_NOLLA_AANI, soita } from './aanet.js';
 import RyhmaNakyma from './RyhmaKirjaus.jsx';
 import { Asennus, NapitAsetus, SynkMerkki } from './Yhteiset.jsx';
 import { avauksenPohja, nollausVastaus } from './nollaus.js';
+import { lahetysViive } from './lahetys.js';
 
 const SYNKRONOINTI_VALI_MS = 15000;
 // Ilman lähetettävää haltija tarkistaa radan näin usein: korvattujen laitteiden täydennykset ja oma korvaus.
 const TARKISTUS_VALI_MS = 60000;
-// Valmis asema (5 kiekkoa) lähetetään heti; kesken olevat merkinnät kootaan, koska kirjuritilillä on
-// Googlen kiintiö (60 kirjoitusta minuutissa kaikille radoille yhteensä).
-const LAHETYS_VIIVE_MS = 1500;
-const KESKEN_VIIVE_MS = 10000;
 const NAPAUTUSVALI_MS = 150;
 const KUITTAUS_MS = 6000;
 const VALAHDYS_MS = 2500;
@@ -459,9 +456,13 @@ function RataNakyma({ koodi, onVaihda, locale = 'fi' }) {
 
   // Lähetys pian muutoksen jälkeen, varmuuden vuoksi määrävälein, kun yhteys palaa ja kun sivu jää taustalle
   // (laitteen vaihto: viimeisetkin merkinnät taulukkoon ennen kuin toinen laite avaa radan).
+  const odottaaAlkaenRef = useRef(null);
   useEffect(() => {
+    if (lahettamatta === 0) odottaaAlkaenRef.current = null;
+    else if (odottaaAlkaenRef.current == null) odottaaAlkaenRef.current = Date.now();
     if (lahettamatta === 0 && !linjaMuuttui) return undefined;
-    const ajastin = setTimeout(laheta, asemaValmis || lahettamatta === 0 ? LAHETYS_VIIVE_MS : KESKEN_VIIVE_MS);
+    const viive = lahetysViive({ heti: asemaValmis || lahettamatta === 0, odottaaAlkaen: odottaaAlkaenRef.current });
+    const ajastin = setTimeout(laheta, viive);
     return () => clearTimeout(ajastin);
   }, [tila.kortit, lahettamatta, asemaValmis, linjaMuuttui, laheta]);
 

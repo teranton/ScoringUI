@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CDN_OTSIKOT, cdnOtsikko, kisanPaivaTila, onkoKuvaKaytettava, onkoKuvaTuore, vastausTuoreMs } from './kisaValimuisti.js';
+import { CDN_OTSIKOT, cdnOtsikko, kisanPaivaTila, onkoKuvaKaytettava, onkoKuvaTuore, valimuistiTila, vastausTuoreMs } from './kisaValimuisti.js';
 
 const nyt = new Date(2026, 9, 13, 12, 0, 0);
 const TUNTI = 60 * 60 * 1000;
@@ -60,4 +60,14 @@ test('palvelimen välimuistista CDN saa vain jäljellä olevan tuoreusajan', () 
   assert.equal(vastausTuoreMs('kaynnissa', live, nyt.getTime()), 15000);
   assert.equal(cdnOtsikko('kaynnissa', live, nyt.getTime(), 10000), 'public, s-maxage=5, stale-while-revalidate=15');
   assert.equal(cdnOtsikko('kaynnissa', live, nyt.getTime(), 60000), 'public, s-maxage=1, stale-while-revalidate=15');
+});
+
+test('käynnissä olevan kisan pelkät mobiilivälilehdet (Radat live) ovat tuoreita 5 s', () => {
+  const onMobiili = (n) => n.startsWith('MOBIILI');
+  assert.equal(valimuistiTila('kaynnissa', ['MOBIILI Rata 1', 'MOBIILI_LAITTEET'], onMobiili), 'kaynnissaLive');
+  assert.equal(valimuistiTila('kaynnissa', ['MOBIILI Rata 1', 'Tulokset Y'], onMobiili), 'kaynnissa');
+  assert.equal(valimuistiTila('paattynyt', ['MOBIILI Rata 1'], onMobiili), 'paattynyt');
+  assert.equal(valimuistiTila('kaynnissa', [], onMobiili), 'kaynnissa');
+  assert.equal(cdnOtsikko('kaynnissaLive', null, nyt.getTime()), 'public, s-maxage=5, stale-while-revalidate=5');
+  assert.equal(vastausTuoreMs('kaynnissaLive', null, nyt.getTime()), 5000);
 });

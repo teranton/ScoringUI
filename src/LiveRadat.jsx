@@ -1,6 +1,6 @@
 // Julkinen ratanäkymä: Compak-radan tilanne mobiilikirjauksen korteista kuten kirjauslaitteen näytöllä (seuraava, linjan
 // kortit, ampuneet), ilman nappeja ja ilman asemarivin numeroita ja nimiä: tulosrivit riittävät. Lukee MOBIILI Rata N- ja MOBIILI_LAITTEET-
-// välilehdet api/kisa.js:n kautta lukijatilillä, joten CDN:n välimuisti (käynnissä 15 s) pitää Google-haut vähäisinä
+// välilehdet api/kisa.js:n kautta lukijatilillä, joten CDN:n välimuisti (käynnissä olevan kisan mobiilivälilehdet 5 s) pitää Google-haut vähäisinä
 // katsojien määrästä riippumatta. Näkymä on noin 15–30 s laitetta jäljessä. Kirjauksen allekirjoitettu linkki ei
 // ole koskaan tämä julkinen näkymä.
 import { useMemo, useState } from 'react';
