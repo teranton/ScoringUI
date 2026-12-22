@@ -101,7 +101,7 @@ export default function App() {
   const locale = 'fi';
   const { kisat, ladataanKisalista, rekisteriHaettu, virhe } = useKilpailurekisteri();
   const { valittuKisa, aktiivinenSivu: valittuSivu, setAktiivinenSivu, avaaKisa, palaaEtusivulle } = useKisaReititys({ kisat, ladataanKisalista, rekisteriHaettu });
-  const { kisaStatusById, nykyisenKisanData, ladataanKisaa, valitunKisanVirhe, ajastaEsihaku, peruEsihaku } = useKisaData({ kisat, valittuKisa });
+  const { kisaStatusById, nykyisenKisanData, ladataanKisaa, valitunKisanVirhe, onkoKisaTuore, ajastaEsihaku, peruEsihaku } = useKisaData({ kisat, valittuKisa });
   const [avoinnaVanhatVuodet, setAvoinnaVanhatVuodet] = useState({});
   const [aktiivinenAikatauluKey, setAktiivinenAikatauluKey] = useState('');
   // Tässä istunnossa lähetetyt ilmoittautumiset kisoittain: näkyvät listassa ennen kuin API:n välimuisti päivittyy.
@@ -400,9 +400,10 @@ export default function App() {
   [aikatauluCsvRaw, aikatauluLaCsvRaw, aikatauluSuCsvRaw, aikatauluValilehdet]);
 
   // Jos valittu välilehti ei ole sallittu, vaihdetaan se jo renderöinnin aikana (ei ylimääräistä effect-kierrosta).
-  // Kunnes kisan tiedot tulevat, valinta pidetään sellaisenaan (tila ei ole vielä tiedossa). Oletussivua ('oletus':
-  // käyttäjä ei ole valinnut välilehteä) ei tallenneta, joten se lasketaan uudelleen, kun tuoreet tiedot tulevat
-  // (esim. välimuistin tuleva kisa onkin jo käynnissä ja avautuu tuloksiin).
+  // Kunnes kisan tiedot tulevat, valinta pidetään sellaisenaan (tila ei ole vielä tiedossa; 'oletus' näyttää latauksen).
+  // Oletussivu ('oletus': käyttäjä ei ole valinnut välilehteä) tallennetaan vasta tässä istunnossa haetuista tiedoista:
+  // localStoragen tuleva kisa voi olla jo käynnissä ja avautuu silloin tuloksiin. Tallennettu Info ei vaihdu itsestään,
+  // kun kisa alkaa lukemisen aikana.
   const odotetaanTietoja = !nykyisenKisanData && !valitunKisanVirhe;
   const aktiivinenSivu = odotetaanTietoja ? valittuSivu : laskeSeuraavaAktiivinenSivu({
     valittuKisa,
@@ -418,7 +419,7 @@ export default function App() {
     onkoRyhmaMuokkausSallittu,
     onkoLiveSallittu
   });
-  if (valittuSivu !== 'oletus' && aktiivinenSivu !== valittuSivu) {
+  if (aktiivinenSivu !== valittuSivu && (valittuSivu !== 'oletus' || onkoKisaTuore)) {
     setAktiivinenSivu(aktiivinenSivu);
   }
   const tulostetaanAikataulu = !tulosteenAika && aktiivinenSivu === 'aikataulu' && onkoAikatauluSallittu && onkoOmaAikatauluTuloste;
@@ -647,7 +648,7 @@ export default function App() {
         )}
       </nav>}
 
-      {ladataanKisaa && !nykyisenKisanData ? (
+      {(ladataanKisaa || aktiivinenSivu === 'oletus') && !nykyisenKisanData ? (
         <IlmoitusLaatikko>{tx.fetchingCompetitionData}</IlmoitusLaatikko>
       ) : valittuKisa.onkoRanking ? (
         <main className="w-full flex-1">

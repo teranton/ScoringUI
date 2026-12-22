@@ -59,6 +59,11 @@ test('lomakkeenTila: käytössä vain arvolla LOMAKE ja auki takarajaan asti', (
   assert.deepEqual(ennen.sarjat, ['Y', 'Y56', 'N']);
   assert.equal(lomakkeenTila(speksit, '21.11.2026', new Date('2026-11-20T22:00:00Z')).auki, false);
   assert.equal(lomakkeenTila([['ILMOITTAUTUMISTAPA', 'SUOMISPORT']], '21.11.2099').auki, false);
+  // Takaraja koskee myös Suomisport-ilmoittautumista (Info-sivun linkki)
+  const suomisport = [['', 'ILMOITTAUTUMISTAPA', 'SUOMISPORT']];
+  assert.equal(ennen.paattynyt, false);
+  assert.equal(lomakkeenTila(suomisport, '21.11.2026', new Date('2026-11-20T21:59:00Z')).paattynyt, false);
+  assert.equal(lomakkeenTila(suomisport, '21.11.2026', new Date('2026-11-20T22:00:00Z')).paattynyt, true);
   assert.deepEqual(lomakkeenSarjat(''), []);
 });
 

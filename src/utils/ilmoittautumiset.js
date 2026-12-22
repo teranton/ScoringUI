@@ -179,7 +179,7 @@ const kokonaisluku = (arvo) => {
   return Number.isFinite(luku) && luku > 0 ? Math.floor(luku) : 0;
 };
 
-// Lomakkeen tila KISANSPEKSIT-riveistä: { kaytossa, auki, takaraja, sarjat, maksimi, varasijat }. maksimi 0 = ei rajaa. Lomake on käytössä vain arvolla
+// Lomakkeen tila KISANSPEKSIT-riveistä: { kaytossa, auki, paattynyt, takaraja, sarjat, maksimi, varasijat }. maksimi 0 = ei rajaa. Lomake on käytössä vain arvolla
 // ILMOITTAUTUMISTAPA = LOMAKE, ja auki rekisterin alkupäivään (tai ILMOITTAUTUMINEN_PAATTYY-hetkeen) asti.
 export function lomakkeenTila(speksiRivit, alkuPvm, nyt = new Date()) {
   const kaytossa = speksiArvo(speksiRivit, 'ILMOITTAUTUMISTAPA').toUpperCase() === 'LOMAKE';
@@ -187,6 +187,8 @@ export function lomakkeenTila(speksiRivit, alkuPvm, nyt = new Date()) {
   return {
     kaytossa,
     auki: kaytossa && Boolean(takaraja) && nyt < takaraja,
+    // Takaraja ohi (myös Suomisport-ilmoittautumisessa: Info-sivu ei silloin tarjoa ilmoittautumislinkkiä)
+    paattynyt: Boolean(takaraja) && nyt >= takaraja,
     takaraja,
     sarjat: lomakkeenSarjat(speksiArvo(speksiRivit, 'ILMOITTAUTUMISEN_SARJAT')),
     maksimi: kokonaisluku(speksiArvo(speksiRivit, 'ILMOITTAUTUMISEN_MAKSIMI')),
