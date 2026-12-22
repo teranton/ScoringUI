@@ -76,9 +76,6 @@ test('lajinNimi, maksu, kellonaika ja linkit', () => {
   assert.equal(lajinNimi('Trap'), 'Trap');
   assert.equal(lajinNimi('SKEET', { lyhyt: true }), 'Skeet');
   assert.equal(lajinNimi('MUU'), '');
-  assert.equal(lajinNimi('NORDIC_SKEET'), 'Pohjoismainen skeet');
-  assert.equal(lajinNimi('olympic_trap'), 'Olympiatrap');
-  assert.equal(lajinNimi('Pohjoismainen skeet'), 'Pohjoismainen skeet');
   assert.equal(lajinNimi('Riistamaali'), 'Riistamaali');
   assert.equal(muotoileMaksu('45,50'), '45,50 €');
   assert.equal(muotoileMaksu('60 € (juniorit 30 €)'), '60 € (juniorit 30 €)');

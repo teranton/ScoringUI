@@ -12,17 +12,8 @@ const LAJIT = {
   FITASC: { nimi: 'FITASC Sporting', lyhyt: 'FITASC' },
   ESP: { nimi: 'English Sporting', lyhyt: 'ESP' },
   // Ammutaan Compakin rakenteella (KILPAILUTYYPPI COMPAK), laji Kisainfon LAJI-avaimesta tai rekisterin J:stä.
-  // Avaimet ilman alaviivoja (lajiAvain): ScoringLibin NORDIC_SKEET on NORDICSKEET.
   TRAP: { nimi: 'Trap', lyhyt: 'Trap' },
-  OLYMPICTRAP: { nimi: 'Olympiatrap', lyhyt: 'Olympiatrap' },
-  DOUBLETRAP: { nimi: 'Double trap', lyhyt: 'Double trap' },
-  NORDICTRAP: { nimi: 'Pohjoismainen trap', lyhyt: 'Pohj. trap' },
-  AUTOMATICTRAP: { nimi: 'Automaattitrap', lyhyt: 'Automaattitrap' },
   SKEET: { nimi: 'Skeet', lyhyt: 'Skeet' },
-  OLYMPICSKEET: { nimi: 'Olympiaskeet', lyhyt: 'Olympiaskeet' },
-  NORDICSKEET: { nimi: 'Pohjoismainen skeet', lyhyt: 'Pohj. skeet' },
-  ENGLISHSKEET: { nimi: 'Englantilainen skeet', lyhyt: 'Engl. skeet' },
-  AMERICANSKEET: { nimi: 'Amerikkalainen skeet', lyhyt: 'Am. skeet' },
   // Muu laji: ei näytetä lajia, ettei kisa näytä Compakilta.
   MUU: { nimi: '', lyhyt: '' }
 };
