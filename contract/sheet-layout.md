@@ -85,7 +85,8 @@ so column order can change but header names must not.
 - Competition registry: A id, B name, C start date, D end date, E sheet id (a bare id: the UI passes it to the API unchanged and the API allowlist only accepts ids), F team competition flag,
   G hidden flag (flags: `1`/`true`/`yes`/`on`/`x` = yes, `0`/`false`/`no`/`off` = no), H type (`RANKING` = season ranking,
   `TESTI` = permanent test competition, any other value is ignored),
-  J discipline (optional: `COMPAK`, `SPORTING`, `FITASC`, `ESP`, `TRAP`, `SKEET`, or `MUU` = not shown; ScoringLib writes the new
+  J discipline (optional: `COMPAK`, `SPORTING`, `FITASC`, `ESP`, a trap or skeet discipline (`TRAP`, `OLYMPIC_TRAP`, `DOUBLE_TRAP`,
+  `NORDIC_TRAP`, `AUTOMATIC_TRAP`, `SKEET`, `OLYMPIC_SKEET`, `NORDIC_SKEET`, `ENGLISH_SKEET`, `AMERICAN_SKEET`), or `MUU` = not shown; ScoringLib writes the new
   competition form's type, so a Trap competition has `TRAP` here while its `KILPAILUTYYPPI` is `COMPAK`; shown
   as Laji on the Info page; any other text is shown as it is), K organiser (optional, shown as Järjestäjä on the Info page when
   the sheet has neither `JARJESTAJA` nor `Järjestävät seurat:`). ScoringLib fills J and K for a new competition. The API reads A:K.
@@ -134,7 +135,7 @@ what is filled. All Kisainfo keys are optional, read like the other keys (Avain 
 | Shown as | Key | Value | Fallback |
 |---|---|---|---|
 | Kuvaus | `KUVAUS` | free text, line breaks kept (up to 2000 characters) | none |
-| Laji | `LAJI` | `TRAP`, `SKEET`, `MUU` (no discipline shown) or any text; for a discipline shot on the Compak structure, whose `KILPAILUTYYPPI` is `COMPAK` | registry J, then `KILPAILUTYYPPI` (`COMPAK`, `SPORTING`, `FITASC`, `ESP`, shown as Compak Sporting, Sporting, FITASC Sporting, English Sporting) |
+| Laji | `LAJI` | a trap or skeet code as in registry J (shown in Finnish, e.g. `NORDIC_SKEET` = Pohjoismainen skeet), `MUU` (no discipline shown) or any text; for a discipline shot on the Compak structure, whose `KILPAILUTYYPPI` is `COMPAK` | registry J, then `KILPAILUTYYPPI` (`COMPAK`, `SPORTING`, `FITASC`, `ESP`, shown as Compak Sporting, Sporting, FITASC Sporting, English Sporting) |
 | Laji, kiekkoa | `KIEKKOMAARA` | whole number of targets | none |
 | Paikka (with a Google Maps search link) | `KISAPAIKKA` | address or place name | registry I unless it is coordinates |
 | Järjestäjä | `JARJESTAJA` | club or organiser name | `Järjestävät seurat:`, then registry K |

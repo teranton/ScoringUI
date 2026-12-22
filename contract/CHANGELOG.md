@@ -6,7 +6,8 @@
   `JARJESTAJA`, `YHTEYSTIETO`, `ILMOITTAUTUMISLINKKI`, shown on ScoringUI's new Info tab (the default page of an upcoming
   competition; it replaces the Materiaalit tab and lists the `OHJE:` rows). The UI now also shows
   `KILPAILUTYYPPI`, `OSALLISTUMISMAKSU`, `ALOITUS_AIKA` and `Järjestävät seurat:` there. New optional registry columns
-  J (discipline) and K (organiser); the API reads A:K. Discipline values add `TRAP`, `SKEET` (shot on the Compak structure,
+  J (discipline) and K (organiser); the API reads A:K. Discipline values add trap and skeet disciplines (`TRAP`, `OLYMPIC_TRAP`, `DOUBLE_TRAP`, `NORDIC_TRAP`,
+  `AUTOMATIC_TRAP`, `SKEET`, `OLYMPIC_SKEET`, `NORDIC_SKEET`, `ENGLISH_SKEET`, `AMERICAN_SKEET`; shot on the Compak structure,
   `KILPAILUTYYPPI` stays `COMPAK`) and `MUU` (no discipline shown). Additive: sheets and registry rows without them show what they have.
 
 - New `KISANSPEKSIT` key `POISTETUT_KIEKOT` (section "Mobiilikirjaus ja tuloskortit"): targets removed from every card
