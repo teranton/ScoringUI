@@ -75,7 +75,10 @@ export function parsiKilpailurekisteri(raakaRivit) {
         piilotettu: tulkitseRekisterinTotuusarvo(row[6]) === true,
         onkoRanking: onkoRankingTyyppi(row[7]),
         onkoTesti: onkoTestiTyyppi(row[7]),
-        paikka: String(row[8] || '').trim()
+        paikka: String(row[8] || '').trim(),
+        // J laji (COMPAK, SPORTING, FITASC, ESP, TRAP, SKEET, MUU) ja K järjestäjä; ScoringLib täyttää uudelle kisalle.
+        laji: String(row[9] || '').trim(),
+        jarjestaja: String(row[10] || '').trim()
       });
     }
   }

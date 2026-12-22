@@ -6,7 +6,7 @@ import { haeTekstit, tayta } from './i18n.js';
 const NAKYMAT = [
   'app', 'kisaStatus', 'aikataulu', 'aikatauluHaku', 'aikatauluMobiili', 'aikatauluTulostus',
   'aikatauluRyhma', 'henkiloTaulukko', 'henkiloTulokset', 'ilmoittautuminen', 'ilmoittautuneet', 'joukkueTulokset',
-  'kirjausTapahtumat', 'liveRadat', 'materiaalit', 'rankingTulokset', 'ryhmaJako', 'saa', 'tulosteTulokset', 'tulosteAikataulu'
+  'kirjausTapahtumat', 'kisaInfo', 'liveRadat', 'materiaalit', 'rankingTulokset', 'ryhmaJako', 'saa', 'tulosteTulokset', 'tulosteAikataulu'
 ];
 
 test('suomella ja englannilla on samat avaimet ja ei-tyhjät tekstit', () => {

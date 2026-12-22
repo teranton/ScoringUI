@@ -8,7 +8,6 @@ const perus = {
   aktiivinenSivu: 'tulokset',
   onkoAikatauluSallittu: true,
   onkoIlmoittautuneita: true,
-  onkoMateriaaleja: false,
   onkoJoukkueKisa: true,
   onkoKisaPaattynyt: false,
   onkoKisaTulossa: false,
@@ -16,13 +15,39 @@ const perus = {
   onkoTuloksetSallittu: true
 };
 
-test('ohjaa tulossa-kisassa ilmoittautuneisiin', () => {
+test('ohjaa tulossa-kisassa tuloksista Info-sivulle', () => {
   const seuraava = laskeSeuraavaAktiivinenSivu({
     ...perus,
     onkoKisaTulossa: true,
+    onkoTuloksetSallittu: false,
     aktiivinenSivu: 'tulokset'
   });
-  assert.equal(seuraava, 'ilmoittautuneet');
+  assert.equal(seuraava, 'info');
+});
+
+test('oletussivu: tuleva kisa Info-sivulle, käynnissä oleva ja päättynyt tuloksiin', () => {
+  assert.equal(laskeSeuraavaAktiivinenSivu({ ...perus, onkoKisaTulossa: true, onkoTuloksetSallittu: false, aktiivinenSivu: 'oletus' }), 'info');
+  assert.equal(laskeSeuraavaAktiivinenSivu({ ...perus, aktiivinenSivu: 'oletus' }), 'tulokset');
+  assert.equal(laskeSeuraavaAktiivinenSivu({ ...perus, onkoKisaPaattynyt: true, aktiivinenSivu: 'oletus' }), 'tulokset');
+});
+
+test('tulevan kisan ilmoittautuneet ja aikataulu pysyvät auki', () => {
+  const tuleva = { ...perus, onkoKisaTulossa: true, onkoTuloksetSallittu: false };
+  assert.equal(laskeSeuraavaAktiivinenSivu({ ...tuleva, aktiivinenSivu: 'ilmoittautuneet' }), 'ilmoittautuneet');
+  assert.equal(laskeSeuraavaAktiivinenSivu({ ...tuleva, aktiivinenSivu: 'aikataulu' }), 'aikataulu');
+  assert.equal(laskeSeuraavaAktiivinenSivu({ ...tuleva, aktiivinenSivu: 'aikataulu', onkoAikatauluSallittu: false }), 'info');
+  assert.equal(laskeSeuraavaAktiivinenSivu({ ...tuleva, aktiivinenSivu: 'ilmoittautuneet', onkoIlmoittautuneita: false }), 'info');
+});
+
+test('Info on auki kaikissa tiloissa, ja vanha materiaalit-sivu on Info', () => {
+  assert.equal(laskeSeuraavaAktiivinenSivu({ ...perus, aktiivinenSivu: 'info' }), 'info');
+  assert.equal(laskeSeuraavaAktiivinenSivu({ ...perus, onkoKisaPaattynyt: true, aktiivinenSivu: 'info' }), 'info');
+  assert.equal(laskeSeuraavaAktiivinenSivu({ ...perus, aktiivinenSivu: 'materiaalit' }), 'info');
+});
+
+test('päättyneessä kisassa aikataulu ja ilmoittautuneet vaihtuvat tuloksiin', () => {
+  assert.equal(laskeSeuraavaAktiivinenSivu({ ...perus, onkoKisaPaattynyt: true, aktiivinenSivu: 'aikataulu' }), 'tulokset');
+  assert.equal(laskeSeuraavaAktiivinenSivu({ ...perus, onkoKisaPaattynyt: true, aktiivinenSivu: 'ilmoittautuneet' }), 'tulokset');
 });
 
 test('siirtyy tuloksiin kun aikataulu ei ole sallittu', () => {
@@ -43,18 +68,6 @@ test('siirtyy tuloksiin kun taulukko ei ole sallittu', () => {
   assert.equal(seuraava, 'tulokset');
 });
 
-test('ohjaa materiaaleihin tulossa-kisassa ilman ilmoittautuneita ja aikataulua', () => {
-  const seuraava = laskeSeuraavaAktiivinenSivu({
-    ...perus,
-    aktiivinenSivu: 'tulokset',
-    onkoKisaTulossa: true,
-    onkoIlmoittautuneita: false,
-    onkoAikatauluSallittu: false,
-    onkoMateriaaleja: true
-  });
-  assert.equal(seuraava, 'materiaalit');
-});
-
 test('palauttaa nykyisen sivun jos muutosta ei tarvita', () => {
   const seuraava = laskeSeuraavaAktiivinenSivu(perus);
   assert.equal(seuraava, 'tulokset');
@@ -63,7 +76,7 @@ test('palauttaa nykyisen sivun jos muutosta ei tarvita', () => {
 test('ryhmien muokkaus pysyy auki tulevassa kisassa ja suljetaan, kun se ei ole sallittu', () => {
   assert.equal(laskeSeuraavaAktiivinenSivu({ ...perus, onkoKisaTulossa: true, onkoAikatauluSallittu: false, aktiivinenSivu: 'ryhmat', onkoRyhmaMuokkausSallittu: true }), 'ryhmat');
   assert.equal(laskeSeuraavaAktiivinenSivu({ ...perus, aktiivinenSivu: 'ryhmat', onkoRyhmaMuokkausSallittu: false }), 'tulokset');
-  assert.equal(laskeSeuraavaAktiivinenSivu({ ...perus, onkoKisaTulossa: true, onkoTuloksetSallittu: false, aktiivinenSivu: 'ryhmat', onkoRyhmaMuokkausSallittu: false }), 'ilmoittautuneet');
+  assert.equal(laskeSeuraavaAktiivinenSivu({ ...perus, onkoKisaTulossa: true, onkoTuloksetSallittu: false, aktiivinenSivu: 'ryhmat', onkoRyhmaMuokkausSallittu: false }), 'info');
 });
 
 test('radat live pysyy auki vain, kun se on sallittu', () => {
