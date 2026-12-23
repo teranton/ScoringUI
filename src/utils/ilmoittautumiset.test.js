@@ -68,6 +68,12 @@ test('lomakkeenTila: käytössä vain arvolla LOMAKE ja auki takarajaan asti', (
   assert.equal(ennen.paattynyt, false);
   assert.equal(lomakkeenTila(suomisport, '21.11.2026', new Date('2026-11-20T21:59:00Z')).paattynyt, false);
   assert.equal(lomakkeenTila(suomisport, '21.11.2026', new Date('2026-11-20T22:00:00Z')).paattynyt, true);
+  // Ilmoittautuminen kisapaikalla: ei lomaketta
+  const paikalla = lomakkeenTila([['', 'ILMOITTAUTUMISTAPA', 'Paikan päällä']], '21.11.2026', new Date('2026-11-01T10:00:00Z'));
+  assert.equal(paikalla.paikanPaalla, true);
+  assert.equal(paikalla.kaytossa, false);
+  assert.equal(lomakkeenTila([['', 'ILMOITTAUTUMISTAPA', 'PAIKAN_PAALLA']], '21.11.2026').paikanPaalla, true);
+  assert.equal(lomakkeenTila(suomisport, '21.11.2026').paikanPaalla, false);
   // Iltakisa: takaraja kellonaikoineen on voimassa kisan alkuun (ALOITUS_AIKA) asti
   const ilta = [['', 'ILMOITTAUTUMISTAPA', 'LOMAKE'], ['', 'ILMOITTAUTUMINEN_PAATTYY', '30.12.2026 16:30'], ['', 'ALOITUS_AIKA', '16:30:00']];
   assert.equal(lomakkeenTila(ilta, '30.12.2026', new Date('2026-12-30T14:29:00Z')).auki, true);

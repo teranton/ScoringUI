@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `ILMOITTAUTUMISTAPA` takes a third value `PAIKAN PÄÄLLÄ`: sign-up at the range before the competition. The Info page
+  says so (with `ALOITUS_AIKA` when set) and shows no sign-up button or `ILMOITTAUTUMISLINKKI`. Additive.
+
 - `ILMOITTAUTUMINEN_PAATTYY` is now capped at the competition start (first day at `ALOITUS_AIKA`, 10:00 without it)
   instead of always 10:00 on the first day, so an evening competition's form stays open until its start. The UI now reads
   `ALOITUS_AIKA` for this too.

@@ -182,13 +182,21 @@ const kokonaisluku = (arvo) => {
   return Number.isFinite(luku) && luku > 0 ? Math.floor(luku) : 0;
 };
 
-// Lomakkeen tila KISANSPEKSIT-riveistä: { kaytossa, auki, paattynyt, takaraja, sarjat, maksimi, varasijat }. maksimi 0 = ei rajaa. Lomake on käytössä vain arvolla
+// ILMOITTAUTUMISTAPA vertailtavaksi: isot kirjaimet, Ä/Ö → A/O, ilman välejä ja viivoja ("Paikan päällä" → PAIKANPAALLA).
+export function ilmoittautumistapa(arvo) {
+  return valit(arvo).toUpperCase().replace(/Ä/g, 'A').replace(/Ö/g, 'O').replace(/[\s_-]+/g, '');
+}
+
+// Lomakkeen tila KISANSPEKSIT-riveistä: { kaytossa, paikanPaalla, auki, paattynyt, takaraja, sarjat, maksimi, varasijat }. maksimi 0 = ei rajaa. Lomake on käytössä vain arvolla
 // ILMOITTAUTUMISTAPA = LOMAKE, ja auki rekisterin alkupäivään (tai ILMOITTAUTUMINEN_PAATTYY-hetkeen, enintään kisan alkuun) asti.
 export function lomakkeenTila(speksiRivit, alkuPvm, nyt = new Date()) {
-  const kaytossa = speksiArvo(speksiRivit, 'ILMOITTAUTUMISTAPA').toUpperCase() === 'LOMAKE';
+  const tapa = ilmoittautumistapa(speksiArvo(speksiRivit, 'ILMOITTAUTUMISTAPA'));
+  const kaytossa = tapa === 'LOMAKE';
   const takaraja = ilmoittautumisenTakaraja(speksiArvo(speksiRivit, 'ILMOITTAUTUMINEN_PAATTYY'), alkuPvm, speksiArvo(speksiRivit, 'ALOITUS_AIKA'));
   return {
     kaytossa,
+    // PAIKAN PÄÄLLÄ: ilmoittautuminen kisapaikalla ennen kilpailua, ei ennakkoilmoittautumista (ei painiketta eikä linkkiä)
+    paikanPaalla: tapa === 'PAIKANPAALLA',
     auki: kaytossa && Boolean(takaraja) && nyt < takaraja,
     // Takaraja ohi (myös Suomisport-ilmoittautumisessa: Info-sivu ei silloin tarjoa ilmoittautumislinkkiä)
     paattynyt: Boolean(takaraja) && nyt >= takaraja,

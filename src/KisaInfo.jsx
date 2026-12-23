@@ -58,7 +58,8 @@ export default function KisaInfo({
   // Ilmoittautuneet, aikataulu ja tulokset ovat välilehtinä yläpuolella; tässä vain ilmoittautuminen ja kutsu.
   const painikkeet = [];
   // Linkki ulkoiseen ilmoittautumiseen vain, kun lomake ei ole käytössä eikä takaraja ole ohi.
-  const linkkiAuki = Boolean(info.ilmoittautumisLinkki) && !lomake?.kaytossa && !lomake?.paattynyt;
+  // Kisapaikalla ilmoittauduttaessa (PAIKAN PÄÄLLÄ) ei linkkiä eikä takarajaa.
+  const linkkiAuki = Boolean(info.ilmoittautumisLinkki) && !lomake?.kaytossa && !lomake?.paikanPaalla && !lomake?.paattynyt;
   if (onkoTulossa && lomake?.auki) {
     painikkeet.push({ avain: 'ilmoittaudu', ikoni: PenLine, teksti: tx.signUp, onClick: () => valitseSivu('ilmoittautuneet') });
   } else if (onkoTulossa && linkkiAuki) {
@@ -93,14 +94,17 @@ export default function KisaInfo({
 
   const ilmoRivit = [];
   if (onkoTulossa) {
-    if (lomake?.kaytossa) {
+    if (lomake?.paikanPaalla) {
+      ilmoRivit.push(info.aloitusAika ? korvaa(tx.signUpOnSiteBefore, { aika: info.aloitusAika }) : tx.signUpOnSite);
+    } else if (lomake?.kaytossa) {
       ilmoRivit.push(lomake.auki ? korvaa(tx.signUpFormUntil, { aika: muotoileTakaraja(lomake.takaraja, locale) }) : tx.signUpClosed);
     } else if (linkkiAuki) {
       ilmoRivit.push(
         <a key="linkki" href={info.ilmoittautumisLinkki} target="_blank" rel="noopener noreferrer" className={linkkiLuokka}>
           {info.ilmoittautuminenSuomisportissa ? tx.signUpLink : tx.signUpLinkOther}
         </a>
-      );    } else if (info.ilmoittautumisLinkki && lomake?.paattynyt) {
+      );
+    } else if (info.ilmoittautumisLinkki && lomake?.paattynyt) {
       ilmoRivit.push(tx.signUpClosed);
     }
     const osallistujia = tilanne?.osallistujia || 0;
