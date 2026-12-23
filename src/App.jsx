@@ -6,7 +6,7 @@ import FinaaliKaavio from './FinaaliKaavio';
 import { parsiFinaalit } from './utils/finaali';
 import Ilmoittautuneet from './Ilmoittautuneet';
 import IlmoittautumisLomake from './IlmoittautumisLomake';
-import { ilmoittautuneidenNimet, lisattavatIlmoittautuneet, lomakkeenTila, paikkatilanne } from './utils/ilmoittautumiset';
+import { ilmoittautuneidenNimet, lisattavatIlmoittautuneet, lomakkeenTila, onkoIlmoittautuneidenNimia, paikkatilanne } from './utils/ilmoittautumiset';
 import KisaInfo from './KisaInfo';
 import RankingTulokset from './RankingTulokset';
 import RyhmaJako from './RyhmaJako';
@@ -310,8 +310,9 @@ export default function App() {
     () => lisattavatIlmoittautuneet([], ilmoittautumisLahteet).length > 0,
     [ilmoittautumisLahteet]
   );
+  // Ilmoittautuneet-välilehti: kun on yksikin ilmoittautunut tai lomake on auki (lomake on välilehdellä).
   const onkoIlmoittautuneita = !onkoIlmoittautuminenAikaIkkunaOhi && (
-    nykyisenKisanData?.ilmoittautuneetCsvRaw?.trim().length > 10 || onkoLahteissaIlmoittautuneita || ilmoittautumisLomake.auki
+    onkoIlmoittautuneidenNimia(nykyisenKisanData?.ilmoittautuneetCsvRaw) || onkoLahteissaIlmoittautuneita || ilmoittautumisLomake.auki
   );
   const onkoAikataulua = aikatauluCsvList.length > 0;
 

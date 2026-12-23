@@ -94,7 +94,17 @@ export function ilmoittautuneidenNimet(lahde) {
   const otsikkoRivi = rivit.findIndex((r) => (r || []).some(onNimi));
   if (otsikkoRivi === -1) return [];
   const sarake = rivit[otsikkoRivi].findIndex(onNimi);
-  return rivit.slice(otsikkoRivi + 1).map((r) => valit((r || [])[sarake])).filter((n) => n && !/^\d+$/.test(n) && !/päivitetty/i.test(n));
+  // Ei vapaan paikan numeroa, päivitysaikaa eikä kaavan virhettä (#NUM!, #N/A, kun pääsivu on tyhjä).
+  return rivit.slice(otsikkoRivi + 1).map((r) => valit((r || [])[sarake]))
+    .filter((n) => n && !/^\d+$/.test(n) && !/päivitetty/i.test(n) && !/^#[A-Z0-9/]+[!?]?$/i.test(n));
+}
+
+// Onko Ilmoittautuneet-välilehdellä yksikin nimi (välilehti näkyy vasta ensimmäisestä ilmoittautuneesta). Ilman
+// NIMI-otsikkoa (vanha välilehti) riittää, että välilehdellä on sisältöä, kuten ennen.
+export function onkoIlmoittautuneidenNimia(rawCsv) {
+  const rivit = parseCsvRows(rawCsv || '');
+  const onOtsikko = rivit.some((r) => (r || []).some((s) => String(s ?? '').trim().toUpperCase() === 'NIMI'));
+  return onOtsikko ? ilmoittautuneidenNimet(rivit).length > 0 : String(rawCsv || '').trim().length > 10;
 }
 
 // Varasijalla odottavat jonossa: VARASIJA-numeron mukaan, sitten lähteen järjestyksessä.

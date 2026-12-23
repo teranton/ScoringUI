@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  onkoIlmoittautuneidenNimia,
   helsinginHetki, ilmoittautumisenTakaraja, lahdeSarake, lahteenIlmoittautuneet, lisattavatIlmoittautuneet, lomakkeenNimi,
   ilmoittautumisenPaikka, lomakkeenSarjat, lomakkeenTila, nimiAvain, paikkatilanne, tarkistaLomake, varasijaJono
 } from './ilmoittautumiset.js';
@@ -129,4 +130,13 @@ test('lomakkeenTila: selite = avain ja tyhjä arvo ei lue avainta eikä ohjetta'
   const tila = lomakkeenTila(speksit, '21.11.2026', new Date('2026-11-01T10:00:00Z'));
   assert.equal(tila.kaytossa, false);
   assert.deepEqual(tila.sarjat, []);
+});
+
+test('onkoIlmoittautuneidenNimia: pelkät otsikot ja kaavan virhe eivät ole ilmoittautuneita', () => {
+  assert.equal(onkoIlmoittautuneidenNimia(',,,\n,,NRO,NIMI,SARJA,SEURA\n,#NUM!,#NUM!,,,'), false);
+  assert.equal(onkoIlmoittautuneidenNimia(',,NRO,NIMI,SARJA,SEURA\n,,1,2,,\n,,2,#N/A,,'), false);
+  assert.equal(onkoIlmoittautuneidenNimia(',,NRO,NIMI,SARJA,SEURA\n,,1,Virtanen Ville,Y,HyMa'), true);
+  assert.equal(onkoIlmoittautuneidenNimia(''), false);
+  // Vanha välilehti ilman NIMI-otsikkoa: sisältö riittää
+  assert.equal(onkoIlmoittautuneidenNimia('Ampuja,Seura\nVirtanen,HyMa'), true);
 });
