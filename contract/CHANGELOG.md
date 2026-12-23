@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `ILMOITTAUTUMINEN_PAATTYY` is now capped at the competition start (first day at `ALOITUS_AIKA`, 10:00 without it)
+  instead of always 10:00 on the first day, so an evening competition's form stays open until its start. The UI now reads
+  `ALOITUS_AIKA` for this too.
+
 - Competition info: new optional `KISANSPEKSIT` section Kisainfo with the keys `KUVAUS`, `LAJI`, `KIEKKOMAARA`, `KISAPAIKKA`,
   `JARJESTAJA`, `YHTEYSTIETO`, `ILMOITTAUTUMISLINKKI`, shown on ScoringUI's new Info tab (the default page of an upcoming
   competition; it replaces the Materiaalit tab and lists the `OHJE:` rows). The UI now also shows

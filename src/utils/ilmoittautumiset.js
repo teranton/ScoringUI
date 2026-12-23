@@ -137,10 +137,13 @@ export function helsinginHetki(vuosi, kuukausi, paiva, tunti = 0, minuutti = 0) 
 
 // Lomakkeen sulkeutumishetki: ILMOITTAUTUMINEN_PAATTYY ("15.11.2026", "15.11.2026 18:00", "2026-11-15 18:00")
 // Helsingin aikaa; pelkkä päivä tai klo 00:00 (Sheetsin päivämäärävalitsin, ScoringLibin muoto p.k.vvvv hh:mm) = päivän loppuun. Ilman asetusta kilpailupäivän alkuun (edellisen päivän loppuun).
-// Ei koskaan myöhemmin kuin ensimmäisenä kilpailupäivänä klo 10, jolloin ilmoittautuneiden sivu piilotetaan.
-export function ilmoittautumisenTakaraja(asetus, alkuPvm) {
+// Ei koskaan myöhemmin kuin kilpailun alku: ensimmäinen kilpailupäivä klo aloitusAika (ALOITUS_AIKA, "16:30:00"),
+// ilman sitä klo 10. Asetuksen kellonaika on siis voimassa, kunhan se ei ole kisan alun jälkeen (kirjoitusvirhe).
+export function ilmoittautumisenTakaraja(asetus, alkuPvm, aloitusAika = '') {
   const alku = parsiPaivamaara(alkuPvm);
-  const viimeistaan = alku ? helsinginHetki(alku.getFullYear(), alku.getMonth() + 1, alku.getDate(), 10, 0) : null;
+  const klo = String(aloitusAika ?? '').trim().match(/^(\d{1,2})[:.](\d{2})/);
+  const [tunti, minuutti] = klo && Number(klo[1]) < 24 && Number(klo[2]) < 60 ? [Number(klo[1]), Number(klo[2])] : [10, 0];
+  const viimeistaan = alku ? helsinginHetki(alku.getFullYear(), alku.getMonth() + 1, alku.getDate(), tunti, minuutti) : null;
   const asetettu = asetuksenTakaraja(asetus);
   if (asetettu) return viimeistaan && viimeistaan < asetettu ? viimeistaan : asetettu;
   return alku ? helsinginHetki(alku.getFullYear(), alku.getMonth() + 1, alku.getDate()) : null;
@@ -180,10 +183,10 @@ const kokonaisluku = (arvo) => {
 };
 
 // Lomakkeen tila KISANSPEKSIT-riveistä: { kaytossa, auki, paattynyt, takaraja, sarjat, maksimi, varasijat }. maksimi 0 = ei rajaa. Lomake on käytössä vain arvolla
-// ILMOITTAUTUMISTAPA = LOMAKE, ja auki rekisterin alkupäivään (tai ILMOITTAUTUMINEN_PAATTYY-hetkeen) asti.
+// ILMOITTAUTUMISTAPA = LOMAKE, ja auki rekisterin alkupäivään (tai ILMOITTAUTUMINEN_PAATTYY-hetkeen, enintään kisan alkuun) asti.
 export function lomakkeenTila(speksiRivit, alkuPvm, nyt = new Date()) {
   const kaytossa = speksiArvo(speksiRivit, 'ILMOITTAUTUMISTAPA').toUpperCase() === 'LOMAKE';
-  const takaraja = ilmoittautumisenTakaraja(speksiArvo(speksiRivit, 'ILMOITTAUTUMINEN_PAATTYY'), alkuPvm);
+  const takaraja = ilmoittautumisenTakaraja(speksiArvo(speksiRivit, 'ILMOITTAUTUMINEN_PAATTYY'), alkuPvm, speksiArvo(speksiRivit, 'ALOITUS_AIKA'));
   return {
     kaytossa,
     auki: kaytossa && Boolean(takaraja) && nyt < takaraja,
