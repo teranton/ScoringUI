@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  onkoIlmoittautuneidenNimia,
   helsinginHetki, ilmoittautumisenTakaraja, lahdeSarake, lahteenIlmoittautuneet, lisattavatIlmoittautuneet, lomakkeenNimi,
   ilmoittautumisenPaikka, lomakkeenSarjat, lomakkeenTila, nimiAvain, paikkatilanne, tarkistaLomake, varasijaJono
 } from './ilmoittautumiset.js';
@@ -46,8 +47,12 @@ test('takaraja Helsingin aikaa: asetus päivänä, päivä ja kellonaika, oletuk
   assert.equal(ilmoittautumisenTakaraja('15.11.2026 00:00', '').toISOString(), '2026-11-15T22:00:00.000Z'); // päivämäärävalitsin
   assert.equal(ilmoittautumisenTakaraja('', '21.11.2026').toISOString(), '2026-11-20T22:00:00.000Z');
   assert.equal(ilmoittautumisenTakaraja('', ''), null);
-  // Ei myöhemmin kuin ensimmäisenä päivänä klo 10, jolloin lista piilotetaan
+  // Ei myöhemmin kuin kisan alku: ensimmäinen päivä klo ALOITUS_AIKA, ilman sitä klo 10
   assert.equal(ilmoittautumisenTakaraja('21.11.2026 12:00', '21.11.2026').toISOString(), '2026-11-21T08:00:00.000Z');
+  assert.equal(ilmoittautumisenTakaraja('30.12.2026 16:30', '30.12.2026', '16:30:00').toISOString(), '2026-12-30T14:30:00.000Z');
+  assert.equal(ilmoittautumisenTakaraja('30.12.2026 18:00', '30.12.2026', '16:30:00').toISOString(), '2026-12-30T14:30:00.000Z');
+  assert.equal(ilmoittautumisenTakaraja('30.12.2026 12:00', '30.12.2026', '9.00').toISOString(), '2026-12-30T07:00:00.000Z');
+  assert.equal(ilmoittautumisenTakaraja('30.12.2026 12:00', '30.12.2026', 'ei aikaa').toISOString(), '2026-12-30T08:00:00.000Z');
   assert.equal(ilmoittautumisenTakaraja('19.11.2026', '21.11.2026').toISOString(), '2026-11-19T22:00:00.000Z');
 });
 
@@ -59,6 +64,21 @@ test('lomakkeenTila: käytössä vain arvolla LOMAKE ja auki takarajaan asti', (
   assert.deepEqual(ennen.sarjat, ['Y', 'Y56', 'N']);
   assert.equal(lomakkeenTila(speksit, '21.11.2026', new Date('2026-11-20T22:00:00Z')).auki, false);
   assert.equal(lomakkeenTila([['ILMOITTAUTUMISTAPA', 'SUOMISPORT']], '21.11.2099').auki, false);
+  // Takaraja koskee myös Suomisport-ilmoittautumista (Info-sivun linkki)
+  const suomisport = [['', 'ILMOITTAUTUMISTAPA', 'SUOMISPORT']];
+  assert.equal(ennen.paattynyt, false);
+  assert.equal(lomakkeenTila(suomisport, '21.11.2026', new Date('2026-11-20T21:59:00Z')).paattynyt, false);
+  assert.equal(lomakkeenTila(suomisport, '21.11.2026', new Date('2026-11-20T22:00:00Z')).paattynyt, true);
+  // Ilmoittautuminen kisapaikalla: ei lomaketta
+  const paikalla = lomakkeenTila([['', 'ILMOITTAUTUMISTAPA', 'Paikan päällä']], '21.11.2026', new Date('2026-11-01T10:00:00Z'));
+  assert.equal(paikalla.paikanPaalla, true);
+  assert.equal(paikalla.kaytossa, false);
+  assert.equal(lomakkeenTila([['', 'ILMOITTAUTUMISTAPA', 'PAIKAN_PAALLA']], '21.11.2026').paikanPaalla, true);
+  assert.equal(lomakkeenTila(suomisport, '21.11.2026').paikanPaalla, false);
+  // Iltakisa: takaraja kellonaikoineen on voimassa kisan alkuun (ALOITUS_AIKA) asti
+  const ilta = [['', 'ILMOITTAUTUMISTAPA', 'LOMAKE'], ['', 'ILMOITTAUTUMINEN_PAATTYY', '30.12.2026 16:30'], ['', 'ALOITUS_AIKA', '16:30:00']];
+  assert.equal(lomakkeenTila(ilta, '30.12.2026', new Date('2026-12-30T14:29:00Z')).auki, true);
+  assert.equal(lomakkeenTila(ilta, '30.12.2026', new Date('2026-12-30T14:30:00Z')).auki, false);
   assert.deepEqual(lomakkeenSarjat(''), []);
 });
 
@@ -110,4 +130,13 @@ test('lomakkeenTila: selite = avain ja tyhjä arvo ei lue avainta eikä ohjetta'
   const tila = lomakkeenTila(speksit, '21.11.2026', new Date('2026-11-01T10:00:00Z'));
   assert.equal(tila.kaytossa, false);
   assert.deepEqual(tila.sarjat, []);
+});
+
+test('onkoIlmoittautuneidenNimia: pelkät otsikot ja kaavan virhe eivät ole ilmoittautuneita', () => {
+  assert.equal(onkoIlmoittautuneidenNimia(',,,\n,,NRO,NIMI,SARJA,SEURA\n,#NUM!,#NUM!,,,'), false);
+  assert.equal(onkoIlmoittautuneidenNimia(',,NRO,NIMI,SARJA,SEURA\n,,1,2,,\n,,2,#N/A,,'), false);
+  assert.equal(onkoIlmoittautuneidenNimia(',,NRO,NIMI,SARJA,SEURA\n,,1,Virtanen Ville,Y,HyMa'), true);
+  assert.equal(onkoIlmoittautuneidenNimia(''), false);
+  // Vanha välilehti ilman NIMI-otsikkoa: sisältö riittää
+  assert.equal(onkoIlmoittautuneidenNimia('Ampuja,Seura\nVirtanen,HyMa'), true);
 });

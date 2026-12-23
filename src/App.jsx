@@ -6,19 +6,20 @@ import FinaaliKaavio from './FinaaliKaavio';
 import { parsiFinaalit } from './utils/finaali';
 import Ilmoittautuneet from './Ilmoittautuneet';
 import IlmoittautumisLomake from './IlmoittautumisLomake';
-import { ilmoittautuneidenNimet, lisattavatIlmoittautuneet, lomakkeenTila, paikkatilanne } from './utils/ilmoittautumiset';
-import MateriaaliNakyma from './MateriaaliNakyma';
+import { ilmoittautuneidenNimet, lisattavatIlmoittautuneet, lomakkeenTila, onkoIlmoittautuneidenNimia, paikkatilanne } from './utils/ilmoittautumiset';
+import KisaInfo from './KisaInfo';
 import RankingTulokset from './RankingTulokset';
 import RyhmaJako from './RyhmaJako';
 import { googleClientId } from './utils/googleKayttaja';
 import { ryhmaKokoAsetuksesta } from './utils/ryhmaMuokkaus';
 import { parseCsvRows } from './utils/csv';
 import { muodostaTulosteAikataulu } from './utils/aikatauluRadat';
-import { extractMaterialGuidesFromRows, extractSponsorLogosFromRows } from './utils/materials';
+import { extractSponsorLogosFromRows } from './utils/materials';
 import { parseAsemaSpeksitRows } from './utils/henkiloTulokset';
 import { lueRadanLaitteet } from './utils/mobiiliLive';
 import { onkoRyhmaKortteja } from './utils/mobiiliKiekot';
 import { laskeSeuraavaAktiivinenSivu } from './utils/competitionView';
+import { kisanInfo, kisanPaivat } from './utils/kisaInfo';
 import {
   laskeKisanPaivaStatus,
   laskeOnkoIlmoittautuminenPaattynyt,
@@ -40,7 +41,7 @@ import {
 import { Button } from './components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from './components/ui/card';
 import { Badge } from './components/ui/badge';
-import { Trophy, Table2, ClipboardList, CalendarDays, Users, ChevronRight, ChevronDown, Home, Hourglass, FileText, Printer, Radio, Medal } from 'lucide-react';
+import { Trophy, Table2, ClipboardList, CalendarDays, Users, ChevronRight, ChevronDown, Home, Hourglass, Info, Printer, Radio, Medal } from 'lucide-react';
 import { haeTekstit } from './i18n';
 import SaaEnnuste from './components/SaaEnnuste';
 import { trackAnalyticsEvent } from './utils/analytiikka';
@@ -99,8 +100,8 @@ export default function App() {
   const theme = 'default';
   const locale = 'fi';
   const { kisat, ladataanKisalista, rekisteriHaettu, virhe } = useKilpailurekisteri();
-  const { valittuKisa, aktiivinenSivu, setAktiivinenSivu, avaaKisa, palaaEtusivulle } = useKisaReititys({ kisat, ladataanKisalista, rekisteriHaettu });
-  const { kisaStatusById, nykyisenKisanData, ladataanKisaa, valitunKisanVirhe, ajastaEsihaku, peruEsihaku } = useKisaData({ kisat, valittuKisa });
+  const { valittuKisa, aktiivinenSivu: valittuSivu, setAktiivinenSivu, avaaKisa, palaaEtusivulle } = useKisaReititys({ kisat, ladataanKisalista, rekisteriHaettu });
+  const { kisaStatusById, nykyisenKisanData, ladataanKisaa, valitunKisanVirhe, onkoKisaTuore, ajastaEsihaku, peruEsihaku } = useKisaData({ kisat, valittuKisa });
   const [avoinnaVanhatVuodet, setAvoinnaVanhatVuodet] = useState({});
   const [aktiivinenAikatauluKey, setAktiivinenAikatauluKey] = useState('');
   // Tässä istunnossa lähetetyt ilmoittautumiset kisoittain: näkyvät listassa ennen kuin API:n välimuisti päivittyy.
@@ -309,8 +310,9 @@ export default function App() {
     () => lisattavatIlmoittautuneet([], ilmoittautumisLahteet).length > 0,
     [ilmoittautumisLahteet]
   );
+  // Ilmoittautuneet-välilehti: kun on yksikin ilmoittautunut tai lomake on auki (lomake on välilehdellä).
   const onkoIlmoittautuneita = !onkoIlmoittautuminenAikaIkkunaOhi && (
-    nykyisenKisanData?.ilmoittautuneetCsvRaw?.trim().length > 10 || onkoLahteissaIlmoittautuneita || ilmoittautumisLomake.auki
+    onkoIlmoittautuneidenNimia(nykyisenKisanData?.ilmoittautuneetCsvRaw) || onkoLahteissaIlmoittautuneita || ilmoittautumisLomake.auki
   );
   const onkoAikataulua = aikatauluCsvList.length > 0;
 
@@ -358,13 +360,11 @@ export default function App() {
     return !onkoKisaPaattynyt;
   })();
   const onkoOmaAikatauluTuloste = Boolean(tulosteAikataulu) && Boolean(ladatutPalat.tulosteAikataulu);
-  const tulostetaanAikataulu = !tulosteenAika && aktiivinenSivu === 'aikataulu' && onkoAikatauluSallittu && onkoOmaAikatauluTuloste;
-  // Taulukkonäkymässä tulostetaan taulukon oma A4-tuloste (myös Ctrl+P), ei vieritettävää näytön taulukkoa.
-  const tulostetaanTaulukko = !tulosteenAika && aktiivinenSivu === 'taulukko' && onkoTaulukkoSallittu && Boolean(nykyisenKisanData?.henkilotCsvRaw) && Boolean(ladatutPalat.taulukko);
-  const onkoMateriaaleja = useMemo(() => {
-    const rivit = nykyisenKisanParsitutRivit.speksitRows || [];
-    return extractMaterialGuidesFromRows(rivit).length > 0;
-  }, [nykyisenKisanParsitutRivit.speksitRows]);
+  // Info-sivu: Kisainfo-avaimet, kisan asetukset ja OHJE:-rivien asiakirjat (utils/kisaInfo.js).
+  const kisanInfoTiedot = useMemo(
+    () => kisanInfo(nykyisenKisanParsitutRivit.speksitRows || [], valittuKisa || {}),
+    [nykyisenKisanParsitutRivit.speksitRows, valittuKisa]
+  );
 
   const onkoJoukkueTuloksetSallittu = valittuKisa
     ? (valittuKisa.joukkueKisaAsetus ?? arvioiJoukkuekisaNimesta(valittuKisa.nimi))
@@ -401,12 +401,16 @@ export default function App() {
   [aikatauluCsvRaw, aikatauluLaCsvRaw, aikatauluSuCsvRaw, aikatauluValilehdet]);
 
   // Jos valittu välilehti ei ole sallittu, vaihdetaan se jo renderöinnin aikana (ei ylimääräistä effect-kierrosta).
-  const seuraavaAktiivinenSivu = laskeSeuraavaAktiivinenSivu({
+  // Kunnes kisan tiedot tulevat, valinta pidetään sellaisenaan (tila ei ole vielä tiedossa; 'oletus' näyttää latauksen).
+  // Oletussivu ('oletus': käyttäjä ei ole valinnut välilehteä) tallennetaan vasta tässä istunnossa haetuista tiedoista:
+  // localStoragen tuleva kisa voi olla jo käynnissä ja avautuu silloin tuloksiin. Tallennettu Info ei vaihdu itsestään,
+  // kun kisa alkaa lukemisen aikana.
+  const odotetaanTietoja = !nykyisenKisanData && !valitunKisanVirhe;
+  const aktiivinenSivu = odotetaanTietoja ? valittuSivu : laskeSeuraavaAktiivinenSivu({
     valittuKisa,
-    aktiivinenSivu,
+    aktiivinenSivu: valittuSivu,
     onkoAikatauluSallittu,
     onkoIlmoittautuneita,
-    onkoMateriaaleja,
     onkoJoukkueKisa,
     onkoFinaali,
     onkoKisaPaattynyt,
@@ -416,9 +420,12 @@ export default function App() {
     onkoRyhmaMuokkausSallittu,
     onkoLiveSallittu
   });
-  if (seuraavaAktiivinenSivu !== aktiivinenSivu) {
-    setAktiivinenSivu(seuraavaAktiivinenSivu);
+  if (aktiivinenSivu !== valittuSivu && (valittuSivu !== 'oletus' || onkoKisaTuore)) {
+    setAktiivinenSivu(aktiivinenSivu);
   }
+  const tulostetaanAikataulu = !tulosteenAika && aktiivinenSivu === 'aikataulu' && onkoAikatauluSallittu && onkoOmaAikatauluTuloste;
+  // Taulukkonäkymässä tulostetaan taulukon oma A4-tuloste (myös Ctrl+P), ei vieritettävää näytön taulukkoa.
+  const tulostetaanTaulukko = !tulosteenAika && aktiivinenSivu === 'taulukko' && onkoTaulukkoSallittu && Boolean(nykyisenKisanData?.henkilotCsvRaw) && Boolean(ladatutPalat.taulukko);
 
   if (ladataanKisalista) {
     return <div data-theme={theme} className="px-4 py-16 text-center text-[hsl(var(--muted-foreground))]">{tx.loadingRegistry}</div>;
@@ -629,12 +636,11 @@ export default function App() {
             {tx.timetable}
           </Button>
         )}
-        {onkoMateriaaleja && (
-          <Button onClick={() => setAktiivinenSivu('materiaalit')} variant={aktiivinenSivu === 'materiaalit' ? 'default' : 'outline'} size="sm" className="gap-1.5">
-            <FileText className="h-4 w-4" aria-hidden="true" />
-            {tx.materials}
-          </Button>
-        )}
+        {/* Info (entinen Materiaalit): kisan tiedot ja asiakirjat; tulevan kisan oletussivu. */}
+        <Button onClick={() => setAktiivinenSivu('info')} variant={aktiivinenSivu === 'info' ? 'default' : 'outline'} size="sm" className="gap-1.5">
+          <Info className="h-4 w-4" aria-hidden="true" />
+          {tx.info}
+        </Button>
         {onkoTuloksetSallittu && nykyisenKisanData?.henkilotCsvRaw && (
           <Button onClick={tulostaTulokset} variant="outline" size="sm" className="ml-auto gap-1.5">
             <Printer className="h-4 w-4" aria-hidden="true" />
@@ -643,7 +649,7 @@ export default function App() {
         )}
       </nav>}
 
-      {ladataanKisaa && !nykyisenKisanData ? (
+      {(ladataanKisaa || aktiivinenSivu === 'oletus') && !nykyisenKisanData ? (
         <IlmoitusLaatikko>{tx.fetchingCompetitionData}</IlmoitusLaatikko>
       ) : valittuKisa.onkoRanking ? (
         <main className="w-full flex-1">
@@ -788,10 +794,16 @@ export default function App() {
               locale={locale}
             />
           )}
-          {aktiivinenSivu === 'materiaalit' && onkoMateriaaleja && nykyisenKisanData && (
-            <div className="mx-auto w-full max-w-3xl">
-              <MateriaaliNakyma specsCsv={nykyisenKisanData.speksitCsvRaw} locale={locale} />
-            </div>
+          {aktiivinenSivu === 'info' && (
+            <KisaInfo
+              info={kisanInfoTiedot}
+              kisaPaivat={kisanPaivat(valittuKisa.alkuPvm, valittuKisa.loppuPvm)}
+              onkoTulossa={onkoKisaTulossa}
+              lomake={ilmoittautumisLomake}
+              tilanne={ilmoittautumisTilanne}
+              valitseSivu={setAktiivinenSivu}
+              locale={locale}
+            />
           )}
           {aktiivinenSivu === 'joukkueet' && onkoJoukkueKisa && (
             <div className="mx-auto w-full max-w-3xl">

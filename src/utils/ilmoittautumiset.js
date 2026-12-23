@@ -94,7 +94,17 @@ export function ilmoittautuneidenNimet(lahde) {
   const otsikkoRivi = rivit.findIndex((r) => (r || []).some(onNimi));
   if (otsikkoRivi === -1) return [];
   const sarake = rivit[otsikkoRivi].findIndex(onNimi);
-  return rivit.slice(otsikkoRivi + 1).map((r) => valit((r || [])[sarake])).filter((n) => n && !/^\d+$/.test(n) && !/päivitetty/i.test(n));
+  // Ei vapaan paikan numeroa, päivitysaikaa eikä kaavan virhettä (#NUM!, #N/A, kun pääsivu on tyhjä).
+  return rivit.slice(otsikkoRivi + 1).map((r) => valit((r || [])[sarake]))
+    .filter((n) => n && !/^\d+$/.test(n) && !/päivitetty/i.test(n) && !/^#[A-Z0-9/]+[!?]?$/i.test(n));
+}
+
+// Onko Ilmoittautuneet-välilehdellä yksikin nimi (välilehti näkyy vasta ensimmäisestä ilmoittautuneesta). Ilman
+// NIMI-otsikkoa (vanha välilehti) riittää, että välilehdellä on sisältöä, kuten ennen.
+export function onkoIlmoittautuneidenNimia(rawCsv) {
+  const rivit = parseCsvRows(rawCsv || '');
+  const onOtsikko = rivit.some((r) => (r || []).some((s) => String(s ?? '').trim().toUpperCase() === 'NIMI'));
+  return onOtsikko ? ilmoittautuneidenNimet(rivit).length > 0 : String(rawCsv || '').trim().length > 10;
 }
 
 // Varasijalla odottavat jonossa: VARASIJA-numeron mukaan, sitten lähteen järjestyksessä.
@@ -137,10 +147,13 @@ export function helsinginHetki(vuosi, kuukausi, paiva, tunti = 0, minuutti = 0) 
 
 // Lomakkeen sulkeutumishetki: ILMOITTAUTUMINEN_PAATTYY ("15.11.2026", "15.11.2026 18:00", "2026-11-15 18:00")
 // Helsingin aikaa; pelkkä päivä tai klo 00:00 (Sheetsin päivämäärävalitsin, ScoringLibin muoto p.k.vvvv hh:mm) = päivän loppuun. Ilman asetusta kilpailupäivän alkuun (edellisen päivän loppuun).
-// Ei koskaan myöhemmin kuin ensimmäisenä kilpailupäivänä klo 10, jolloin ilmoittautuneiden sivu piilotetaan.
-export function ilmoittautumisenTakaraja(asetus, alkuPvm) {
+// Ei koskaan myöhemmin kuin kilpailun alku: ensimmäinen kilpailupäivä klo aloitusAika (ALOITUS_AIKA, "16:30:00"),
+// ilman sitä klo 10. Asetuksen kellonaika on siis voimassa, kunhan se ei ole kisan alun jälkeen (kirjoitusvirhe).
+export function ilmoittautumisenTakaraja(asetus, alkuPvm, aloitusAika = '') {
   const alku = parsiPaivamaara(alkuPvm);
-  const viimeistaan = alku ? helsinginHetki(alku.getFullYear(), alku.getMonth() + 1, alku.getDate(), 10, 0) : null;
+  const klo = String(aloitusAika ?? '').trim().match(/^(\d{1,2})[:.](\d{2})/);
+  const [tunti, minuutti] = klo && Number(klo[1]) < 24 && Number(klo[2]) < 60 ? [Number(klo[1]), Number(klo[2])] : [10, 0];
+  const viimeistaan = alku ? helsinginHetki(alku.getFullYear(), alku.getMonth() + 1, alku.getDate(), tunti, minuutti) : null;
   const asetettu = asetuksenTakaraja(asetus);
   if (asetettu) return viimeistaan && viimeistaan < asetettu ? viimeistaan : asetettu;
   return alku ? helsinginHetki(alku.getFullYear(), alku.getMonth() + 1, alku.getDate()) : null;
@@ -160,6 +173,14 @@ function asetuksenTakaraja(asetus) {
   return null;
 }
 
+// Takaraja näytettäväksi Helsingin aikaa ("1.3.2027 klo 18.00").
+export function muotoileTakaraja(takaraja, locale = 'fi') {
+  if (!takaraja) return '';
+  return new Intl.DateTimeFormat(locale === 'en' ? 'en-GB' : 'fi-FI', {
+    timeZone: HELSINKI, day: 'numeric', month: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit'
+  }).format(takaraja);
+}
+
 // Sarjavalikko: ILMOITTAUTUMISEN_SARJAT pilkuilla tai puolipisteillä erotettuna; tyhjä = vapaa teksti.
 export function lomakkeenSarjat(asetus) {
   return [...new Set(String(asetus ?? '').split(/[,;]/).map(valit).filter(Boolean))];
@@ -171,14 +192,24 @@ const kokonaisluku = (arvo) => {
   return Number.isFinite(luku) && luku > 0 ? Math.floor(luku) : 0;
 };
 
-// Lomakkeen tila KISANSPEKSIT-riveistä: { kaytossa, auki, takaraja, sarjat, maksimi, varasijat }. maksimi 0 = ei rajaa. Lomake on käytössä vain arvolla
-// ILMOITTAUTUMISTAPA = LOMAKE, ja auki rekisterin alkupäivään (tai ILMOITTAUTUMINEN_PAATTYY-hetkeen) asti.
+// ILMOITTAUTUMISTAPA vertailtavaksi: isot kirjaimet, Ä/Ö → A/O, ilman välejä ja viivoja ("Paikan päällä" → PAIKANPAALLA).
+export function ilmoittautumistapa(arvo) {
+  return valit(arvo).toUpperCase().replace(/Ä/g, 'A').replace(/Ö/g, 'O').replace(/[\s_-]+/g, '');
+}
+
+// Lomakkeen tila KISANSPEKSIT-riveistä: { kaytossa, paikanPaalla, auki, paattynyt, takaraja, sarjat, maksimi, varasijat }. maksimi 0 = ei rajaa. Lomake on käytössä vain arvolla
+// ILMOITTAUTUMISTAPA = LOMAKE, ja auki rekisterin alkupäivään (tai ILMOITTAUTUMINEN_PAATTYY-hetkeen, enintään kisan alkuun) asti.
 export function lomakkeenTila(speksiRivit, alkuPvm, nyt = new Date()) {
-  const kaytossa = speksiArvo(speksiRivit, 'ILMOITTAUTUMISTAPA').toUpperCase() === 'LOMAKE';
-  const takaraja = ilmoittautumisenTakaraja(speksiArvo(speksiRivit, 'ILMOITTAUTUMINEN_PAATTYY'), alkuPvm);
+  const tapa = ilmoittautumistapa(speksiArvo(speksiRivit, 'ILMOITTAUTUMISTAPA'));
+  const kaytossa = tapa === 'LOMAKE';
+  const takaraja = ilmoittautumisenTakaraja(speksiArvo(speksiRivit, 'ILMOITTAUTUMINEN_PAATTYY'), alkuPvm, speksiArvo(speksiRivit, 'ALOITUS_AIKA'));
   return {
     kaytossa,
+    // PAIKAN PÄÄLLÄ: ilmoittautuminen kisapaikalla ennen kilpailua, ei ennakkoilmoittautumista (ei painiketta eikä linkkiä)
+    paikanPaalla: tapa === 'PAIKANPAALLA',
     auki: kaytossa && Boolean(takaraja) && nyt < takaraja,
+    // Takaraja ohi (myös Suomisport-ilmoittautumisessa: Info-sivu ei silloin tarjoa ilmoittautumislinkkiä)
+    paattynyt: Boolean(takaraja) && nyt >= takaraja,
     takaraja,
     sarjat: lomakkeenSarjat(speksiArvo(speksiRivit, 'ILMOITTAUTUMISEN_SARJAT')),
     maksimi: kokonaisluku(speksiArvo(speksiRivit, 'ILMOITTAUTUMISEN_MAKSIMI')),
