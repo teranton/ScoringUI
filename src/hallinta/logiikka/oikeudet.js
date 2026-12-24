@@ -5,14 +5,14 @@
 export const ROOLIT = {
   omistaja: { nimi: 'Omistaja', kuvaus: 'Kaikki, myös käyttöoikeudet ja kilpailun poisto.' },
   toimisto: { nimi: 'Kilpailutoimisto', kuvaus: 'Osallistujat, ryhmät, aikataulu, tulokset, saapuminen ja asetukset.' },
-  tulossyotto: { nimi: 'Tulossyöttö', kuvaus: 'Vain tulosten syöttö.' }
+  tulossyotto: { nimi: 'Tulossyöttö', kuvaus: 'Vain tulosten ja ratkojen syöttö.' }
 };
 
 const TOIMINNOT = {
   nayta: ['omistaja', 'toimisto', 'tulossyotto'],
   tulokset: ['omistaja', 'toimisto', 'tulossyotto'],
-  // Ratko tallennetaan osallistujan riville (tallennaOsallistujat), jonka palvelin sallii toimistolle.
-  ratkot: ['omistaja', 'toimisto'],
+  // Ratkot tallentuvat kirjuritason toiminnolla tallennaRatkot.
+  ratkot: ['omistaja', 'toimisto', 'tulossyotto'],
   osallistujat: ['omistaja', 'toimisto'],
   asetukset: ['omistaja', 'toimisto'],
   ryhmat: ['omistaja', 'toimisto'],

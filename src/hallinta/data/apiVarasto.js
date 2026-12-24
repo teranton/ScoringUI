@@ -439,9 +439,18 @@ export function luoApiVarasto() {
     },
 
     async tallennaRatko(id, oid, { ratko1, ratko2 }) {
-      const { osallistujat } = await tallennaOsallistujat(id, [{ id: oid, ratko1, ratko2 }]);
-      // Ratko nostaa osallistujan version: näkymä saa uuden rivin, ettei seuraava muokkaus ole ristiriita.
-      return { ratko1, ratko2, osallistuja: osallistujat[0] };
+      // Oma kirjuritason toiminto: kirjoittaa vain ratko1/ratko2, joten myös tulossyöttö voi tallentaa ratkot.
+      const malli = await muisti(id);
+      const vanha = malli.osallistujat.find((o) => String(o.id) === String(oid));
+      const { osallistujat, ristiriidat } = await pyynto('tallennaRatkot', {
+        runko: { id, rivit: [{ id: oid, versio: vanha?.versio ?? null, ratko1: ratko1 ?? null, ratko2: ratko2 ?? null }] }
+      });
+      if (ristiriidat?.length) throw new RistiriitaVirhe('Joku muu muutti osallistujan tietoja. Lataa sivu uudelleen.');
+      const uusi = osallistujat[0];
+      if (vanha && uusi) Object.assign(vanha, { versio: uusi.versio });
+      if (uusi) malli.ratkot[uusi.id] = { ratko1: uusi.ratko1 ?? null, ratko2: uusi.ratko2 ?? null };
+      // Ratko nostaa osallistujan version: näkymä saa uuden version, ettei seuraava muokkaus ole ristiriita.
+      return { ratko1: uusi?.ratko1 ?? null, ratko2: uusi?.ratko2 ?? null, osallistuja: uusi ? { id: uusi.id, versio: uusi.versio } : null };
     },
 
     async tallennaJoukkue(id, joukkue) {

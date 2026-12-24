@@ -182,3 +182,21 @@ test('maksun tarkistus säilyy, kun osallistujan rivi tallennetaan uudelleen', a
   const uusi = await v.paivitaOsallistuja('k1', { id: 7, versio: 2, peruttu: false });
   assert.equal(maksettuEnnakkoon(uusi), false);
 });
+
+test('ratko tallentuu kirjuritason toiminnolla, ja versio päivittyy', async (t) => {
+  const pyynnot = [];
+  t.mock.method(globalThis, 'fetch', async (url, o) => {
+    const toiminto = new URL(url, 'http://x').searchParams.get('toiminto');
+    pyynnot.push({ toiminto, runko: o?.body ? JSON.parse(o.body) : null });
+    if (toiminto === 'kisa') return { ok: true, status: 200, json: async () => MALLI };
+    if (toiminto === 'seurat') return { ok: true, status: 200, json: async () => ({ seurat: [] }) };
+    return { ok: true, status: 200, json: async () => ({ osallistujat: [{ id: 7, versio: 9, ratko1: 6, ratko2: null }], ristiriidat: [] }) };
+  });
+  const v = luoApiVarasto();
+  const r = await v.tallennaRatko('k1', 7, { ratko1: 6 });
+  const lahto = pyynnot.find((p) => p.toiminto === 'tallennaRatkot');
+  assert.equal(lahto.runko.rivit[0].id, 7);
+  assert.equal(lahto.runko.rivit[0].ratko1, 6);
+  assert.ok(!pyynnot.some((p) => p.toiminto === 'tallennaOsallistujat'));
+  assert.deepEqual(r, { ratko1: 6, ratko2: null, osallistuja: { id: 7, versio: 9 } });
+});

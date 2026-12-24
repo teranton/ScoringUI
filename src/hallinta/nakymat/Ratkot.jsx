@@ -38,7 +38,7 @@ export default function Ratkot({ varasto, kisa, setKisa }) {
     setKisa((x) => ({
       ...x,
       ratkot: { ...x.ratkot, [oid]: r },
-      osallistujat: osallistuja ? x.osallistujat.map((o) => (o.id === osallistuja.id ? { ...osallistuja, lahde: o.lahde } : o)) : x.osallistujat
+      osallistujat: osallistuja ? x.osallistujat.map((o) => (String(o.id) === String(osallistuja.id) ? { ...o, versio: osallistuja.versio } : o)) : x.osallistujat
     }));
   });
 
