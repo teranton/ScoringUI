@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   ampujaKorttiSivut, compakKiekkoMerkit, compakKortit, kierraAmpujat, kisanPaivat, muodostaRyhmat, numerolaput,
-  ohjelmanKiekot, oletusKortti, palkintolista, parsiNumerot, radanAsemat, radanKiekot, ruutujaAsemalla,
+  ohjelmanKiekot, oletusKortti, onRyhmittain, palkintolista, parsiNumerot, radanAsemat, radanKiekot, ruutujaAsemalla,
   ryhmaKorttiTyot, ryhmienKierrokset
 } from './malli.js';
 import { demoData, DEMO_NIMET } from './demo.js';
@@ -180,7 +180,7 @@ test('demo-data tuottaa jokaisen tulosteen', () => {
     const d = demoData(nimi);
     assert.ok(numerolaput(d).length > 0, nimi);
     assert.ok(palkintolista(d.tulokset).length > 0, nimi);
-    const kortti = oletusKortti(d.kisa.tyyppi, d.radat);
+    const kortti = oletusKortti(d.kisa.tyyppi, d.radat, { ryhmittain: onRyhmittain(d) });
     const sivuja = kortti === 'compak' ? compakKortit(d).length : kortti === 'ampuja' ? ampujaKorttiSivut(d).length : ryhmaKorttiTyot(d).length;
     assert.ok(sivuja > 0, nimi);
   }

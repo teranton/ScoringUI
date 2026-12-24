@@ -8,7 +8,7 @@ import { Numerolaput, Palkintolista } from './Muut.jsx';
 import { lataaTulosteData } from './lataus.js';
 import { DEMO_NIMET } from './demo.js';
 import {
-  ampujaKorttiSivut, compakKortit, numerolaput, oletusKortti, palkintolista, parsiNumerot, ryhmaKorttiTyot
+  ampujaKorttiSivut, compakKortit, numerolaput, oletusKortti, onRyhmittain, palkintolista, parsiNumerot, ryhmaKorttiTyot
 } from './malli.js';
 import './tulosteet.css';
 
@@ -90,7 +90,7 @@ export default function TulosteetApp() {
     return () => window.removeEventListener('beforeprint', paivita);
   }, []);
 
-  const korttiTyyppi = kortti || (data ? oletusKortti(data.kisa?.tyyppi, data.radat) : 'compak');
+  const korttiTyyppi = kortti || (data ? oletusKortti(data.kisa?.tyyppi, data.radat, { ryhmittain: onRyhmittain(data) }) : 'compak');
   const valinnat = useMemo(() => ({ radat, jarjestys, ryhmat: parsiNumerot(ryhmaValinta) }), [radat, jarjestys, ryhmaValinta]);
 
   const sivut = useMemo(() => {

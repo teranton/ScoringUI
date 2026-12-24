@@ -41,6 +41,14 @@ function yhteinenSarja(asetus, sarjat) {
   return onkoLuokkakisa(sarjat) ? null : 'Y';
 }
 
+// Sija COUNTIFS-tapaan (kuten laskeTulokset): 1 + parempien määrä tuloksessa, sitten ratko 1 ja 2. Lasketaan
+// uudelleen, koska tulostilalliset (DNF, DSQ …) jätetään pois palkintojaosta, eikä heidän paikkansa saa jäädä tyhjäksi.
+function sijat(rivit) {
+  const parempi = (m, r) => m.tulos > r.tulos || (m.tulos === r.tulos && (m.ratko1 > r.ratko1
+    || (m.ratko1 === r.ratko1 && m.ratko2 > r.ratko2)));
+  return new Map(rivit.map((r) => [r, 1 + rivit.filter((m) => m !== r && parempi(m, r)).length]));
+}
+
 const yksilo = (r, sija) => ({ sija, nimi: r.nimi, seura: r.seura, tulos: r.tulos, ratko1: r.ratko1Arvo ?? '', ratko2: r.ratko2Arvo ?? '' });
 
 export function tulostenSarjat(malli) {
@@ -50,17 +58,18 @@ export function tulostenSarjat(malli) {
   const sarjanimet = [...new Set(mukana.map((r) => r.sarja))];
   const yhteinen = yhteinenSarja(asetukset.OPEN_SARJA, sarjanimet);
   const sarjat = [];
-  if (yhteinen && mukana.length) sarjat.push({ nimi: yhteinen, ampujat: mukana.map((r) => yksilo(r, r.sija)) });
+  const kokonaisSija = sijat(mukana);
+  if (yhteinen && mukana.length) sarjat.push({ nimi: yhteinen, ampujat: mukana.map((r) => yksilo(r, kokonaisSija.get(r))) });
   // Sarjaton ampuja on Y (PrizeModule), paitsi luokkakilpailussa; yhteisen sarjan rinnalla erillistä Y:tä ei palkita.
   const sarjanNimi = (r) => r.sarja || (yhteinen ? 'Y' : '');
   for (const nimi of [...new Set(mukana.map(sarjanNimi))].filter(Boolean)) {
     if (yhteinen && nimi.toUpperCase() === 'Y') continue;
     const rivit = mukana.filter((r) => sarjanNimi(r) === nimi);
-    // Sarjattomat ovat tässä vain luokkakilpailussa, jossa heitä ei palkita (nimi tyhjä), joten sarjaSija riittää.
-    sarjat.push({ nimi, ampujat: rivit.map((r) => yksilo(r, r.sarjaSija)) });
+    const sarjaSija = sijat(rivit);
+    sarjat.push({ nimi, ampujat: rivit.map((r) => yksilo(r, sarjaSija.get(r))) });
   }
   const paikat = luku(asetukset.HIGH_GUN) || 0;
-  const highGun = paikat > 0 ? mukana.filter((r) => r.sija <= paikat).map((r) => yksilo(r, r.sija)) : [];
+  const highGun = paikat > 0 ? mukana.filter((r) => kokonaisSija.get(r) <= paikat).map((r) => yksilo(r, kokonaisSija.get(r))) : [];
   const joukkueSarjat = new Map();
   for (const j of joukkueet) {
     const sarja = j.sarja || 'Y';
@@ -79,8 +88,16 @@ export function sovitaKilpailumalli(malli) {
   const asetukset = k.asetukset || {};
   const pvm = (paiva) => paivanPvm(k.alku, paiva);
   const asemat = (malli?.asemat || []).slice().sort((a, b) => a.nro - b.nro);
+  const compak = teksti(k.tyyppi).toUpperCase() === 'COMPAK';
   const radat = (malli?.layoutit || []).slice().sort((a, b) => a.nro - b.nro).map((l) => {
     const ohjelmat = asemienOhjelmat(l.ohjelma);
+    // Compakin layout on yksi tulossarake (25 kiekkoa); ryhmäkortille se jaetaan viiteen asemaan radan ohjelmalla.
+    if (compak) {
+      return {
+        nro: l.nro, nimi: teksti(l.nimi) || `Rata ${l.nro}`, paiva: pvm(l.paiva), ohjelma: teksti(l.ohjelma),
+        asemat: Array.from({ length: 5 }, (_, i) => ({ nro: i + 1, kiekot: 5, ohjelma: teksti(l.ohjelma) }))
+      };
+    }
     return {
       nro: l.nro,
       nimi: teksti(l.nimi) || `Layout ${l.nro}`,

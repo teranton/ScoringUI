@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { lista, paivanPvm, sovitaKilpailumalli, totuus } from './rajapinta.js';
-import { compakKortit, numerolaput, palkintolista, ryhmaKorttiTyot } from './malli.js';
+import { compakKortit, numerolaput, oletusKortti, onRyhmittain, palkintolista, radanAsemat, radanKiekot, ryhmaKorttiTyot } from './malli.js';
 
 const osallistuja = (id, numero, nimi, sarja, tulokset, muut = {}) => ({
   id, numero, nimi, sarja, seura: 'S', ryhma: null, aloitusasema: null, tila: 'MUKANA', tulostila: '', ratko1: null, ratko2: null, tulokset, ...muut
@@ -40,7 +40,7 @@ test('Compak-malli: radat, aikataulu taukoineen, peruttu ja vapaa paikka pois, a
   assert.deepEqual(d.kisa.paivat, ['2027-05-15']);
   assert.equal(d.kisa.tila, 'RUNNING');
   assert.deepEqual(d.kisa.logot, ['https://x/logo.png']);
-  assert.deepEqual(d.radat.map((r) => [r.nro, r.ohjelma, r.asemat.length]), [[1, 'SSSD', 1], [2, 'SDD', 1]]);
+  assert.deepEqual(d.radat.map((r) => [r.nro, r.ohjelma, r.asemat.length]), [[1, 'SSSD', 5], [2, 'SDD', 5]]);
   assert.deepEqual(d.asetukset, { tyhjanSymboli: 'X', eiTuomaroivatSarjat: ['Y73'], bibTuomaroivat: true, highGunPoisSarjoista: true });
   assert.equal(d.osallistujat.length, 2);
   const kortti = compakKortit(d)[0];
@@ -86,4 +86,36 @@ test('tulokset: yhteinen sarja, sarjat, High Gun, joukkueet palkintolistaan', ()
   assert.deepEqual(osiot[2].rivit.map((r) => [r.sija, r.nimi]), [[1, 'B']]);
   assert.deepEqual(osiot[3].rivit.map((r) => r.nimi), ['A', 'B', 'C']);
   assert.deepEqual(osiot[0].rivit[0].jasenet, ['A', 'B', 'C']);
+});
+
+test('tulokset: tulostilallinen pois ilman aukkoa sijoissa, High Gun yli 3 paikkaa', () => {
+  const d = sovitaKilpailumalli({
+    kilpailu: { asetukset: { HIGH_GUN: 4 } },
+    layoutit: [{ nro: 1, paiva: 1 }],
+    asemat: [{ nro: 1, layout_nro: 1, maks: 25 }],
+    osallistujat: [
+      osallistuja('x', 9, 'DSQ', 'Y66', { 1: 25 }, { tulostila: 'DSQ' }),
+      ...['A', 'B', 'C', 'D', 'E', 'F'].map((n, i) => osallistuja(n, i + 1, n, i < 5 ? 'Y66' : 'N', { 1: 24 - i }))
+    ]
+  });
+  assert.deepEqual(d.tulokset.sarjat[0].ampujat.slice(0, 2).map((a) => [a.nimi, a.sija]), [['A', 1], ['B', 2]]);
+  const osiot = palkintolista(d.tulokset, d.asetukset);
+  assert.deepEqual(osiot.map((o) => o.otsikko), ['High Gun', 'Y66', 'N', 'Y']);
+  assert.deepEqual(osiot[0].rivit.map((r) => r.nimi), ['A', 'B', 'C', 'D']);
+  assert.deepEqual(osiot[1].rivit.map((r) => [r.sija, r.nimi]), [[1, 'E']]);
+});
+
+test('ryhmittäin ammuttu Compak: ryhmäkortti, layout viiteen asemaan', () => {
+  const d = sovitaKilpailumalli({
+    kilpailu: { tyyppi: 'COMPAK', alku: '2027-12-20', asetukset: { AIKATAULU_MALLI: 'GROUPS' } },
+    layoutit: [{ nro: 1, nimi: 'Layout 1', paiva: 1, ohjelma: 'SSSD' }],
+    asemat: [{ nro: 1, layout_nro: 1, maks: 25 }],
+    osallistujat: [osallistuja('a', 1, 'A', 'Y', {}, { ryhma: 1 })],
+    aikataulu: [{ paiva: 1, layout_nro: 1, jarjestys: 1, aika: '10:00', ryhma: 1, numero: null }]
+  });
+  assert.equal(onRyhmittain(d), true);
+  assert.equal(oletusKortti(d.kisa.tyyppi, d.radat, { ryhmittain: onRyhmittain(d) }), 'ryhma');
+  assert.equal(radanKiekot(d.radat[0]), 25);
+  assert.equal(radanAsemat(d.radat[0])[0].merkit.join(''), 'SSSDD');
+  assert.equal(ryhmaKorttiTyot(d).length, 1);
 });

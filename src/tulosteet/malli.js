@@ -10,7 +10,8 @@
 //   ryhmaAikataulu: [{ ryhma, rata, paiva, aika, asema }],   // Sporting, FITASC, ESP: ryhmän vuorot layouteilla
 //   asetukset: { tyhjanSymboli, eiTuomaroivatSarjat: [], bibTuomaroivat, highGunPoisSarjoista },
 //   tulokset: { sarjat: [{ nimi, ampujat: [{ sija, nimi, seura, tulos, ratko1, ratko2 }] }],
-//               joukkueet: [{ sarja, joukkueet: [{ sija, nimi, tulos, jasenet: [] }] }], highGun: [...] }
+//               joukkueet: [{ sarja, joukkueet: [{ sija, nimi, tulos, jasenet: [] }] }],
+//               highGun: [...] (HIGH_GUN-paikat, sija ≤ paikat) }
 // }
 
 export const COMPAK_AMPUJIA_KORTILLA = 25;
@@ -237,9 +238,9 @@ export const sijaArvo = (rivi) => teksti(rivi?.sija) || teksti(rivi?.laskettuSij
 const sijaLuku = (rivi) => Number.parseInt(sijaArvo(rivi), 10);
 // Yksilöllä pitää olla tulos (tyhjä tai 0 ei ole palkintopallilla, kuten PrizeModulessa ja ScoringUI:ssa).
 const onTulos = (rivi) => rivi?.tulos === undefined || Number(rivi.tulos) > 0;
-const palkitut = (rivit) => (rivit || []).filter((r) => {
+const palkitut = (rivit, raja = PALKINTOSIJOJA) => (rivit || []).filter((r) => {
   const sija = sijaLuku(r);
-  return Number.isFinite(sija) && sija >= 1 && sija <= PALKINTOSIJOJA && onTulos(r);
+  return Number.isFinite(sija) && sija >= 1 && sija <= raja && onTulos(r);
 }).sort((a, b) => sijaLuku(a) - sijaLuku(b));
 
 // Sijoittaa uudelleen, kun osa ampujista on poistettu (High Gun -voittajat): alkuperäisen sijan järjestys säilyy,
@@ -270,7 +271,8 @@ export function palkintolista(tulokset, { highGunPoisSarjoista = true } = {}) {
     const rivit = palkitut(j.joukkueet);
     if (rivit.length) osiot.push({ otsikko: `${teksti(j.sarja)} joukkue`, tyyppi: 'joukkue', rivit });
   }
-  const highGun = palkitut(tulokset?.highGun);
+  // High Gun -lista on jo rajattu HIGH_GUN-paikkoihin (voi olla yli 3, kuten PrizeModulen podiumOf(allRows, paikat)).
+  const highGun = palkitut(tulokset?.highGun, Infinity);
   if (highGun.length) osiot.push({ otsikko: 'High Gun', tyyppi: 'yksilo', rivit: highGun });
   const poistettavat = highGunPoisSarjoista ? new Set(highGun.map(ampujaAvain)) : new Set();
   const sarjat = jarjestaSarjoittain(tulokset?.sarjat || [], SARJAJARJESTYS, (s) => (onYhteinenSarja(s.nimi) ? 'Y' : s.nimi));
@@ -299,12 +301,17 @@ export function kisanPaivat(kisa) {
 // Ryhmäkortille mahtuu A4-vaakasivulle enintään näin monta kiekkoa yhdelle riville (ScoreCardLayout.SQUAD_LIMITS).
 export const RYHMAKORTIN_KIEKOT = 29;
 
-// Oletuskortti kilpailutyypille: Compak = radan kortti, FITASC = ryhmäkortti, ESP = ampujakortti, Sporting =
-// ryhmäkortti, jos jokaisen layoutin kierros mahtuu riville, muuten ampujakortti (asema per rivi).
-export function oletusKortti(tyyppi, radat = []) {
+// Oletuskortti kilpailutyypille: Compak = radan kortti (ryhmittäin ammuttu Compak, jolla on vain ryhmäaikataulu,
+// saa ryhmäkortin), FITASC = ryhmäkortti, ESP = ampujakortti, Sporting = ryhmäkortti, jos jokaisen layoutin
+// kierros mahtuu riville, muuten ampujakortti (asema per rivi).
+export function oletusKortti(tyyppi, radat = [], { ryhmittain = false } = {}) {
   const t = teksti(tyyppi).toUpperCase();
-  if (t === 'COMPAK') return 'compak';
+  if (t === 'COMPAK') return ryhmittain ? 'ryhma' : 'compak';
   if (t === 'FITASC') return 'ryhma';
   if (t === 'ESP') return 'ampuja';
   return radat.every((r) => radanKiekot(r) <= RYHMAKORTIN_KIEKOT) ? 'ryhma' : 'ampuja';
 }
+
+// Ammuttiinko kisa ryhmittäin: ryhmäaikataulu on, radan ampujajonoja ei.
+export const onRyhmittain = (data) => (data?.ryhmaAikataulu || []).length > 0
+  && !Object.values(data?.aikataulu || {}).some((jono) => (jono || []).some((r) => r && !r.tauko));
