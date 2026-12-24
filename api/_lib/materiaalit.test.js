@@ -46,10 +46,11 @@ test('tallennus, luku ja siivous Blobissa', async () => {
     assert.deepEqual(Buffer.from(await new Response(luettu.stream).arrayBuffer()), PNG);
     assert.equal(await lueMateriaali('k1/../x.png'), null);
 
-    // Keskeytynyt lataus (ei viitattu) jää tunniksi; listalta poistettu poistuu heti.
+    // Keskeytynyt lataus (ei viitattu) jää tunniksi; listalta poistettu poistuu heti, paitsi juuri ladattu.
     await tallennaMateriaali('k1', tarkistaTiedosto(b64(Buffer.concat([PNG, Buffer.from('x')])), 'LOGO'));
     assert.equal(blob.tiedostot.size, 3);
-    const poistetut = await siivoaMateriaalit('k1', { vanhat: [logo, ohje, 'https://drive.google.com/uc?id=1'], uudet: [ohje] });
+    assert.deepEqual(await siivoaMateriaalit('k1', { vanhat: [logo, ohje], uudet: [ohje] }), []);
+    const poistetut = await siivoaMateriaalit('k1', { vanhat: [logo, ohje, 'https://drive.google.com/uc?id=1'], uudet: [ohje], nyt: Date.now() + 3 * 60 * 1000 });
     assert.equal(poistetut.length, 1);
     assert.equal(blob.tiedostot.size, 2);
     assert.ok(!blob.tiedostot.has(polku));

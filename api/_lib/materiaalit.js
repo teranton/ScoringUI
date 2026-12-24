@@ -18,6 +18,9 @@ export class MateriaaliVirhe extends Error {
 const ETULIITE = 'materiaalit/';
 // Viittaamaton blob poistetaan siivouksessa vasta tämän jälkeen: toinen järjestäjä voi juuri ladata tiedostoa.
 const SIIVOUKSEN_IKA_MS = 60 * 60 * 1000;
+// Juuri (uudelleen) ladattua tiedostoa ei poisteta heti, vaikka se poistui listalta: sama sisältö voi olla
+// samaan aikaan menossa uudeksi riviksi (polku on sisällön tiiviste). Se poistuu myöhemmin siivouksessa.
+const TUORE_MS = 2 * 60 * 1000;
 
 export function onkoTallennusKaytossa() {
   return Boolean(process.env.BLOB_READ_WRITE_TOKEN);
@@ -86,7 +89,7 @@ export function blobPolku(url) {
 }
 
 /**
- * Poistaa kisan tiedostot, joihin ei enää viitata: heti ne, jotka poistettiin tässä tallennuksessa (vanhat − uudet),
+ * Poistaa kisan tiedostot, joihin ei enää viitata: heti ne, jotka poistettiin tässä tallennuksessa (vanhat − uudet, ladattu yli 2 min sitten),
  * ja muut viittaamattomat, kun ne ovat yli tunnin vanhoja (keskeytyneet lataukset). Virhe vain lokiin.
  */
 export async function siivoaMateriaalit(kilpailuId, { vanhat = [], uudet = [], nyt = Date.now() } = {}) {
@@ -95,13 +98,14 @@ export async function siivoaMateriaalit(kilpailuId, { vanhat = [], uudet = [], n
     const { del, list } = await blob();
     const kaytossa = new Set(uudet.map(blobPolku).filter(Boolean));
     const poistetut = new Set(vanhat.map(blobPolku).filter((p) => p && !kaytossa.has(p)));
-    const poistettavat = new Set(poistetut);
+    const poistettavat = new Set();
     let cursor;
     do {
       const sivu = await list({ prefix: `${ETULIITE}${kilpailuId}/`, cursor, limit: 1000 });
       for (const b of sivu.blobs || []) {
         if (kaytossa.has(b.pathname)) continue;
-        if (nyt - new Date(b.uploadedAt).getTime() > SIIVOUKSEN_IKA_MS) poistettavat.add(b.pathname);
+        const ika = nyt - new Date(b.uploadedAt).getTime();
+        if (ika > SIIVOUKSEN_IKA_MS || (poistetut.has(b.pathname) && ika > TUORE_MS)) poistettavat.add(b.pathname);
       }
       cursor = sivu.hasMore ? sivu.cursor : undefined;
     } while (cursor);

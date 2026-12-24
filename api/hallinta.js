@@ -753,18 +753,24 @@ const kirjoitusToiminnot = {
       if (!['LOGO', 'OHJE'].includes(tyyppi)) throw new Virhe(400, 'materiaali: tyyppi LOGO tai OHJE');
       return { tyyppi, nimi: teksti(m.nimi, 200) || tyyppi, url: oma || url, jarjestys: i };
     });
-    const vanhat = await kisanTransaktio(kilpailuId, async (db) => {
-      const { rows } = await db.query('select tyyppi, nimi, url, jarjestys from materiaali where kilpailu_id = $1', [kilpailuId]);
+    // tunnetut = rivien id:t, jotka selain näki. Rivi, jota se ei nähnyt (toisen järjestäjän juuri lataama), säilyy
+    // listan lopussa, eikä sen tiedostoa poisteta. Ilman tunnetut-listaa koko lista korvataan kuten ennen.
+    const tunnetut = runko.tunnetut == null ? null : new Set(lista(runko.tunnetut, 'tunnetut').map(String));
+    const { vanhat, uudet } = await kisanTransaktio(kilpailuId, async (db) => {
+      const { rows } = await db.query('select id, tyyppi, nimi, url, jarjestys from materiaali where kilpailu_id = $1 order by tyyppi, jarjestys, id', [kilpailuId]);
+      const sailyvat = tunnetut ? rows.filter((r) => !tunnetut.has(String(r.id))) : [];
+      const kaikki = [...materiaalit, ...sailyvat.map((r) => ({ tyyppi: r.tyyppi, nimi: r.nimi, url: r.url }))]
+        .map((m, i) => ({ ...m, jarjestys: i }));
       await db.query('delete from materiaali where kilpailu_id = $1', [kilpailuId]);
-      for (const m of materiaalit) {
+      for (const m of kaikki) {
         await db.query('insert into materiaali (kilpailu_id, tyyppi, nimi, url, jarjestys) values ($1, $2, $3, $4, $5)',
           [kilpailuId, m.tyyppi, m.nimi, m.url, m.jarjestys]);
       }
-      await kirjaa(db, { kilpailuId, taulu: 'materiaali', avain: { id: kilpailuId }, vanha: rows, uusi: materiaalit, kayttaja: kayttaja.sahkoposti });
-      return rows;
+      await kirjaa(db, { kilpailuId, taulu: 'materiaali', avain: { id: kilpailuId }, vanha: rows, uusi: kaikki, kayttaja: kayttaja.sahkoposti });
+      return { vanhat: rows, uudet: kaikki };
     });
     // Poistetut tiedostot pois Blobista vasta, kun tallennus on onnistunut.
-    await siivoaMateriaalit(kilpailuId, { vanhat: vanhat.map((m) => m.url), uudet: materiaalit.map((m) => m.url) });
+    await siivoaMateriaalit(kilpailuId, { vanhat: vanhat.map((m) => m.url), uudet: uudet.map((m) => m.url) });
     return { materiaalit: await lueMateriaalit(kilpailuId) };
   },
 

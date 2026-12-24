@@ -538,8 +538,10 @@ export function luoApiVarasto() {
     },
 
     async tallennaMateriaalit(id, materiaalit) {
-      const v = await pyynto('tallennaMateriaalit', { runko: { id, materiaalit: materiaalit.map(({ tyyppi, nimi, url }) => ({ tyyppi, nimi, url })) } });
+      // tunnetut: rivit, jotka tämä näkymä näki. Toisen järjestäjän sillä välin lataama rivi säilyy palvelimella.
       const malli = kisat.get(String(id));
+      const tunnetut = (malli?.materiaalit || []).map((m) => m.id).filter((x) => x != null);
+      const v = await pyynto('tallennaMateriaalit', { runko: { id, tunnetut, materiaalit: materiaalit.map(({ tyyppi, nimi, url }) => ({ tyyppi, nimi, url })) } });
       if (malli) malli.materiaalit = v.materiaalit;
       return v.materiaalit;
     },

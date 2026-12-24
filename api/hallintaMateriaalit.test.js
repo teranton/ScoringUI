@@ -76,10 +76,27 @@ test('hallinta: logojen ja ohjeiden lataus, järjestys ja poisto', { skip: ohita
   const malli = await kutsu('kisa', { evaste: tero, kysely: { id } });
   assert.deepEqual(malli.body.materiaalit.map((m) => m.url), jarjestys.body.materiaalit.map((m) => m.url));
 
-  // Poisto: rivi pois ja tiedosto pois Blobista heti.
-  const poisto = await kutsu('tallennaMateriaalit', { evaste: tero, runko: { id, materiaalit: jarjestys.body.materiaalit.filter((m) => m.nimi !== 'Sponsori') } });
+  // Toisen järjestäjän sillä välin lataama rivi säilyy, kun selain tallentaa vanhan listan (tunnetut).
+  const nahty = jarjestys.body.materiaalit;
+  const toinen = await kutsu('lataaMateriaali', { evaste: tero, runko: { id, tyyppi: 'LOGO', nimi: 'Uusi', tiedosto: b64(Buffer.concat([PNG, Buffer.from('u')])) } });
+  assert.equal(toinen.statusCode, 200);
+  const vanhaLista = await kutsu('tallennaMateriaalit', { evaste: tero, runko: { id, tunnetut: nahty.map((m) => m.id), materiaalit: [nahty[1], nahty[0], nahty[2]] } });
+  assert.deepEqual(vanhaLista.body.materiaalit.map((m) => m.nimi), ['Sponsori', 'Drive', 'Uusi', 'Kutsu']);
+  assert.equal(blob.tiedostot.size, 3);
+  const uusiUrl = vanhaLista.body.materiaalit.find((m) => m.nimi === 'Uusi').url;
+  const ilmanUutta = vanhaLista.body.materiaalit.filter((m) => m.nimi !== 'Uusi');
+  await kutsu('tallennaMateriaalit', { evaste: tero, runko: { id, materiaalit: ilmanUutta } });
+  // Juuri ladattu tiedosto jää Blobiin siivousta varten, vaikka rivi poistettiin.
+  assert.equal(blob.tiedostot.size, 3);
+  assert.ok(!(await kutsu('kisa', { evaste: tero, kysely: { id } })).body.materiaalit.some((m) => m.url === uusiUrl));
+
+  // Poisto: rivi pois ja (yli 2 min sitten ladattu) tiedosto pois Blobista heti.
+  for (const t of blob.tiedostot.values()) t.uploadedAt = new Date(Date.now() - 5 * 60 * 1000);
+  const poisto = await kutsu('tallennaMateriaalit', { evaste: tero, runko: { id, materiaalit: ilmanUutta.filter((m) => m.nimi !== 'Sponsori') } });
   assert.deepEqual(poisto.body.materiaalit.map((m) => m.nimi), ['Drive', 'Kutsu']);
-  assert.deepEqual([...blob.tiedostot.keys()].map((p) => p.slice(-3)), ['pdf']);
+  // Sponsorin tiedosto poistettiin heti; edellisellä kerralla jäänyt viittaamaton tiedosto odottaa tunnin siivousta.
+  assert.deepEqual([...blob.tiedostot.keys()].map((p) => p.slice(-3)).sort(), ['pdf', 'png']);
+  assert.ok(blob.tiedostot.has(`materiaalit/${uusiUrl.split('=')[1]}`));
   const [loki] = await kanta.kysy("select vanha, uusi from muutosloki where taulu = 'materiaali' order by id desc limit 1");
   assert.equal(loki.vanha.length, 3);
   assert.equal(loki.uusi.length, 2);
