@@ -16,6 +16,9 @@ import { datanVersio, kuvanPolku, lueKuva, onkoKuvatKaytossa, tallennaKuva } fro
 import { luoValimuisti, luoYhdistaja } from './_lib/valimuisti.js';
 import { ESIKATSELU_OTSIKKO, asetaValimuisti } from './_lib/cdnOtsikot.js';
 import { tulkitseLippu } from '../src/utils/devTila.js';
+import { kysy, lueJulkisetTietokannasta } from './_lib/tietokanta.js';
+import { lueKisa } from './_lib/kisaMalli.js';
+import { kisanValilehdet } from './_lib/tietokantaValilehdet.js';
 
 const MAKS_VALILEHDET = 16;
 // Pyydettyjä nimiä (myös julkaisemattomia ja eri kirjoitusasuja) korkeintaan näin monta.
@@ -118,6 +121,31 @@ async function paivitaKuva(googleLupaus, polku, paivaTila, kisa) {
   await tallennaTulos(polku, google, paivaTila, kisa);
 }
 
+async function vastaaTietokannasta(req, res, { sheetId, nimet, alku, esikatseluPyydetty }) {
+  let kisa;
+  try {
+    kisa = await lueKisa(kysy, sheetId);
+  } catch (error) {
+    console.error('[KISA] Tietokannan luku epäonnistui, käytetään taulukkoa:', error?.message);
+    return null;
+  }
+  if (!kisa) return null;
+  const k = kisa.kilpailu;
+  const rekisteriRivi = {
+    alkuPvm: k.alku || '', loppuPvm: k.loppu || '', piilotettu: k.piilotettu, testi: k.testi, ranking: k.tyyppi === 'RANKING', paikka: k.paikka || ''
+  };
+  const { csvByName, notFound } = kisanValilehdet(kisa, nimet);
+  const paivaTila = valimuistiTila(kisanPaivaTila(rekisteriRivi), nimet, onMobiiliValilehti);
+  return lahetaData(req, res, {
+    csvByName,
+    notFound,
+    cacheControl: puuttuuPaavalilehti(notFound) ? keskenOtsikko() : cdnOtsikko(paivaTila, rekisteriRivi),
+    paivaTila,
+    esikatselu: esikatseluPyydetty && k.piilotettu,
+    timing: { total_ms: Date.now() - alku, source: 'tietokanta', versio: k.versio, generated_at_ms: Date.now() }
+  }) || true;
+}
+
 export default async function handler(req, res) {
   const alku = Date.now();
   const { sheetId } = req.query;
@@ -141,6 +169,14 @@ export default async function handler(req, res) {
   if (eiSallitut.length) console.error('[KISA] Ohitetaan välilehdet, joita ei julkaista:', eiSallitut);
 
   const esikatseluPyydetty = tulkitseLippu(req.query?.preview) === true;
+
+  // Integraatiohaara: tietokannassa oleva kisa luetaan sieltä (välilehdet muodostetaan samassa muodossa kuin
+  // taulukossa). Jos tietokanta ei vastaa, jatketaan Googleen, kun kisalla on taulukko.
+  if (lueJulkisetTietokannasta()) {
+    const vastattu = await vastaaTietokannasta(req, res, { sheetId, nimet, alku, esikatseluPyydetty });
+    if (vastattu) return vastattu;
+  }
+
   const polku = kuvanPolku(sheetId, nimet);
   const tallessa = await vastausValimuisti.hae(polku);
   const tallessaIka = tallessa ? Date.now() - tallessa.tallennettu : Infinity;
