@@ -1,0 +1,569 @@
+/* Tulosteet (tulosteet.html). Sivut ovat oikean kokoisia (mm), joten esikatselu näyttää saman kuin paperi. */
+
+.tulosteet-sovellus {
+  min-height: 100vh;
+  background: #e2e8f0;
+  color: #0f172a;
+}
+
+.tulosteet-tyokalut {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  background: #fff;
+  border-bottom: 1px solid #cbd5e1;
+  padding: 12px 16px;
+}
+
+.tulosteet-sivut {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8mm;
+  padding: 8mm 0;
+  overflow-x: auto;
+}
+
+.tuloste-sivu,
+.tuloste-virta {
+  background: #fff;
+  color: #000;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.25);
+  font: 10pt/1.2 "Open Sans", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  box-sizing: border-box;
+  flex: none;
+}
+
+.tuloste-sivu {
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.tuloste-sivu.vaaka {
+  width: 297mm;
+  height: 210mm;
+  padding: 6mm 7mm;
+}
+
+.tuloste-sivu.pysty {
+  width: 210mm;
+  height: 297mm;
+}
+
+.tuloste-virta {
+  width: 210mm;
+  min-height: 297mm;
+  padding: 12mm;
+}
+
+/* --- Korttien yhteiset --- */
+
+.kortti-otsikko {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: end;
+  gap: 4mm;
+  padding-bottom: 2mm;
+}
+
+.kortti-otsikko-vasen {
+  font-size: 15pt;
+  font-weight: 700;
+}
+
+.kortti-otsikko-kisa {
+  font-size: 10pt;
+  text-align: center;
+}
+
+.kortti-otsikko-oikea {
+  font-size: 10pt;
+  text-align: right;
+}
+
+.kortti-taulu {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.kortti-taulu th,
+.kortti-taulu td {
+  border: 0.75pt solid #000;
+  padding: 0 1mm;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.kortti-taulu th {
+  font-weight: 700;
+  font-size: 9pt;
+  background: #e5e7eb;
+}
+
+.kortti-taulu .vasen,
+.kortti-taulu .nimi {
+  text-align: left;
+}
+
+.kortti-taulu .oikea {
+  text-align: right;
+}
+
+.kortti-taulu .nimi {
+  font-weight: 600;
+}
+
+.kortti-taulu .nro {
+  font-weight: 700;
+}
+
+.kortti-taulu .pieni {
+  font-size: 8pt;
+}
+
+.kortti-taulu .ruutu {
+  padding: 0;
+}
+
+.kortti-taulu .yht {
+  border-left-width: 2pt;
+}
+
+.kiekko-merkki {
+  display: block;
+  font-size: 7pt;
+  font-weight: 400;
+}
+
+.sarake-aika { width: 12mm; }
+.sarake-nro { width: 10mm; }
+.sarake-nimi { width: 52mm; }
+.sarake-yht { width: 14mm; }
+.sarake-as { width: 9mm; }
+
+/* --- Compak --- */
+
+.compak-kortti .kortti-taulu tbody tr {
+  height: 6.9mm;
+}
+
+.compak-kortti .asema-loppu {
+  border-right-width: 2.25pt;
+}
+
+.compak-kortti .tauko-rivi td {
+  background: #e5e7eb;
+  font-weight: 700;
+  text-align: left;
+  padding-left: 3mm;
+}
+
+/* --- Ryhmäkortti --- */
+
+.ryhma-kortti .asemarivi th {
+  font-size: 11pt;
+  background: #fff;
+}
+
+.ryhma-kortti .asema-reuna {
+  border-left-width: 2.25pt;
+}
+
+.ryhma-kortti .viides-reuna {
+  border-left-width: 1.5pt;
+}
+
+/* Rako jokaisen ampujarivin yläpuolella (ScoreCardLayout.SQUAD_GAP), jotta väärälle riville merkitseminen on vaikeaa. */
+.ryhma-kortti .ampujarivi > td {
+  height: 9mm;
+}
+
+.ryhma-kortti .rako > td {
+  height: 4mm;
+  border: 0;
+  background: none;
+}
+
+.ryhma-kortti.tiivis .kortti-taulu th,
+.ryhma-kortti.tiivis .kortti-taulu td:not(.nimi) {
+  font-size: 7pt;
+  padding: 0;
+}
+
+.ryhma-kortti.tiivis .sarake-nimi {
+  width: 38mm;
+}
+
+.kortti-allekirjoitus {
+  margin-top: auto;
+  display: flex;
+  gap: 20mm;
+  padding-top: 4mm;
+  font-size: 9pt;
+}
+
+.kortti-allekirjoitus span {
+  flex: 1;
+  border-top: 0.75pt solid #000;
+  padding-top: 1mm;
+}
+
+/* --- ESP-ampujakortit: 2 × 3 sivulla --- */
+
+.ampujakortit {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  grid-template-rows: repeat(2, 1fr);
+  gap: 5mm 6mm;
+  min-height: 0;
+}
+
+.ampujakortti {
+  min-height: 0;
+  display: flex;
+}
+
+.ampujakortti .kortti-taulu {
+  height: 100%;
+}
+
+.ampujakortti .kortti-taulu tbody tr {
+  height: calc((100% - 8mm) / (var(--asemia) + 1));
+}
+
+.ampujakortti .ampujan-nimi {
+  font-size: 10pt;
+}
+
+.ampujakortti .ampujan-nro {
+  display: inline-block;
+  min-width: 7mm;
+  border-right: 0.75pt solid #000;
+  margin-right: 1mm;
+}
+
+.ampujakortti .ruutu.pois {
+  background: #ccc;
+  color: #555;
+  font-size: 7pt;
+}
+
+.ruutu-merkki {
+  font-size: 6pt;
+  color: #555;
+  vertical-align: top;
+}
+
+.ampujakortti .summarivi td {
+  font-weight: 700;
+  border-top-width: 1.5pt;
+}
+
+.tyhja-kortti {
+  visibility: hidden;
+}
+
+/* --- Numerolaput (mitat NoSA:n ESP 200k -mallilapusta, A4 vaaka) --- */
+
+.tuloste-sivu.numerolappu-a4 {
+  padding: 0;
+}
+
+.numerolappu-paikka {
+  position: relative;
+  overflow: hidden;
+}
+
+.numerolappu-a4 .numerolappu-paikka {
+  width: 297mm;
+  height: 210mm;
+}
+
+/* A5: sama 297 × 210 mm lappu pienennettynä 148,5 × 210 mm:n puolikkaaseen (kerroin 1/√2). */
+.numerolappu-a5 .numerolappu-paikka {
+  width: 210mm;
+  height: 148.5mm;
+  flex: none;
+}
+
+/* zoom eikä transform: tulostus jakaa sivut asettelun mukaan, joten transformilla pienennetyn lapun alaosa
+   (alkuperäisessä koossa sivun ulkopuolella) jäi pois toiselta lapulta. */
+.numerolappu-a5 .numerolappu {
+  zoom: 0.7071;
+}
+
+.numerolappu-a5 .numerolappu-paikka + .numerolappu-paikka::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  border-top: 0.5pt dashed #999;
+  z-index: 1;
+}
+
+.numerolappu {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 297mm;
+  height: 210mm;
+  font-family: "Open Sans", Arial, Helvetica, sans-serif;
+  color: #000;
+}
+
+.punainen-palkki {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 14mm;
+  background: #f00;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+.lappu-logo {
+  position: absolute;
+  top: 22mm;
+  width: 41mm;
+  height: 41mm;
+  object-fit: contain;
+}
+
+.lappu-logo-vasen { left: 17mm; }
+.lappu-logo-oikea { right: 17mm; }
+
+.numerolappu-otsikko {
+  position: absolute;
+  top: 22mm;
+  left: 62mm;
+  right: 62mm;
+  text-align: center;
+  font-family: Impact, "Arial Black", "Arial Narrow", sans-serif;
+  font-size: 24pt;
+  line-height: 1.15;
+}
+
+.numerolappu-keski {
+  position: absolute;
+  top: 37mm;
+  left: 40mm;
+  right: 40mm;
+  text-align: center;
+  font-weight: 700;
+}
+
+.numerolappu-nro {
+  font-size: 170pt;
+  line-height: 1;
+}
+
+.numerolappu-rivi {
+  font-size: 30pt;
+  line-height: 1.15;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.numerolappu-alalogot {
+  position: absolute;
+  left: 12mm;
+  right: 12mm;
+  bottom: 12mm;
+  height: 34mm;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10mm;
+}
+
+.numerolappu-alalogot img {
+  max-height: 100%;
+  max-width: 60mm;
+  min-width: 0;
+  object-fit: contain;
+}
+
+/* --- Palkintojako --- */
+
+.palkinto-otsikko {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  border-bottom: 1.5pt solid #000;
+  padding-bottom: 3mm;
+  margin-bottom: 5mm;
+}
+
+.palkintolista h1 {
+  font-size: 18pt;
+  font-weight: 700;
+}
+
+.palkinto-meta {
+  text-align: right;
+  font-size: 9pt;
+}
+
+.palkinto-meta .epavirallinen {
+  font-weight: 700;
+}
+
+.palkinto-osio {
+  break-inside: avoid;
+  margin-bottom: 6mm;
+}
+
+.palkinto-osio h2 {
+  font-size: 13pt;
+  font-weight: 700;
+  margin-bottom: 1mm;
+}
+
+.palkinto-osio table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.palkinto-osio th,
+.palkinto-osio td {
+  border-bottom: 0.5pt solid #999;
+  padding: 1mm 2mm;
+  text-align: left;
+  vertical-align: top;
+}
+
+.palkinto-osio th {
+  font-size: 9pt;
+  border-bottom: 1pt solid #000;
+}
+
+.palkinto-osio .sija { width: 14mm; }
+.palkinto-osio .luku { width: 16mm; text-align: right; }
+.palkinto-osio .vahva { font-weight: 700; }
+.palkinto-osio .jasenet { font-size: 9pt; }
+
+@media print {
+  .tulosteet-tyokalut {
+    display: none;
+  }
+
+  .tulosteet-sovellus,
+  .tulosteet-sivut {
+    background: none;
+    padding: 0;
+    gap: 0;
+    display: block;
+    overflow: visible;
+  }
+
+  .tuloste-sivu,
+  .tuloste-virta {
+    box-shadow: none;
+    break-after: page;
+  }
+
+  .tuloste-virta {
+    width: auto;
+    min-height: 0;
+    padding: 0;
+  }
+
+  .tuloste-sivu:last-child,
+  .tuloste-virta:last-child {
+    break-after: auto;
+  }
+
+  .kortti-taulu th,
+  .ampujakortti .ruutu.pois,
+  .compak-kortti .tauko-rivi td {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+}
+
+/* --- Tallennetun pohjan numerolaput (Pohja.jsx; Slides-tuonti tai kuvapohja) --- */
+
+.tuloste-sivu.pohjasivu {
+  padding: 0;
+}
+
+.tuloste-sivu.pohjasivu.rinnakkain {
+  flex-direction: row;
+}
+
+.pohja-paikka {
+  position: relative;
+  overflow: hidden;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.pohja-paikka + .pohja-paikka::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  border-top: 0.5pt dashed #999;
+  z-index: 1;
+}
+
+.rinnakkain .pohja-paikka + .pohja-paikka::before {
+  right: auto;
+  bottom: 0;
+  border-top: none;
+  border-left: 0.5pt dashed #999;
+}
+
+.pohjalappu {
+  position: relative;
+  overflow: hidden;
+  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact;
+}
+
+.pohja-elementti {
+  position: absolute;
+  box-sizing: border-box;
+}
+
+img.pohja-elementti {
+  object-fit: fill;
+}
+
+.pohja-viiva {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+}
+
+.pohja-teksti {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+}
+
+.pohja-teksti p {
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
+
+/* Kuvapohjan muokkain */
+.pohja-muokkain {
+  margin-top: 12px;
+  border-top: 1px solid #e2e8f0;
+  padding-top: 12px;
+}
