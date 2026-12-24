@@ -4,6 +4,7 @@
 // pitää olla sama kuin taulukon (sija, nimi, sarja, seura, yhteensä, tuloksia, tila, kisojen pisteet ja mukana-merkit).
 import { normalisoiOtsikko, siisti } from './taulukko.js';
 import { isoPaiva } from './lue.js';
+import { asetukset as speksiAsetukset } from './jasenna.js';
 import { parsiRanking } from '../../src/utils/rankingTulokset.js';
 import { parseCsvRows } from '../../src/utils/csv.js';
 import { kisanValilehdet, rankingVuosi } from '../../api/_lib/tietokantaValilehdet.js';
@@ -131,6 +132,7 @@ export function jasennaRanking(kuva) {
   const kisatV = etsi(v, /^kisat$/i);
   const tuloksetV = etsi(v, /^tulokset$/i);
   const vuosi = String(rekisteri.alku || '').slice(0, 4);
+  const speksitV = etsi(v, /^kisanspeksit$/i);
   const rankingV = etsi(v, new RegExp(`^ranking_${vuosi}$`, 'i')) || etsi(v, /^ranking_\d{4}$/i);
   const { kisat, asetukset, huomiot: kisaHuomiot } = parsiRankingKisat(kisatV?.rivit || []);
   const { tulokset, huomiot: tulosHuomiot } = parsiRankingTulokset(tuloksetV?.rivit || [], new Set(kisat.map((k) => k.koodi)));
@@ -160,7 +162,8 @@ export function jasennaRanking(kuva) {
       joukkuekisa: false,
       tyyppi: 'RANKING',
       paikka: rekisteri.paikka || null,
-      asetukset
+      // KISANSPEKSIT (esim. KILPAILUNSTATUS) ja KISAT-välilehden säännöt; säännöt menevät edelle.
+      asetukset: { ...(speksitV ? speksiAsetukset(speksitV.rivit) : {}), ...asetukset }
     }
   };
 }
@@ -237,11 +240,18 @@ export async function lataaRanking(asiakas, malli, { korvaa = false } = {}) {
   try {
     const toinen = await asiakas.query('select id from kilpailu where sheet_id = $1 and id <> $2', [kilpailu.sheet_id, kilpailu.id]);
     if (toinen.rows[0]) throw new Error(`taulukko on jo kisalla ${toinen.rows[0].id}`);
+    // Sama id kisalla, joka ei ole ranking: ei muuteta rankingiksi (sen osallistujat ja tulokset jäisivät irralleen).
+    const olemassa = await asiakas.query('select tyyppi from kilpailu where id = $1', [kilpailu.id]);
+    if (olemassa.rows[0] && olemassa.rows[0].tyyppi !== 'RANKING') {
+      throw new Error(`id on tietokannassa kisalla, jonka tyyppi on ${olemassa.rows[0].tyyppi}: ei korvata rankingilla`);
+    }
     if (!korvaa) {
       const { rows: [m] } = await asiakas.query(`select
           (select count(*)::int from ranking_tulos where kilpailu_id = $1 and muokkaaja <> 'tuonti') as tulokset,
+          (select count(*)::int from ranking_kisa where kilpailu_id = $1 and muokkaaja <> 'tuonti') as kisat,
           (select count(*)::int from muutosloki where kilpailu_id = $1) as loki`, [kilpailu.id]);
-      const osat = [m.tulokset ? `${m.tulokset} tulosta muokattu` : '', m.loki ? `${m.loki} muutoslokin riviä` : ''].filter(Boolean);
+      const osat = [m.tulokset ? `${m.tulokset} tulosta muokattu` : '', m.kisat ? `${m.kisat} kisaa muokattu` : '',
+        m.loki ? `${m.loki} muutoslokin riviä` : ''].filter(Boolean);
       if (osat.length) throw new Error(`muokattu tietokannassa tuonnin jälkeen (${osat.join(', ')}): ei korvata ilman korvaa-valintaa`);
     }
     const sarakkeet = Object.keys(kilpailu);

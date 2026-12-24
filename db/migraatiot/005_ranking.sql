@@ -6,7 +6,7 @@
 
 -- Rankingin kisa. kilpailu_id = kausi (RANKING-kilpailu). viitetulos: voittajatulos käsin (EM/MM, voittaja ei suomalainen);
 -- laskettu voittajatulos on suurempi viitetuloksesta ja kisan parhaasta tuloksesta. *_kasin: osallistujamäärät käsin
--- (taulukon YHTEENVETO). lahde_kilpailu_id: tietokannan kisa, josta tulokset voidaan myöhemmin ottaa (tuonnissa tyhjä).
+-- (taulukon YHTEENVETO). muokkaaja: tuonti tai muokkaajan sähköposti (tuonti ei korvaa muokattua). lahde_kilpailu_id: tietokannan kisa, josta tulokset voidaan myöhemmin ottaa (tuonnissa tyhjä).
 create table ranking_kisa (
   kilpailu_id        text not null references kilpailu(id) on delete cascade,
   koodi              text not null check (koodi ~ '^[A-Za-z0-9_-]{1,50}$'),
@@ -24,6 +24,8 @@ create table ranking_kisa (
   ikamiehet_kasin    integer,
   lahde_kilpailu_id  text references kilpailu(id) on delete set null,
   jarjestys          integer not null,
+  muokkaaja          text not null default 'tuonti',
+  muokattu           timestamptz not null default now(),
   primary key (kilpailu_id, koodi)
 );
 

@@ -62,7 +62,10 @@ results, other results, tie-break competition) go to `kilpailu.asetukset` as `RA
 `LASKENTA` formulas), which builds the public `RANKING_vvvv` and `KISAT` tabs. The check builds `RANKING_vvvv` from the
 model, and after the load from the database, parses it with ScoringUI's own `parsiRanking` and compares every row with the
 sheet's `RANKING_vvvv` in order: rank, class, club, total, number of results, status, each competition's points and
-whether it counts. Rows with an unknown code, no score or a repeated score are skipped and listed (the sheet ignores them too).
+whether it counts. Rows with an unknown code, no score or a repeated score are skipped and listed (the sheet ignores them too). The
+ranking's `KISANSPEKSIT` keys (e.g. `KILPAILUNSTATUS`) are kept in `asetukset`. A re-import refuses a ranking edited in the
+database (a `ranking_kisa` or `ranking_tulos` row whose `muokkaaja` isn't `tuonti`, or change log rows) unless `korvaa` is
+set, and never turns a non-ranking competition with the same id into a ranking.
 
 The report (`raportti.js`) has registry ids, tab names, counts and sheet row numbers only, never names, because it goes
 to the Actions log and to a PR comment. The process exits with 1 when any competition has a difference.

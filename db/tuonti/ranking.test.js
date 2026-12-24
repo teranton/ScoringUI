@@ -107,4 +107,20 @@ test('lataus tietokantaan, julkiset välilehdet ja toisto', { skip: ohita }, asy
   await asiakas.query("update ranking_tulos set tulos = 99, muokkaaja = 'toimisto@example.invalid' where kilpailu_id = '2026_RT' and koodi = 'R1' and rivi = 4");
   await assert.rejects(() => lataaRanking(asiakas, malli), /muokattu tietokannassa/);
   await lataaRanking(asiakas, malli, { korvaa: true });
+  await asiakas.query("update ranking_kisa set viitetulos = 210, muokkaaja = 'toimisto@example.invalid' where kilpailu_id = '2026_RT' and koodi = 'EM'");
+  await assert.rejects(() => lataaRanking(asiakas, malli), /1 kisaa muokattu/);
+  await lataaRanking(asiakas, malli, { korvaa: true });
+
+  // Tavallista kisaa samalla id:llä ei muuteta rankingiksi.
+  await asiakas.query("insert into kilpailu (id, nimi, tyyppi) values ('2026_CX', 'Compak', 'COMPAK')");
+  const toinen = jasennaRanking({ ...kuva(), rekisteri: { ...kuva().rekisteri, id: '2026_CX', sheetId: 'ranking_testi_toinen_123' } });
+  await assert.rejects(() => lataaRanking(asiakas, toinen, { korvaa: true }), /tyyppi on COMPAK/);
+});
+
+test('KISANSPEKSIT-asetukset (KILPAILUNSTATUS) säilyvät rankingin asetuksissa', () => {
+  const k = kuva();
+  k.valilehdet.KISANSPEKSIT = [['Selite', 'Avain', 'Arvo'], ['Tila', 'KILPAILUNSTATUS', 'FINISHED']];
+  const malli = jasennaRanking(k);
+  assert.equal(malli.kilpailu.asetukset.KILPAILUNSTATUS, 'FINISHED');
+  assert.equal(malli.kilpailu.asetukset.RANKING_RATKAISEVA, 'A_SM');
 });
