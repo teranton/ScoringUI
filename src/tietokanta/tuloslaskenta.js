@@ -41,9 +41,10 @@ function paivaSarakkeittain(asemat, layoutit) {
   const layoutinPaiva = new Map((layoutit || []).map((l) => [Number(l.nro), Number(l.paiva) || 1]));
   const paiva = new Map();
   for (const a of asemat || []) {
-    const p = a.layout_nro != null && layoutinPaiva.has(Number(a.layout_nro))
+    // Aseman oma päivä ensin (vanhat Sporting/ESP-taulukot), sitten layoutin päivä, muuten 1.
+    const p = Number(a.paiva) || (a.layout_nro != null && layoutinPaiva.has(Number(a.layout_nro))
       ? layoutinPaiva.get(Number(a.layout_nro))
-      : 1;
+      : 1);
     paiva.set(Number(a.nro), p);
   }
   return paiva;
@@ -69,7 +70,7 @@ function vertaaLaskevasti(a, b) {
   return (b ?? 0) - (a ?? 0);
 }
 
-// data: { asemat:[{nro, layout_nro}], layoutit:[{nro, paiva}], osallistujat:[{id, numero, nimi, sarja, seura,
+// data: { asemat:[{nro, layout_nro, paiva}], layoutit:[{nro, paiva}], osallistujat:[{id, numero, nimi, sarja, seura,
 //   tila, tulostila, ratko1, ratko2, tulokset: {<asema_nro>: osumat}}], joukkueet:[{id, nimi, sarja, jarjestys,
 //   jasenet:[osallistuja_id, …]}] }
 export function laskeTulokset(data) {
