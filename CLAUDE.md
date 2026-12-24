@@ -110,6 +110,20 @@ timetables for competitions run on Google Sheets. Deployed on Vercel.
 - Tulokset lasketaan koodissa (`src/tietokanta/tuloslaskenta.js`, master-pohjan kaavojen säännöt).
 - Julkinen puoli: `NEON_LUKU=1` → `api/rekisteri.js` ja `api/kisa.js` lukevat tietokannan kisat ja muodostavat välilehdet
   taulukon muodossa (`api/_lib/tietokantaValilehdet.js`), joten näkymät eivät muutu.
+- Järjestäjien hallinta: oma sivu `hallinta.html` (`src/hallinta/`), käännetään omana ajonaan (`vite.hallinta.config.js`,
+  `npm run build` ajaa molemmat), joten julkisen sivun ja mobiilikirjauksen paketit eivät muutu; Tailwind ohittaa
+  `src/hallinta`:n julkisessa CSS:ssä (`src/index.css` `@source not`, yhteinen teema `src/teemaTyylit.css`). Näkymät
+  (`nakymat/`) korvaavat taulukon ja ScoringLibin valikot: luonti, asetukset, radat, osallistujat ja Suomisport-tuonti,
+  arvonta ja ryhmät, aikataulu, tulossyöttö (offline-jono `data/tulosjono.js`), ratkot, joukkueet, saapuminen,
+  mobiilikirjaus (koodit, vaihto-PIN:t, laitteiden tila, paperille, poistetut kiekot, nollaus; `logiikka/mobiili.js`,
+  koodit ja PIN:t allekirjoittaa palvelin), Kiti, käyttöoikeudet, muutosloki, sekä seurojen lyhenteet (`#/seurat`,
+  ScoringLibin lista `data/seuraluettelo.js`). Tiedot `data/varasto.js`: `VITE_HALLINTA_DATA=api` → `data/apiVarasto.js` (`api/hallinta.js`),
+  muuten `data/mallivarasto.js` (esimerkkikisat selaimen localStoragessa). ScoringLibistä siirretty logiikka on
+  `logiikka/` (kilpailuTyypit = KilpailuPohja.suunnittele, arvonta = Distributor, aikataulu = ryhmaAikataulu, tuonti =
+  SuomiSport, mobiili = Mobiilikirjaus, kiti = Kiti.js): pidä samat säännöt, kunnes taulukkoversio poistuu.
+- Kiti (`api/_lib/kiti.js`, `api/hallinta.js` `kitiTuomarit` / `kitiLahetys`): tunnukset `KITI_USERNAME`, `KITI_PASSWORD`
+  palvelimella. Tuomarikortit luetaan tuotannosta (`KITI_TUOMARIT_URL`), tulokset lähtevät oletuksena testipalveluun
+  (`KITI_TULOKSET_URL`, oletus kiti-testi); tuotantoon lähettäminen on Teron päätös. Muita osoitteita ei hyväksytä.
 - Mobiilikirjaus ja ilmoittautumislomake tietokantakisoissa: `api/kirjaus.js` käyttää Sheets-kutsujen sijaan
   `api/_lib/kirjausTietokanta.js`:ää (laitteiden välilehdet taulussa `kirjaus_valilehti`, muistitaulukko
   `api/_lib/muistiTaulukko.js` sama kuin simulaattorissa), ja `api/ilmoittaudu.js` kirjoittaa `ilmoittautuminen`-tauluun.

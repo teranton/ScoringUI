@@ -1,0 +1,3 @@
+/* Hallinnan tyylit: Tailwind hallinnan omista tiedostoista ja julkisen sovelluksen teema. */
+@import "tailwindcss" source("../");
+@import "../teemaTyylit.css";

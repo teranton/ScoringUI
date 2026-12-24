@@ -60,3 +60,14 @@ export async function transaktio(fn) {
     asiakas.release();
   }
 }
+
+// Tapahtuman asiakkaan kysely-funktio (sql, parametrit) → rivit. Yksi asiakas ajaa yhden kyselyn kerrallaan
+// (pg@9 hylkää rinnakkaiset), joten kyselyt jonoutuvat, vaikka kutsuja käyttäisi Promise.all-kutsua (lueKisa).
+export function asiakkaanKysyja(db) {
+  let jono = Promise.resolve();
+  return (sql, parametrit = []) => {
+    const tulos = jono.then(() => db.query(sql, parametrit)).then((r) => r.rows);
+    jono = tulos.catch(() => {});
+    return tulos;
+  };
+}
