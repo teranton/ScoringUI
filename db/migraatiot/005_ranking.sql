@@ -31,7 +31,7 @@ create table ranking_kisa (
 -- ovat hänen ensimmäisen rivinsä arvot, ja tasapisteissä järjestys ratkeaa ensimmäisen rivin mukaan.
 create table ranking_tulos (
   id            bigint generated always as identity primary key,
-  kilpailu_id   text not null,
+  kilpailu_id   text not null references kilpailu(id) on delete cascade,
   koodi         text not null,
   nimi          text not null,
   sarja         text,

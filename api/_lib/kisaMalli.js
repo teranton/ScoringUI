@@ -60,7 +60,7 @@ export async function lueKisa(kysy, tunnus, { yksityinen = false } = {}) {
     materiaalit
   };
 
-  // Kauden ranking (004_ranking.sql): rankingin kisat ja tulosrivit. Julkisia, kuten taulukon TULOKSET-välilehti.
+  // Kauden ranking (005_ranking.sql): rankingin kisat ja tulosrivit. Julkisia, kuten taulukon TULOKSET-välilehti.
   if (kilpailu.tyyppi === 'RANKING') {
     const [rankingKisat, rankingTulokset] = await Promise.all([
       kysy(`select koodi, nimi, laji, taso, sm_ryhma, kiekot, paikka, jarjestaja, to_char(paiva, 'YYYY-MM-DD') as paiva,

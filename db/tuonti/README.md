@@ -54,7 +54,7 @@ again: every row must match. Mobile tabs (`MOBIILI Rata N`, `MOBIILI Layout N`, 
 Each station's day comes from the sheet's day columns (LA/SU …)
 and goes to `asema.paiva` (migration 002), so day results also work for Sporting / ESP, whose stations have no layout.
 
-Season ranking (`ranking.js`, migration `004_ranking.sql`): the ranking sheet's input tabs become `ranking_kisa` (`KISAT`: code,
+Season ranking (`ranking.js`, migration `005_ranking.sql`): the ranking sheet's input tabs become `ranking_kisa` (`KISAT`: code,
 name, discipline, level, SM group `K`, targets, place, organiser, date, manual winner score, manual class counts) and
 `ranking_tulos` (`TULOKSET`: code, name, class, club, score, sheet row); the three settings beside `KISAT` (mandatory SM
 results, other results, tie-break competition) go to `kilpailu.asetukset` as `RANKING_SM_PAKOLLISET`, `RANKING_MUUT` and

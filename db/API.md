@@ -47,7 +47,7 @@ Skeema: `db/migraatiot/001_perusrakenne.sql` (kommentit taulujen kohdalla). Muut
 }
 ```
 
-Kauden ranking (`tyyppi` = `RANKING`, 004) lisää malliin:
+Kauden ranking (`tyyppi` = `RANKING`, `005_ranking.sql`: taulut `ranking_kisa` (taulukon KISAT, avain `(kilpailu_id, koodi)`) ja `ranking_tulos` (TULOKSET, viittaa kisaan ja `kilpailu`un, `muokkaaja` kuten `tulos`)) lisää malliin:
 
 ```js
   ranking: {

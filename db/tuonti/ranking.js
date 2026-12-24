@@ -1,5 +1,5 @@
 // Kauden rankingin tuonti (rekisterin H = RANKING): ranking-taulukon syötevälilehdet KISAT ja TULOKSET tietokannan
-// tauluihin ranking_kisa ja ranking_tulos (db/migraatiot/004_ranking.sql). Taulukon oma RANKING_vvvv-välilehti on
+// tauluihin ranking_kisa ja ranking_tulos (db/migraatiot/005_ranking.sql). Taulukon oma RANKING_vvvv-välilehti on
 // vertailukohta: tietokannasta muodostettu välilehti luetaan ScoringUI:n omalla jäsennyksellä (parsiRanking) ja sen
 // pitää olla sama kuin taulukon (sija, nimi, sarja, seura, yhteensä, tuloksia, tila, kisojen pisteet ja mukana-merkit).
 import { normalisoiOtsikko, siisti } from './taulukko.js';

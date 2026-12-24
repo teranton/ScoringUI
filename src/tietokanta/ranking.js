@@ -1,4 +1,4 @@
-// Kauden rankingin laskenta tietokannan datasta (004_ranking.sql). Toistaa ranking-taulukon LASKENTA-välilehden kaavat:
+// Kauden rankingin laskenta tietokannan datasta (005_ranking.sql). Toistaa ranking-taulukon LASKENTA-välilehden kaavat:
 //
 // - Ampujat kauden tulosrivien järjestyksessä (ensimmäinen esiintyminen); sarja ja seura ensimmäiseltä riviltä.
 // - Kisan tulos = ampujan ensimmäinen tulos siinä kisassa (tulos > 0). Voittajatulos = suurempi kisan viitetuloksesta
