@@ -151,7 +151,7 @@ test('tarkistus tietokantaa vastaan', () => {
   assert.deepEqual(v.virheet.map((x) => x.rivi), [4]);
 });
 
-test('rekisteri ja valinta: ranking, testi ja tulevat jätetään pois', () => {
+test('rekisteri ja valinta: päättynyt ranking tuodaan, testi ja tulevat jätetään pois', () => {
   const kisat = parsiRekisteri([
     ['Kisa-ID', 'Kisan nimi'],
     ['2025_1', 'A', '2025-08-31', '', 'id1'],
@@ -161,7 +161,7 @@ test('rekisteri ja valinta: ranking, testi ja tulevat jätetään pois', () => {
     ['2026_21', 'Ilman taulukkoa', '2026-01-01', '', '']
   ]);
   assert.equal(kisat.length, 4);
-  assert.deepEqual(valitseTuotavat(kisat, { tanaan: '2026-12-24' }).map((k) => k.id), ['2025_1']);
+  assert.deepEqual(valitseTuotavat(kisat, { tanaan: '2026-12-24' }).map((k) => k.id), ['2025_1', '2026_R']);
   assert.deepEqual(valitseTuotavat(kisat, { idt: ['2026_20'] }).map((k) => k.id), ['2026_20']);
 });
 

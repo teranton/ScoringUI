@@ -60,6 +60,20 @@ export async function lueKisa(kysy, tunnus, { yksityinen = false } = {}) {
     materiaalit
   };
 
+  // Kauden ranking (004_ranking.sql): rankingin kisat ja tulosrivit. Julkisia, kuten taulukon TULOKSET-välilehti.
+  if (kilpailu.tyyppi === 'RANKING') {
+    const [rankingKisat, rankingTulokset] = await Promise.all([
+      kysy(`select koodi, nimi, laji, taso, sm_ryhma, kiekot, paikka, jarjestaja, to_char(paiva, 'YYYY-MM-DD') as paiva,
+              viitetulos, naiset_kasin, nuoret_kasin, ikamiehet_kasin, lahde_kilpailu_id, jarjestys
+            from ranking_kisa where kilpailu_id = $1 order by jarjestys, koodi`, [id]),
+      kysy(`select id, koodi, nimi, sarja, seura, tulos, rivi from ranking_tulos where kilpailu_id = $1 order by rivi, id`, [id])
+    ]);
+    malli.ranking = {
+      kisat: rankingKisat.map((k) => ({ ...k, viitetulos: k.viitetulos === null ? null : Number(k.viitetulos) })),
+      tulokset: rankingTulokset.map((t) => ({ ...t, tulos: Number(t.tulos) }))
+    };
+  }
+
   // Julkinen: pääsivulle siirtämättömät ilmoittautumiset (nimi, sarja, seura, varasija), kuten ILMOITTAUTUMISET-välilehti.
   if (!yksityinen) {
     malli.julkisetIlmoittautumiset = await kysy(`select nimi, sarja, seura, varasija, siirretty from ilmoittautuminen

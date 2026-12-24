@@ -20,7 +20,7 @@ export function muodostaRaportti(tulokset, { luku = null } = {}) {
     if (lataus?.virhe) kantaTila = `virhe: ${lataus.virhe}`;
     else if (kanta) {
       const lisat = kanta.aikataulu ? `, aikataulu ${kanta.aikataulu.rivit}, mobiili ${kanta.aikataulu.mobiili}` : '';
-      kantaTila = kanta.ok ? `ok (${kanta.tasmaa}, ${kanta.sijaKentta === 'sarjaSija' ? 'sarjasijat' : 'sijat'} ${kanta.sijatTasmaa}${lisat})` : `${kanta.virheet.length} eroa`;
+      kantaTila = kanta.ok && kanta.ranking ? `ok (ranking ${kanta.tasmaa})` : kanta.ok ? `ok (${kanta.tasmaa}, ${kanta.sijaKentta === 'sarjaSija' ? 'sarjasijat' : 'sijat'} ${kanta.sijatTasmaa}${lisat})` : `${kanta.virheet.length} eroa`;
     }
     rivit.push(`| ${solu(malli.kilpailu.rekisteriId)} ${solu(malli.kilpailu.nimi)} | ${solu(malli.kilpailu.laji || '?')} | ${solu(malli.lahde.paavalilehti || '–')} | ${solu(malli.lahde.tulosvalilehti || '–')} | ${l.osallistujia} | ${l.tuloksellisia} | ${l.tasmaa}/${l.viitteessa} | ${tarkistus.virheet.length} | ${solu(kantaTila)} |`);
   }

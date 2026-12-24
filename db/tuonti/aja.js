@@ -13,6 +13,7 @@ import { haeRekisteri, haeTilannekuva, luoGooglePyynto, valitseTuotavat } from '
 import { jasennaKilpailu } from './jasenna.js';
 import { tarkistaMalli, vertaaTietokantaan, vertaaAikatauluun } from './tarkista.js';
 import { muodostaRaportti } from './raportti.js';
+import { jasennaRanking, tarkistaRanking } from './ranking.js';
 
 function valinnat(argv) {
   const tulos = { komento: argv[0], hakemisto: 'db/tuonti/data', kisat: null, kaikki: false, raportti: null, korvaa: false };
@@ -66,9 +67,10 @@ async function tarkista(v) {
   }
   for (const kuva of await tilannekuvat(v.hakemisto)) {
     if (rajaus && !rajaus.includes(kuva.rekisteri?.id) && !rajaus.includes(kuva.sheetId)) continue;
-    const malli = jasennaKilpailu(kuva);
+    const ranking = kuva.rekisteri?.tyyppi === 'RANKING';
+    const malli = ranking ? jasennaRanking(kuva) : jasennaKilpailu(kuva);
     await writeFile(tiedosto(v.hakemisto, malli.kilpailu.rekisteriId || malli.lahde.sheetId, '.malli.json'), JSON.stringify(malli));
-    tulokset.push({ malli, tarkistus: tarkistaMalli(malli) });
+    tulokset.push({ malli, tarkistus: ranking ? tarkistaRanking(malli) : tarkistaMalli(malli) });
   }
   return tulokset;
 }
@@ -76,10 +78,16 @@ async function tarkista(v) {
 async function lataa(v, tulokset) {
   if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL puuttuu');
   const { lataaKilpailu, lueTulokset, lueAikataulut, avaaYhteys } = await import('./lataa.js');
+  const { lataaRanking, vertaaRankingTietokantaan } = await import('./ranking.js');
   const yhteys = await avaaYhteys(process.env.DATABASE_URL);
   try {
     for (const t of tulokset) {
       try {
+        if (t.malli.kilpailu.tyyppi === 'RANKING') {
+          t.lataus = await lataaRanking(yhteys, t.malli, { korvaa: v.korvaa });
+          t.kanta = await vertaaRankingTietokantaan(yhteys, t.malli, t.lataus.kilpailuId);
+          continue;
+        }
         t.lataus = await lataaKilpailu(yhteys, t.malli, { korvaa: v.korvaa });
         t.tarkistus.huomiot.push(...t.lataus.varoitukset);
         t.kanta = vertaaTietokantaan(t.malli, await lueTulokset(yhteys, t.lataus.kilpailuId));
