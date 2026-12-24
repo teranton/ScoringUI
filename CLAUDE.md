@@ -110,6 +110,15 @@ timetables for competitions run on Google Sheets. Deployed on Vercel.
 - Tulokset lasketaan koodissa (`src/tietokanta/tuloslaskenta.js`, master-pohjan kaavojen säännöt).
 - Julkinen puoli: `NEON_LUKU=1` → `api/rekisteri.js` ja `api/kisa.js` lukevat tietokannan kisat ja muodostavat välilehdet
   taulukon muodossa (`api/_lib/tietokantaValilehdet.js`), joten näkymät eivät muutu.
+- Järjestäjien hallinta: oma sivu `hallinta.html` (`src/hallinta/`), käännetään omana ajonaan (`vite.hallinta.config.js`,
+  `npm run build` ajaa molemmat), joten julkisen sivun ja mobiilikirjauksen paketit eivät muutu; Tailwind ohittaa
+  `src/hallinta`:n julkisessa CSS:ssä (`src/index.css` `@source not`, yhteinen teema `src/teemaTyylit.css`). Näkymät
+  (`nakymat/`) korvaavat taulukon ja ScoringLibin valikot: luonti, asetukset, radat, osallistujat ja Suomisport-tuonti,
+  arvonta ja ryhmät, aikataulu, tulossyöttö (offline-jono `data/tulosjono.js`), ratkot, joukkueet, saapuminen,
+  käyttöoikeudet, muutosloki. Tiedot `data/varasto.js`: `VITE_HALLINTA_DATA=api` → `data/apiVarasto.js` (`api/hallinta.js`),
+  muuten `data/mallivarasto.js` (esimerkkikisat selaimen localStoragessa). ScoringLibistä siirretty logiikka on
+  `logiikka/` (kilpailuTyypit = KilpailuPohja.suunnittele, arvonta = Distributor, aikataulu = ryhmaAikataulu, tuonti =
+  SuomiSport): pidä samat säännöt, kunnes taulukkoversio poistuu.
 - Tietokantatestit tarvitsevat `TEST_DATABASE_URL`:n (CI:ssä Postgres-palvelu; paikallisesti ilman sitä ne ohitetaan).
 
 ## Commands

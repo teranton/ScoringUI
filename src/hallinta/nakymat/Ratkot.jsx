@@ -3,31 +3,20 @@
 // tasatulokset, jotka ovat palkintosijoilla (RATKO_PALKINTO_SIJA), ja tulosjärjestyksen sarjoittain.
 import { useMemo, useState } from 'react';
 import { Button } from '../../components/ui/button';
-import { ratkottavat, sijoita, asemiaAmmuttu } from '../logiikka/tulokset.js';
+import { ratkottavat, sarjanTulokset, asemiaAmmuttu, tulosData } from '../logiikka/tulokset.js';
 import { Merkki, Paneeli, Sivu, Viesti } from '../komponentit/Yhteiset.jsx';
 import { pieniKentta, thLuokka, tdLuokka, useToiminto } from '../komponentit/apu.js';
 
-function ampujatTuloksin(kisa) {
-  return kisa.osallistujat.map((o) => {
-    const tulokset = {};
-    for (const a of kisa.asemat) {
-      const t = kisa.tulokset[`${o.id}:${a.nro}`];
-      if (t && t.osumat !== null && t.osumat !== undefined) tulokset[a.nro] = t.osumat;
-    }
-    return { ...o, tulokset, ...(kisa.ratkot[o.id] || {}) };
-  });
-}
-
 function RatkoRivi({ ampuja, onTallenna, kiireinen }) {
-  const [r1, setR1] = useState(ampuja.ratko1 ?? '');
-  const [r2, setR2] = useState(ampuja.ratko2 ?? '');
-  const muuttui = String(r1) !== String(ampuja.ratko1 ?? '') || String(r2) !== String(ampuja.ratko2 ?? '');
+  const [r1, setR1] = useState(ampuja.ratko1Arvo ?? '');
+  const [r2, setR2] = useState(ampuja.ratko2Arvo ?? '');
+  const muuttui = String(r1) !== String(ampuja.ratko1Arvo ?? '') || String(r2) !== String(ampuja.ratko2Arvo ?? '');
   const luku = (v) => (String(v).trim() === '' ? null : Number(v));
   return (
     <tr className="border-t border-[hsl(var(--border))]">
       <td className={tdLuokka}>{ampuja.numero}</td>
       <td className={tdLuokka}>{ampuja.nimi}</td>
-      <td className={`${tdLuokka} text-right tabular-nums`}>{ampuja.yhteensa}</td>
+      <td className={`${tdLuokka} text-right tabular-nums`}>{ampuja.tulos}</td>
       <td className={tdLuokka}><input aria-label={`${ampuja.nimi} ratko 1`} className={`${pieniKentta} w-16`} inputMode="numeric" value={r1} onChange={(e) => setR1(e.target.value.replace(/\D/g, ''))} /></td>
       <td className={tdLuokka}><input aria-label={`${ampuja.nimi} ratko 2`} className={`${pieniKentta} w-16`} inputMode="numeric" value={r2} onChange={(e) => setR2(e.target.value.replace(/\D/g, ''))} /></td>
       <td className={tdLuokka}>{muuttui ? <Button size="sm" disabled={kiireinen} onClick={() => onTallenna(ampuja.id, { ratko1: luku(r1), ratko2: luku(r2) })}>Tallenna</Button> : null}</td>
@@ -37,13 +26,12 @@ function RatkoRivi({ ampuja, onTallenna, kiireinen }) {
 
 export default function Ratkot({ varasto, kisa, setKisa }) {
   const { kiireinen, virhe, aja } = useToiminto();
-  const asemat = kisa.asemat.map((a) => a.nro);
-  const ampujat = useMemo(() => ampujatTuloksin(kisa), [kisa]);
   const palkintoSija = parseInt(kisa.kilpailu.asetukset.RATKO_PALKINTO_SIJA, 10) || 3;
-  const avoimet = ratkottavat(ampujat, asemat, { palkintoSija });
-  const sarjat = [...new Set(ampujat.filter((a) => !a.peruttu).map((a) => a.sarja).filter(Boolean))].sort();
+  const avoimet = useMemo(() => ratkottavat(kisa, { palkintoSija }), [kisa, palkintoSija]);
+  const mukana = kisa.osallistujat.filter((a) => !a.peruttu);
+  const sarjat = [...new Set(mukana.map((a) => a.sarja).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'fi'));
   const [sarja, setSarja] = useState(sarjat[0] || '');
-  const keskeneraisia = ampujat.filter((a) => !a.peruttu && asemiaAmmuttu(a.tulokset) < asemat.length).length;
+  const keskeneraisia = useMemo(() => tulosData(kisa).osallistujat.filter((a) => a.tila !== 'PERUTTU' && asemiaAmmuttu(a.tulokset) < kisa.asemat.length).length, [kisa]);
 
   const tallenna = (oid, ratko) => aja(async () => {
     const r = await varasto.tallennaRatko(kisa.kilpailu.id, oid, ratko);
@@ -57,10 +45,10 @@ export default function Ratkot({ varasto, kisa, setKisa }) {
       <Paneeli otsikko={avoimet.length ? `Ratkaisemattomat tasatulokset (${avoimet.length})` : 'Ratkaisemattomat tasatulokset'}>
         {!avoimet.length ? <p className="text-sm text-[hsl(var(--muted-foreground))]">Palkintosijoilla ei ole tasatuloksia.</p> : avoimet.map((t) => (
           <div key={`${t.sarja}-${t.sija}`} className="mb-4">
-            <p className="mb-1 text-sm font-medium">Sarja {t.sarja}, sija {t.sija}: {t.ampujat.length} ampujaa tuloksella {t.ampujat[0].yhteensa}</p>
+            <p className="mb-1 text-sm font-medium">Sarja {t.sarja}, sija {t.sija}: {t.ampujat.length} ampujaa tuloksella {t.ampujat[0].tulos}</p>
             <table className="text-sm">
               <thead><tr>{['Nro', 'Nimi', 'Tulos', 'Ratko 1', 'Ratko 2', ''].map((h) => <th key={h} className={thLuokka}>{h}</th>)}</tr></thead>
-              <tbody>{t.ampujat.map((a) => <RatkoRivi key={`${a.id}-${a.ratko1}-${a.ratko2}`} ampuja={a} onTallenna={tallenna} kiireinen={kiireinen} />)}</tbody>
+              <tbody>{t.ampujat.map((a) => <RatkoRivi key={`${a.id}-${a.ratko1Arvo}-${a.ratko2Arvo}`} ampuja={a} onTallenna={tallenna} kiireinen={kiireinen} />)}</tbody>
             </table>
           </div>
         ))}
@@ -71,15 +59,15 @@ export default function Ratkot({ varasto, kisa, setKisa }) {
           <table className="text-sm">
             <thead><tr>{['Sija', 'Nro', 'Nimi', 'Seura', 'Tulos', 'Ratko', ''].map((h) => <th key={h} className={thLuokka}>{h}</th>)}</tr></thead>
             <tbody>
-              {sijoita(ampujat.filter((a) => a.sarja === sarja), asemat).map((a) => (
+              {sarjanTulokset(kisa, sarja).map((a) => (
                 <tr key={a.id} className="border-t border-[hsl(var(--border))]">
-                  <td className={`${tdLuokka} tabular-nums`}>{a.sija}</td>
+                  <td className={`${tdLuokka} tabular-nums`}>{a.sarjaSija}</td>
                   <td className={tdLuokka}>{a.numero}</td>
                   <td className={tdLuokka}>{a.nimi}</td>
                   <td className={tdLuokka}>{a.seura}</td>
-                  <td className={`${tdLuokka} text-right font-semibold tabular-nums`}>{a.yhteensa}</td>
-                  <td className={tdLuokka}>{[a.ratko1, a.ratko2].filter((v) => v !== null && v !== undefined).join(' / ')}</td>
-                  <td className={tdLuokka}>{a.tasan && a.sija <= palkintoSija ? <Merkki vari="keltainen">Ratkottava</Merkki> : null}</td>
+                  <td className={`${tdLuokka} text-right font-semibold tabular-nums`}>{a.tulos}</td>
+                  <td className={tdLuokka}>{[a.ratko1Arvo, a.ratko2Arvo].filter((v) => v !== null && v !== undefined).join(' / ')}</td>
+                  <td className={tdLuokka}>{a.tasan && a.sarjaSija <= palkintoSija ? <Merkki vari="keltainen">Ratkottava</Merkki> : null}</td>
                 </tr>
               ))}
             </tbody>

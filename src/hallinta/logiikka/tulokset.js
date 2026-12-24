@@ -1,66 +1,57 @@
 // src/hallinta/logiikka/tulokset.js
-// Tulosten laskenta hallinnan näkymiin: yhteistulos, sijat ja ratkaisemattomat tasatulokset.
-// Säännöt kuten master-pohjan Tulokset Y -kaavoissa: sija = parempi yhteistulos, sitten Ratko1, sitten Ratko2;
-// järjestys tasatuloksissa viimeisistä asemista taaksepäin (countback), sitten numero.
-// Tietokantahaara tuo yhteisen tulosmoduulin; tämä korvataan sillä, kun se on integraatiohaarassa.
+// Tulokset hallinnan näkymiin. Sijat ja järjestys tulevat yhteisestä tulosmoduulista
+// (src/tietokanta/tuloslaskenta.js, master-pohjan kaavojen säännöt), jotta hallinta näyttää samat sijat kuin
+// julkinen puoli. Tässä vain muunnos näkymien mallista ja palkintosijojen tasatulosten haku.
+
+import { laskeTulokset } from '../../tietokanta/tuloslaskenta.js';
 
 /** Ampujan yhteistulos asemista; `tulokset` = { asemaNro: osumat }. Tyhjä asema ei ole nolla. */
 export function yhteistulos(tulokset) {
-  return Object.values(tulokset || {}).reduce((s, v) => s + (Number.isFinite(Number(v)) && v !== '' && v !== null ? Number(v) : 0), 0);
+  return Object.values(tulokset || {}).reduce((s, v) => s + (v !== '' && v !== null && Number.isFinite(Number(v)) ? Number(v) : 0), 0);
 }
 
 export function asemiaAmmuttu(tulokset) {
   return Object.values(tulokset || {}).filter((v) => v !== '' && v !== null && v !== undefined).length;
 }
 
-function luku(v) {
-  return v === '' || v === null || v === undefined ? -1 : Number(v);
-}
-
-/**
- * Sijoittaa ampujat. `asemat` = asemanumerot järjestyksessä.
- * @param {Array<{id, numero, sarja, tulokset, ratko1?, ratko2?, peruttu?}>} ampujat
- * @returns {Array<{...ampuja, yhteensa, sija, tasan: boolean}>}
- */
-export function sijoita(ampujat, asemat) {
-  const mukana = ampujat.filter((a) => !a.peruttu).map((a) => ({ ...a, yhteensa: yhteistulos(a.tulokset) }));
-  const takaperin = asemat.slice().reverse();
-  mukana.sort((a, b) => b.yhteensa - a.yhteensa
-    || luku(b.ratko1) - luku(a.ratko1)
-    || luku(b.ratko2) - luku(a.ratko2)
-    || takaperin.reduce((ero, nro) => ero || (luku(b.tulokset?.[nro]) - luku(a.tulokset?.[nro])), 0)
-    || (a.numero || 0) - (b.numero || 0));
-  const avain = (a) => `${a.yhteensa}|${luku(a.ratko1)}|${luku(a.ratko2)}`;
-  const maarat = new Map();
-  for (const a of mukana) maarat.set(avain(a), (maarat.get(avain(a)) || 0) + 1);
-  let edellinen = null;
-  let sija = 0;
-  return mukana.map((a, i) => {
-    if (avain(a) !== edellinen) sija = i + 1;
-    edellinen = avain(a);
-    return { ...a, sija, tasan: maarat.get(avain(a)) > 1 };
-  });
-}
-
-/**
- * Tasatulokset, jotka pitää ratkoa: sarjoittain ja yhteisesti ne ryhmät, joiden sija on palkintosijoilla
- * (RATKO_PALKINTO_SIJA, oletus 3) ja joissa on useampi ampuja samalla sijalla.
- * @returns {Array<{ sarja: string, sija: number, ampujat: Array }>}
- */
-export function ratkottavat(ampujat, asemat, { palkintoSija = 3, sarjat = null, yhteinen = false } = {}) {
-  const ryhmat = [];
-  const kasittele = (nimi, joukko) => {
-    const sijat = sijoita(joukko, asemat);
-    const sijoittain = new Map();
-    for (const a of sijat) {
-      if (a.sija > palkintoSija || !a.tasan) continue;
-      if (!sijoittain.has(a.sija)) sijoittain.set(a.sija, []);
-      sijoittain.get(a.sija).push(a);
-    }
-    for (const [sija, lista] of sijoittain) ryhmat.push({ sarja: nimi, sija, ampujat: lista });
+/** Näkymien kisa (tulokset avaimella "osallistuja:asema") tulosmoduulin muotoon. */
+export function tulosData(kisa) {
+  return {
+    asemat: kisa.asemat.map((a) => ({ nro: a.nro, layout_nro: a.layoutNro })),
+    layoutit: kisa.layoutit,
+    osallistujat: kisa.osallistujat.map((o) => {
+      const tulokset = {};
+      for (const a of kisa.asemat) {
+        const t = kisa.tulokset[`${o.id}:${a.nro}`];
+        if (t && t.osumat !== null && t.osumat !== undefined) tulokset[a.nro] = t.osumat;
+      }
+      return { ...o, tila: o.peruttu ? 'PERUTTU' : 'MUKANA', tulokset, ...(kisa.ratkot?.[o.id] || {}) };
+    }),
+    joukkueet: kisa.joukkueet
   };
-  const kaikkiSarjat = sarjat || [...new Set(ampujat.map((a) => a.sarja).filter(Boolean))].sort();
-  for (const s of kaikkiSarjat) kasittele(s, ampujat.filter((a) => a.sarja === s));
-  if (yhteinen) kasittele('Yhteinen', ampujat);
-  return ryhmat;
+}
+
+/** Sarjan tulosjärjestys: rivit { id, numero, nimi, seura, sarja, tulos, sarjaSija, ratko1Arvo, ratko2Arvo, tasan }. */
+export function sarjanTulokset(kisa, sarja) {
+  const { sarjoittain } = laskeTulokset(tulosData(kisa));
+  const omat = sarjoittain.filter((r) => r.sarja === sarja);
+  const maarat = new Map();
+  for (const r of omat) maarat.set(r.sarjaSija, (maarat.get(r.sarjaSija) || 0) + 1);
+  return omat.map((r) => ({ ...r, tasan: maarat.get(r.sarjaSija) > 1 }));
+}
+
+/**
+ * Tasatulokset, jotka pitää ratkoa: sarjoittain ne sijat (≤ RATKO_PALKINTO_SIJA), joilla on useampi ampuja.
+ * @returns {Array<{ sarja, sija, ampujat: Array }>}
+ */
+export function ratkottavat(kisa, { palkintoSija = 3 } = {}) {
+  const { sarjoittain } = laskeTulokset(tulosData(kisa));
+  const ryhmat = new Map();
+  for (const r of sarjoittain) {
+    if (r.sarjaSija > palkintoSija) continue;
+    const avain = `${r.sarja}\u0000${r.sarjaSija}`;
+    if (!ryhmat.has(avain)) ryhmat.set(avain, { sarja: r.sarja, sija: r.sarjaSija, ampujat: [] });
+    ryhmat.get(avain).ampujat.push(r);
+  }
+  return [...ryhmat.values()].filter((g) => g.ampujat.length > 1);
 }

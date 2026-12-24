@@ -6,7 +6,7 @@ import { arvoJarjestys, seuraParit, jaaRyhmiin } from './arvonta.js';
 import { ryhmaAikataulu, aikataulunPaikat, compakLinja, paivienNimet } from './aikataulu.js';
 import { siistiNimi, nimienMuoto, nimiAvain } from './nimet.js';
 import { jasennaIlmoittautumiset, erotin } from './tuonti.js';
-import { sijoita, ratkottavat } from './tulokset.js';
+import { sarjanTulokset, ratkottavat } from './tulokset.js';
 import { kassa, maksettuEnnakkoon, saapumisenTila } from './saapuminen.js';
 import { saa } from './oikeudet.js';
 import { joukkueidenVirheet } from './joukkueet.js';
@@ -115,21 +115,26 @@ test('Suomisport-tuonti: otsikot, seuran lyhenne ja jo tuodut', () => {
   assert.deepEqual(jasennaIlmoittautumiset('a,b\n1,2').puuttuvat.length, 2);
 });
 
-test('sijat: Ratko1 ja Ratko2 erottavat, countback vain järjestää', () => {
-  const asemat = [1, 2];
-  const ampujat = [
-    { id: 'a', numero: 1, sarja: 'Y', tulokset: { 1: 20, 2: 24 } },
-    { id: 'b', numero: 2, sarja: 'Y', tulokset: { 1: 24, 2: 20 } },
-    { id: 'c', numero: 3, sarja: 'Y', tulokset: { 1: 22, 2: 22 }, ratko1: 5 },
-    { id: 'd', numero: 4, sarja: 'Y', tulokset: { 1: 10, 2: 10 } },
-    { id: 'e', numero: 5, sarja: 'Y', tulokset: { 1: 25, 2: 25 }, peruttu: true }
-  ];
-  const s = sijoita(ampujat, asemat);
-  assert.deepEqual(s.map((a) => [a.id, a.sija]), [['c', 1], ['a', 2], ['b', 2], ['d', 4]]);
-  const r = ratkottavat(ampujat, asemat, { palkintoSija: 3 });
+test('ratkottavat: Ratko1 erottaa, countback ei; peruttu ei mukana', () => {
+  const kisa = {
+    layoutit: [{ nro: 1, paiva: 1 }], asemat: [{ nro: 1, layoutNro: 1 }, { nro: 2, layoutNro: 1 }],
+    osallistujat: [
+      { id: 'a', numero: 1, nimi: 'A A', sarja: 'Y' }, { id: 'b', numero: 2, nimi: 'B B', sarja: 'Y' },
+      { id: 'c', numero: 3, nimi: 'C C', sarja: 'Y' }, { id: 'd', numero: 4, nimi: 'D D', sarja: 'Y' },
+      { id: 'e', numero: 5, nimi: 'E E', sarja: 'Y', peruttu: true }
+    ],
+    tulokset: {
+      'a:1': { osumat: 20 }, 'a:2': { osumat: 24 }, 'b:1': { osumat: 24 }, 'b:2': { osumat: 20 },
+      'c:1': { osumat: 22 }, 'c:2': { osumat: 22 }, 'd:1': { osumat: 10 }, 'd:2': { osumat: 10 }, 'e:1': { osumat: 25 }, 'e:2': { osumat: 25 }
+    },
+    ratkot: { c: { ratko1: 5, ratko2: null } },
+    joukkueet: []
+  };
+  assert.deepEqual(sarjanTulokset(kisa, 'Y').map((a) => [a.id, a.sarjaSija]), [['c', 1], ['a', 2], ['b', 2], ['d', 4]]);
+  const r = ratkottavat(kisa, { palkintoSija: 3 });
   assert.equal(r.length, 1);
-  assert.deepEqual(r[0].ampujat.map((a) => a.id), ['a', 'b']);
-  assert.equal(ratkottavat(ampujat, asemat, { palkintoSija: 1 }).length, 0);
+  assert.deepEqual(r[0].ampujat.map((a) => a.id).sort(), ['a', 'b']);
+  assert.equal(ratkottavat(kisa, { palkintoSija: 1 }).length, 0);
 });
 
 test('saapuminen ja kassa', () => {
