@@ -57,7 +57,7 @@ jobs:
             LATAA="$(node -p "Boolean(require('./db/tuonti/ajo.json').lataa)")"
           fi
           # Tunnukset menevät komentoriville: vain kirjaimet, numerot, _ - ja pilkku.
-          if ! printf '%s' "$KISAT" | grep -Eq '^[A-Za-z0-9_,-]*$'; then
+          if ! [[ "$KISAT" =~ ^[A-Za-z0-9_,-]*$ ]]; then
             echo "::error::kisat: sallittuja ovat A-Z, 0-9, _, - ja pilkku"
             exit 1
           fi
