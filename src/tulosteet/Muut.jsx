@@ -1,5 +1,5 @@
 // Numerolaput ja palkintojakolista.
-import { kisanPaivat } from './malli.js';
+import { kisanPaivat, sijaArvo } from './malli.js';
 
 // Numerolappu: iso lähtönumero, nimi, sarja ja seura; punainen palkki ylhäällä, kun sarja ei tuomaroi
 // (Bib tuomaroivat, kuten Slides-pohjan RED_BAR). koko 'A4' = yksi lappu A4-vaakasivulla, 'A5' = kaksi A4-pystysivulla.
@@ -54,7 +54,7 @@ export function Palkintolista({ kisa, osiot, tulostusaika }) {
             <tbody>
               {osio.rivit.map((r, i) => (osio.tyyppi === 'joukkue' ? (
                 <tr key={i}>
-                  <td className="sija">{r.sija}.</td>
+                  <td className="sija">{sijaArvo(r)}.</td>
                   <td>
                     <div className="vahva">{r.nimi}</div>
                     {r.jasenet?.length > 0 && <div className="jasenet">{r.jasenet.join(', ')}</div>}
@@ -63,7 +63,7 @@ export function Palkintolista({ kisa, osiot, tulostusaika }) {
                 </tr>
               ) : (
                 <tr key={i}>
-                  <td className="sija">{r.sija ?? r.laskettuSija}.</td>
+                  <td className="sija">{sijaArvo(r)}.</td>
                   <td className="vahva">{r.nimi}</td>
                   <td>{r.seura}</td>
                   <td className="luku vahva">{r.tulos}</td>

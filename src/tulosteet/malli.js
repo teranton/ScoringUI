@@ -8,7 +8,7 @@
 //   osallistujat: [{ id, nro, nimi, sarja, seura, ryhma, aloitusasema, peruttu }],
 //   aikataulu: { [radan nro]: [{ aika, nro, nimi } | { tauko: true, aika, teksti }] },   // Compak: radan jono
 //   ryhmaAikataulu: [{ ryhma, rata, paiva, aika, asema }],   // Sporting, FITASC, ESP: ryhmän vuorot layouteilla
-//   asetukset: { tyhjanSymboli, eiTuomaroivatSarjat: [], bibTuomaroivat },
+//   asetukset: { tyhjanSymboli, eiTuomaroivatSarjat: [], bibTuomaroivat, highGunPoisSarjoista },
 //   tulokset: { sarjat: [{ nimi, ampujat: [{ sija, nimi, seura, tulos, ratko1, ratko2 }] }],
 //               joukkueet: [{ sarja, joukkueet: [{ sija, nimi, tulos, jasenet: [] }] }], highGun: [...] }
 // }
@@ -55,11 +55,14 @@ const jaa = (lista, koko) => {
 
 // Compak-kortit: jokaiselle radalle yksi 25 rivin kortti per 25 aikataulun riviä (TAUKO-rivit mukana kuten
 // ScoringLibin Tuloskortit.lohkoja), vähintään yksi. Rivi on { aika, nro, nimi }, { tauko, teksti } tai null (tyhjä).
+// Perutut (rivin peruttu tai osallistujan peruttu samalla lähtönumerolla) jäävät pois.
 // radat: rajaa tulostettavat radat (numerot), oletuksena kaikki.
 export function compakKortit(data, { radat = null } = {}) {
   const valitut = (data?.radat || []).filter((r) => !radat || radat.includes(r.nro));
+  // Peruttu ampuja jää pois, vaikka aikataulun rivillä ei olisi peruttu-tietoa (peruutus on osallistujalla).
+  const perutut = new Set((data?.osallistujat || []).filter((o) => o.peruttu).map((o) => teksti(o.nro)).filter(Boolean));
   return valitut.flatMap((rata) => {
-    const jono = (data?.aikataulu?.[rata.nro] || []).filter((r) => r && !r.peruttu);
+    const jono = (data?.aikataulu?.[rata.nro] || []).filter((r) => r && !r.peruttu && !(r.nro != null && perutut.has(String(r.nro))));
     const osat = jaa(jono, COMPAK_AMPUJIA_KORTILLA);
     return osat.map((osa, i) => ({
       avain: `${rata.nro}-${i + 1}`,
@@ -230,32 +233,53 @@ const jarjestaSarjoittain = (lista, kiintea, avain) => {
   return lista.slice().sort((a, b) => paikka(a) - paikka(b) || teksti(avain(a)).localeCompare(teksti(avain(b)), 'fi'));
 };
 
-const sijaLuku = (rivi) => Number.parseInt(rivi?.sija ?? rivi?.laskettuSija, 10);
+export const sijaArvo = (rivi) => teksti(rivi?.sija) || teksti(rivi?.laskettuSija);
+const sijaLuku = (rivi) => Number.parseInt(sijaArvo(rivi), 10);
+// Yksilöllä pitää olla tulos (tyhjä tai 0 ei ole palkintopallilla, kuten PrizeModulessa ja ScoringUI:ssa).
+const onTulos = (rivi) => rivi?.tulos === undefined || Number(rivi.tulos) > 0;
 const palkitut = (rivit) => (rivit || []).filter((r) => {
   const sija = sijaLuku(r);
-  return Number.isFinite(sija) && sija >= 1 && sija <= PALKINTOSIJOJA;
+  return Number.isFinite(sija) && sija >= 1 && sija <= PALKINTOSIJOJA && onTulos(r);
 }).sort((a, b) => sijaLuku(a) - sijaLuku(b));
 
-// Palkintojakolista: [{ otsikko, tyyppi: 'yksilo' | 'joukkue', rivit }]. High Gun ensin, sitten yhteinen sarja
-// (Y / Y (OPEN), tulosten järjestyksessä ensimmäinen) ja sarjat, lopuksi joukkueet. Tasasijat (sama sija) ovat
-// kaikki mukana, kuten PrizeModulessa (ratkaisematon tasapeli palkintosijalla). Tulokset ovat valmiiksi
-// sijoitettuja (sama laskenta kuin tulossivulla).
-export function palkintolista(tulokset) {
+// Sijoittaa uudelleen, kun osa ampujista on poistettu (High Gun -voittajat): alkuperäisen sijan järjestys säilyy,
+// tasasijat (sama alkuperäinen sija) jakavat uuden sijan.
+function sijoitaUudelleen(rivit) {
+  const jarjestetyt = rivit
+    .filter((r) => Number.isFinite(sijaLuku(r)) && onTulos(r))
+    .sort((a, b) => sijaLuku(a) - sijaLuku(b));
+  return jarjestetyt.map((r, i) => {
+    let k = i;
+    while (k > 0 && sijaLuku(jarjestetyt[k - 1]) === sijaLuku(r)) k--;
+    return { ...r, sija: k + 1 };
+  });
+}
+
+const ampujaAvain = (r) => `${teksti(r?.nimi)}|${teksti(r?.seura)}`;
+const onYhteinenSarja = (nimi) => /^(Y( \(OPEN\))?|OPEN)$/i.test(teksti(nimi));
+
+// Palkintojakolista PrizeModulen järjestyksessä: [{ otsikko, tyyppi: 'yksilo' | 'joukkue', rivit }].
+// Ensin joukkueet (Y20, Y56, N, Y, sitten muut), sitten High Gun ja sarjat järjestyksessä Y73, Y66, Y56, Y17, Y20, N,
+// Y (yhteinen sarja Y / Y (OPEN) Y:n paikalla), sitten muut aakkosjärjestyksessä. Tasasijat (sama sija) ovat kaikki
+// mukana (ratkaisematon tasapeli palkintosijalla). Tulokset ovat valmiiksi sijoitettuja (sama laskenta kuin
+// tulossivulla). highGunPoisSarjoista (HIGH_GUN_POIS_SARJOISTA, oletus päällä): High Gun -voittajat pois sarjojen
+// palkintopalleilta ja seuraava nousee tilalle; yhteisestä sarjasta heitä ei poisteta, kuten PrizeModulessa.
+export function palkintolista(tulokset, { highGunPoisSarjoista = true } = {}) {
   const osiot = [];
-  const highGun = palkitut(tulokset?.highGun);
-  if (highGun.length) osiot.push({ otsikko: 'High Gun', tyyppi: 'yksilo', rivit: highGun });
-  const sarjat = tulokset?.sarjat || [];
-  const [yhteinen, ...muut] = sarjat;
-  const yhteinenOn = yhteinen && /^Y( \(OPEN\))?$|^OPEN$/i.test(teksti(yhteinen.nimi));
-  const yksilot = yhteinenOn ? [yhteinen, ...jarjestaSarjoittain(muut, SARJAJARJESTYS, (s) => s.nimi)]
-    : jarjestaSarjoittain(sarjat, SARJAJARJESTYS, (s) => s.nimi);
-  for (const s of yksilot) {
-    const rivit = palkitut(s.ampujat);
-    if (rivit.length) osiot.push({ otsikko: teksti(s.nimi), tyyppi: 'yksilo', rivit });
-  }
   for (const j of jarjestaSarjoittain(tulokset?.joukkueet || [], JOUKKUEJARJESTYS, (s) => s.sarja)) {
     const rivit = palkitut(j.joukkueet);
     if (rivit.length) osiot.push({ otsikko: `${teksti(j.sarja)} joukkue`, tyyppi: 'joukkue', rivit });
+  }
+  const highGun = palkitut(tulokset?.highGun);
+  if (highGun.length) osiot.push({ otsikko: 'High Gun', tyyppi: 'yksilo', rivit: highGun });
+  const poistettavat = highGunPoisSarjoista ? new Set(highGun.map(ampujaAvain)) : new Set();
+  const sarjat = jarjestaSarjoittain(tulokset?.sarjat || [], SARJAJARJESTYS, (s) => (onYhteinenSarja(s.nimi) ? 'Y' : s.nimi));
+  for (const s of sarjat) {
+    const ampujat = !onYhteinenSarja(s.nimi) && poistettavat.size
+      ? sijoitaUudelleen((s.ampujat || []).filter((a) => !poistettavat.has(ampujaAvain(a))))
+      : s.ampujat;
+    const rivit = palkitut(ampujat);
+    if (rivit.length) osiot.push({ otsikko: teksti(s.nimi), tyyppi: 'yksilo', rivit });
   }
   return osiot;
 }

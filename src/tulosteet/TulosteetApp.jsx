@@ -100,7 +100,7 @@ export default function TulosteetApp() {
       return <Numerolaput kisa={kisa} laput={numerolaput(data, { nrot: parsiNumerot(nroValinta) })} koko={lappuKoko} />;
     }
     if (tuloste === 'palkinnot') {
-      return <Palkintolista kisa={kisa} osiot={palkintolista(data.tulokset)} tulostusaika={tulostusaika} />;
+      return <Palkintolista kisa={kisa} osiot={palkintolista(data.tulokset, { highGunPoisSarjoista: data.asetukset?.highGunPoisSarjoista !== false })} tulostusaika={tulostusaika} />;
     }
     if (korttiTyyppi === 'compak') {
       return compakKortit(data, { radat }).map((k) => <CompakKortti key={k.avain} kisa={kisa} kortti={k} />);

@@ -120,24 +120,49 @@ test('parsiNumerot', () => {
   assert.equal(parsiNumerot('abc'), null);
 });
 
-test('palkintolista: High Gun, yhteinen sarja, sarjat kiinteässä järjestyksessä, tasasijat, joukkueet', () => {
+test('palkintolista: PrizeModulen järjestys, tasasijat, tyhjä sija, tulos 0 pois', () => {
   const a = (sija, nimi) => ({ sija, nimi, tulos: 100 - sija });
   const osiot = palkintolista({
-    highGun: [a(1, 'HG')],
     sarjat: [
       { nimi: 'Y (OPEN)', ampujat: [a(1, 'Y1'), a(2, 'Y2'), a(3, 'Y3'), a(3, 'Y3b'), a(5, 'Y5')] },
       { nimi: 'A', ampujat: [a(1, 'A1')] },
-      { nimi: 'N', ampujat: [a(1, 'N1')] },
-      { nimi: 'Y66', ampujat: [{ laskettuSija: '1', nimi: 'S1' }, { laskettuSija: '', nimi: 'eiTulosta' }] },
+      { nimi: 'N', ampujat: [a(1, 'N1'), { sija: 2, nimi: 'nolla', tulos: 0 }] },
+      { nimi: 'Y66', ampujat: [{ sija: '', laskettuSija: '1', nimi: 'S1', tulos: 80 }, { laskettuSija: '', nimi: 'eiTulosta' }] },
       { nimi: 'Y20', ampujat: [] }
     ],
-    joukkueet: [{ sarja: 'Y', joukkueet: [{ sija: 4, nimi: 'T4' }, { sija: 1, nimi: 'T1' }] }]
+    joukkueet: [{ sarja: 'Y', joukkueet: [{ sija: 4, nimi: 'T4' }, { sija: 1, nimi: 'T1' }] }, { sarja: 'N', joukkueet: [{ sija: 1, nimi: 'NT' }] }]
   });
-  assert.deepEqual(osiot.map((o) => o.otsikko), ['High Gun', 'Y (OPEN)', 'Y66', 'N', 'A', 'Y joukkue']);
-  assert.deepEqual(osiot[1].rivit.map((r) => r.nimi), ['Y1', 'Y2', 'Y3', 'Y3b']);
+  assert.deepEqual(osiot.map((o) => o.otsikko), ['N joukkue', 'Y joukkue', 'Y66', 'N', 'Y (OPEN)', 'A']);
+  assert.deepEqual(osiot[4].rivit.map((r) => r.nimi), ['Y1', 'Y2', 'Y3', 'Y3b']);
   assert.deepEqual(osiot[2].rivit.map((r) => r.nimi), ['S1']);
-  assert.deepEqual(osiot[5].rivit.map((r) => r.nimi), ['T1']);
+  assert.deepEqual(osiot[3].rivit.map((r) => r.nimi), ['N1']);
+  assert.deepEqual(osiot[1].rivit.map((r) => r.nimi), ['T1']);
   assert.deepEqual(palkintolista(null), []);
+});
+
+test('palkintolista: High Gun -voittajat pois sarjoista (ei yhteisestä), seuraava nousee', () => {
+  const r = (sija, nimi, seura = 'S') => ({ sija, nimi, seura, tulos: 100 - sija });
+  const tulokset = {
+    highGun: [r(1, 'Paras')],
+    sarjat: [
+      { nimi: 'Y', ampujat: [r(1, 'Paras'), r(2, 'B')] },
+      { nimi: 'Y66', ampujat: [r(1, 'Paras'), r(2, 'C'), r(2, 'D'), r(4, 'E'), r(5, 'F')] }
+    ]
+  };
+  const osiot = palkintolista(tulokset);
+  assert.deepEqual(osiot.map((o) => o.otsikko), ['High Gun', 'Y66', 'Y']);
+  assert.deepEqual(osiot[1].rivit.map((x) => [x.sija, x.nimi]), [[1, 'C'], [1, 'D'], [3, 'E']]);
+  assert.deepEqual(osiot[2].rivit.map((x) => x.nimi), ['Paras', 'B']);
+  assert.deepEqual(palkintolista(tulokset, { highGunPoisSarjoista: false })[1].rivit.map((x) => x.nimi), ['Paras', 'C', 'D']);
+});
+
+test('compakKortit: osallistujan peruutus poistaa aikataulun rivin', () => {
+  const data = {
+    radat: [{ nro: 1 }],
+    aikataulu: { 1: [{ aika: '9:00', nro: 1, nimi: 'A' }, { aika: '9:00', nro: 12, nimi: 'B' }] },
+    osallistujat: [{ nro: 12, nimi: 'B', peruttu: true }]
+  };
+  assert.deepEqual(compakKortit(data)[0].rivit.filter(Boolean).map((x) => x.nimi), ['A']);
 });
 
 test('kisanPaivat ja oletusKortti', () => {
