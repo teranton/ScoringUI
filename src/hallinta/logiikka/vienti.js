@@ -18,10 +18,12 @@ import { aikaleima } from './muotoilu.js';
 const MAKSUTAPA = Object.fromEntries(MAKSUTAVAT.map((m) => [m.avain, m.nimi]));
 const ROOLIN_NIMI = { omistaja: 'Omistaja', toimisto: 'Kilpailutoimisto', tulossyotto: 'Tulossyöttö' };
 
+// Vain luvut ja pelkät desimaaliluvut tekstinä muuttuvat luvuiksi ("0x1A", " " ja "1e3" jäävät tekstiksi).
 const luku = (v) => {
-  if (v === null || v === undefined || v === '') return null;
-  const n = Number(v);
-  return Number.isFinite(n) ? n : v;
+  if (typeof v === 'number') return Number.isFinite(v) ? v : null;
+  const t = String(v ?? '').trim();
+  if (t === '') return null;
+  return /^-?\d+(\.\d+)?$/.test(t) ? Number(t) : t;
 };
 const teksti = (v) => (v === null || v === undefined ? '' : Array.isArray(v) ? v.join(', ') : typeof v === 'object' ? JSON.stringify(v) : v);
 const kylla = (v) => (v ? 'kyllä' : '');
@@ -33,6 +35,21 @@ export function vienninOikeudet(rooli, { paakayttaja = false } = {}) {
     maksut: saa(rooli, 'saapuminen', { paakayttaja }),
     jasenet: saa(rooli, 'kayttajat', { paakayttaja })
   };
+}
+
+/**
+ * Tulossyötön jonossa odottavat (lähettämättömät) tulokset kisan tuloksiin, jotta vienti näyttää saman kuin
+ * syöttönäkymä. `odottavat` = tulosjono.odottavat(): [{ osallistujaId, asemaNro, osumat (null = poisto) }].
+ */
+export function lisaaOdottavat(kisa, odottavat = []) {
+  if (!odottavat.length) return kisa;
+  const tulokset = { ...(kisa.tulokset || {}) };
+  for (const m of odottavat) {
+    const avain = `${m.osallistujaId}:${m.asemaNro}`;
+    if (m.osumat === null || m.osumat === undefined || m.osumat === '') delete tulokset[avain];
+    else tulokset[avain] = { ...(tulokset[avain] || {}), osumat: m.osumat };
+  }
+  return { ...kisa, tulokset, lahettamattomia: odottavat.length };
 }
 
 function kilpailuLehti(kisa, rooli, aika) {
@@ -50,9 +67,10 @@ function kilpailuLehti(kisa, rooli, aika) {
     ...(k.sheet_id && k.sheet_id !== k.id ? [['Taulukko', k.sheet_id]] : []),
     ['Viety', aikaleima(aika)],
     ['Viejän rooli', ROOLIN_NIMI[rooli] || rooli || ''],
+    ...(kisa.lahettamattomia ? [['Lähettämättömiä tuloksia', `${kisa.lahettamattomia} (tämän selaimen jonosta, eivät vielä palvelimella)`]] : []),
     [],
     ['KISANSPEKSIT', ''],
-    ...Object.entries(k.asetukset || {}).map(([avain, arvo]) => [avain, typeof arvo === 'boolean' ? arvo : luku(teksti(arvo))])
+    ...Object.entries(k.asetukset || {}).map(([avain, arvo]) => [avain, typeof arvo === 'boolean' || typeof arvo === 'number' ? arvo : String(teksti(arvo))])
   ];
   return { nimi: 'Kilpailu', otsikot: ['Tieto', 'Arvo'], rivit, suodatin: false, leveydet: [28, 60] };
 }

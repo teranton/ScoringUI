@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { inflateRawSync } from 'node:zlib';
 import { esimerkkiKilpailut } from '../data/esimerkkiData.js';
-import { kisanValilehdet, vientiTiedostonNimi } from './vienti.js';
+import { kisanValilehdet, vientiTiedostonNimi, lisaaOdottavat } from './vienti.js';
 import { luoXlsx, valilehdenNimi, sarakeKirjain, crc32 } from './xlsx.js';
 
 const kisa = (rooli) => {
@@ -94,4 +94,20 @@ test('välilehden ja tiedoston nimet siistitään', () => {
   assert.equal(sarakeKirjain(0), 'A');
   assert.equal(sarakeKirjain(27), 'AB');
   assert.equal(vientiTiedostonNimi({ nimi: 'SM: Compak / 2027.', alku: '2027-05-15' }), 'SM Compak 2027 2027-05-15.xlsx');
+});
+
+test('lähettämättömät tulokset ovat mukana ja asetukset jäävät tekstiksi', () => {
+  const k = kisa('toimisto');
+  k.kilpailu = { ...k.kilpailu, asetukset: { ...k.kilpailu.asetukset, ALOITUS_AIKA: '9.30', OSALLISTUMISMAKSU: 45, TYHJA: ' ' } };
+  const o = k.osallistujat[0];
+  const lehdet = kisanValilehdet(lisaaOdottavat(k, [{ osallistujaId: o.id, asemaNro: 1, osumat: 7 }, { osallistujaId: o.id, asemaNro: 2, osumat: null }]));
+  const os = lehti(lehdet, 'Osallistujat');
+  const eka = os.otsikot.indexOf('1');
+  assert.equal(os.rivit[0][eka], 7);
+  assert.equal(os.rivit[0][eka + 1], null);
+  const asetus = (a) => lehti(lehdet, 'Kilpailu').rivit.find((r) => r[0] === a)?.[1];
+  assert.equal(asetus('ALOITUS_AIKA'), '9.30');
+  assert.equal(asetus('OSALLISTUMISMAKSU'), 45);
+  assert.equal(asetus('TYHJA'), ' ');
+  assert.match(asetus('Lähettämättömiä tuloksia'), /^2 /);
 });
