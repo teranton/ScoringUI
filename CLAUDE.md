@@ -97,6 +97,16 @@ timetables for competitions run on Google Sheets. Deployed on Vercel.
   (`api/_lib/valimuisti.js`), so `vercel dev`, where every request runs in a new process, doesn't hit Google
   on every request. Google 429s are retried once, then old data is served if there is any.
   The browser keeps the registry and the last 20 opened competitions in `localStorage`.
+- Printouts without Sheets or Slides (`tulosteet.html`, `src/tulosteet/`, part of the Neon move): Compak layout cards
+  (25 timetable rows per card, like ScoringLib's `Tuloskortit.js`), squad cards (FITASC / Sporting, a row per shooter, shooters
+  turned one place per layout like `ScoreCardFill.planJobs`), ESP shooter cards (6 per A4, greyed boxes past a stand's targets),
+  bibs (layout of NoSA's ESP 200k Slides bib: logo top left, title `name dates - organiser` in Impact, number 170 pt, name / club / class 30 pt, logos from `materiaalit` along the bottom, Drive images through `/api/logoProxy`; red bar for `Ei tuomaroivat` classes when `Bib tuomaroivat` is on; A5 is the same bib with CSS `zoom`) and the prize list (`PrizeModule.js` order), printed
+  with the browser at A4 (`@page`). Pages are built by the pure functions in `malli.js`; data comes only through `lataus.js` (`rajapinta.js` maps the `db/API.md` model, results from `laskeTulokset`)
+  (Neon API `/api/hallinta?toiminto=kisa`, page `?kisa=<id>`), or made-up competitions with `?demo=compak|sporting|fitasc|esp`. Sheet-based printing is unchanged.
+  Bibs can also use a saved template (table `tulostepohja`, `src/tulosteet/pohja.js` format, `Pohja.jsx`, `PohjaPaneeli.jsx`): imported from Google Slides
+  (`api/_lib/slidesTuonti.js`: read with the reader account and `presentations.readonly`, so the file must be shared with it; BibModule's
+  `{{X}}`, `{{Etunimi}} {{Sukunimi}}`, `{{Seura}}`, `{{Sarja}}` and the `RED_BAR` shape; images stored as data URLs) or an image exported from Canva or
+  any tool with text fields placed on it. Templates are per competition or shared; the competition default is setting `NUMEROLAPPU_POHJA`.
 - `api/saa.js` serves the weather forecast for a competition's place (registry column I) from the
   Finnish Meteorological Institute open data (WFS, edited 10-day forecast, free, no key, CC BY 4.0; place names resolved by FMI). Forecasts are kept in `api/_lib/valimuisti.js` (1 h, CDN 30 min).
 
@@ -133,7 +143,7 @@ timetables for competitions run on Google Sheets. Deployed on Vercel.
 
 ## Commands
 
-- `npm ci`, `npm run dev` (needs `vercel dev` on port 3000 for `/api`), `npm test`, `npm run build`, `npm run lint`.
+- `npm ci`, `npm run dev` (needs `vercel dev` on port 3000 for `/api`), `npm test`, `npm run build` (separate Vite builds: the app and `kirjaus.html`, then `hallinta.html` and `tulosteet.html` with their own configs, so those pages never change the public chunks), `npm run lint`.
 - `npm run tarkista -- <url>` checks that the API reads every registry sheet from Google (sharing with the service account);
   `npm run mittaa -- <url>` measures load times per cache level (`scripts/mittaa-kisat.mjs`).
 - `npm test` runs with `--experimental-test-module-mocks` (`api/kisa.test.js` mocks Google and Blob with `mock.module`).
