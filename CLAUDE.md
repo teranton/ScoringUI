@@ -100,7 +100,7 @@ timetables for competitions run on Google Sheets. Deployed on Vercel.
 - Printouts without Sheets or Slides (`tulosteet.html`, `src/tulosteet/`, part of the Neon move): Compak layout cards
   (25 timetable rows per card, like ScoringLib's `Tuloskortit.js`), squad cards (FITASC / Sporting, a row per shooter, shooters
   turned one place per layout like `ScoreCardFill.planJobs`), ESP shooter cards (6 per A4, greyed boxes past a stand's targets),
-  bibs (red bar for `Ei tuomaroivat` classes when `Bib tuomaroivat` is on) and the prize list (`PrizeModule.js` order), printed
+  bibs (layout of NoSA's ESP 200k Slides bib: logo top left, title `name dates - organiser` in Impact, number 170 pt, name / club / class 30 pt, logos from `materiaalit` along the bottom, Drive images through `/api/logoProxy`; red bar for `Ei tuomaroivat` classes when `Bib tuomaroivat` is on; A5 is the same bib with CSS `zoom`) and the prize list (`PrizeModule.js` order), printed
   with the browser at A4 (`@page`). Pages are built by the pure functions in `malli.js`; data comes only through `lataus.js` (`rajapinta.js` maps the `db/API.md` model, results from `laskeTulokset`)
   (Neon API `/api/hallinta?toiminto=kisa`, page `?kisa=<id>`), or made-up competitions with `?demo=compak|sporting|fitasc|esp`. Sheet-based printing is unchanged.
 - `api/saa.js` serves the weather forecast for a competition's place (registry column I) from the

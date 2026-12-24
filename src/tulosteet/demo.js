@@ -21,6 +21,17 @@ function osallistujat(maara, ryhmaKoko) {
   }));
 }
 
+// Kuvitteelliset logot (SVG), jotta numerolapun logopaikat näkyvät demossa.
+const demoLogo = (teksti_, leveys, korkeus, vari) => `data:image/svg+xml,${encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="${leveys}" height="${korkeus}" viewBox="0 0 ${leveys} ${korkeus}">`
+  + `<rect x="2" y="2" width="${leveys - 4}" height="${korkeus - 4}" rx="8" fill="none" stroke="${vari}" stroke-width="4"/>`
+  + `<text x="50%" y="55%" font-family="Arial" font-weight="700" font-size="${Math.round(korkeus / 3)}" fill="${vari}" `
+  + `text-anchor="middle" dominant-baseline="middle">${teksti_}</text></svg>`)}`;
+const DEMO_LOGOT = [
+  demoLogo('SEURA', 200, 200, '#1e3a5f'), demoLogo('Sponsori A', 300, 160, '#555'),
+  demoLogo('Sponsori B', 400, 100, '#555'), demoLogo('Sponsori C', 280, 160, '#555')
+];
+
 const aika = (min) => `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
 
 function tulokset(osallistujat_) {
@@ -66,7 +77,7 @@ function compak() {
     aikataulu[rata.nro] = jono;
   });
   return {
-    kisa: { id: 'demo-compak', nimi: 'Demo Compak 2027', paikka: 'Esimerkkilä', paivat: ['2027-05-15'], tyyppi: 'COMPAK', tila: 'TULOSSA' },
+    kisa: { id: 'demo-compak', nimi: 'Demo Compak', paikka: 'Esimerkkilä', paivat: ['2027-05-15'], tyyppi: 'COMPAK', tila: 'TULOSSA', jarjestaja: 'Malliseura', logot: DEMO_LOGOT },
     radat, osallistujat: o, aikataulu, ryhmaAikataulu: [],
     asetukset: { tyhjanSymboli: '//', eiTuomaroivatSarjat: ['Y73', 'Y20'], bibTuomaroivat: true },
     tulokset: tulokset(o)
@@ -88,7 +99,7 @@ function ryhmaKisa({ tyyppi, nimi, radat, ryhmaKoko, maara, paivat }) {
     });
   }
   return {
-    kisa: { id: `demo-${tyyppi.toLowerCase()}`, nimi, paikka: 'Esimerkkilä', paivat, tyyppi, tila: 'TULOSSA' },
+    kisa: { id: `demo-${tyyppi.toLowerCase()}`, nimi, paikka: 'Esimerkkilä', paivat, tyyppi, tila: 'TULOSSA', jarjestaja: 'Malliseura', logot: DEMO_LOGOT },
     radat, osallistujat: o, aikataulu: {}, ryhmaAikataulu,
     asetukset: { tyhjanSymboli: '//', eiTuomaroivatSarjat: ['Y73'], bibTuomaroivat: true },
     tulokset: tulokset(o)

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   ampujaKorttiSivut, compakKiekkoMerkit, compakKortit, kierraAmpujat, kisanPaivat, muodostaRyhmat, numerolaput,
-  ohjelmanKiekot, oletusKortti, onRyhmittain, palkintolista, parsiNumerot, radanAsemat, radanKiekot, ruutujaAsemalla,
+  lyhytPaivavali, numerolapunLogot, numerolapunOtsikko, ohjelmanKiekot, oletusKortti, onRyhmittain, palkintolista, parsiNumerot, radanAsemat, radanKiekot, ruutujaAsemalla,
   ryhmaKorttiTyot, ryhmienKierrokset
 } from './malli.js';
 import { demoData, DEMO_NIMET } from './demo.js';
@@ -198,4 +198,15 @@ test('lataaTulosteData: demo ilman kisaa, rajapinta kisalle', async () => {
   await assert.rejects(lataaTulosteData({ kisa: 'x' }, { fetchFn: async () => ({ ok: false, status: 404 }) }), /404/);
   await assert.rejects(lataaTulosteData({ kisa: 'x' }, { fetchFn: async () => ({ ok: false, status: 401 }) }), /Kirjaudu/);
   assert.deepEqual(sovitaRajapinnasta(null).tulokset, { sarjat: [], joukkueet: [], highGun: [] });
+});
+
+test('numerolapun otsikko ja logot kuten mallilapussa', () => {
+  assert.equal(lyhytPaivavali(['2026-09-05', '2026-09-06']), '5-6.9.2026');
+  assert.equal(lyhytPaivavali(['2026-09-30', '2026-10-01']), '30.9.-1.10.2026');
+  assert.equal(lyhytPaivavali(['2026-09-05']), '5.9.2026');
+  assert.equal(numerolapunOtsikko({ nimi: 'ESP 200k', paivat: ['2026-09-05', '2026-09-06'], jarjestaja: 'NoSA' }), 'ESP 200k 5-6.9.2026 - NoSA');
+  assert.equal(numerolapunOtsikko({ nimi: 'Kisa 5.9.2026', paivat: ['2026-09-05'] }), 'Kisa 5.9.2026');
+  assert.deepEqual(numerolapunLogot(['a', 'b', 'c']), { vasen: 'a', oikea: null, ala: ['b', 'c'] });
+  assert.deepEqual(numerolapunLogot(['a', 'b', 'c', 'd', 'e']), { vasen: 'a', oikea: 'b', ala: ['c', 'd', 'e'] });
+  assert.deepEqual(numerolapunLogot(null), { vasen: null, oikea: null, ala: [] });
 });

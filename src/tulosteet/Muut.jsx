@@ -1,24 +1,43 @@
 // Numerolaput ja palkintojakolista.
-import { kisanPaivat, sijaArvo } from './malli.js';
+import { kisanPaivat, numerolapunLogot, numerolapunOtsikko, sijaArvo } from './malli.js';
 
-// Numerolappu: iso lähtönumero, nimi, sarja ja seura; punainen palkki ylhäällä, kun sarja ei tuomaroi
-// (Bib tuomaroivat, kuten Slides-pohjan RED_BAR). koko 'A4' = yksi lappu A4-vaakasivulla, 'A5' = kaksi A4-pystysivulla.
+// Numerolappu kuten NoSA:n ESP 200k -mallilappu (Slides, A4 vaaka): logo vasemmassa yläkulmassa, otsikko (Impact 24 pt),
+// lähtönumero 170 pt, nimi, seura ja sarja 30 pt lihavoituna, sponsorien logot alarivissä. Punainen palkki ylhäällä,
+// kun sarja ei tuomaroi (Bib tuomaroivat, kuten Slides-pohjan RED_BAR). koko 'A4' = yksi lappu A4-vaakasivulla,
+// 'A5' = kaksi A4-pystysivulla (sama lappu pienennettynä, joten ulkoasu on sama).
+function Numerolappu({ otsikko, logot, lappu }) {
+  return (
+    <div className="numerolappu">
+      {lappu.punainenPalkki && <div className="punainen-palkki" />}
+      {logot.vasen && <img className="lappu-logo lappu-logo-vasen" src={logot.vasen} alt="" />}
+      {logot.oikea && <img className="lappu-logo lappu-logo-oikea" src={logot.oikea} alt="" />}
+      <div className="numerolappu-otsikko">{otsikko}</div>
+      <div className="numerolappu-keski">
+        <div className="numerolappu-nro">{lappu.nro}</div>
+        <div className="numerolappu-rivi">{lappu.nimi}</div>
+        {lappu.seura && <div className="numerolappu-rivi">{lappu.seura}</div>}
+        {lappu.sarja && <div className="numerolappu-rivi">{lappu.sarja}</div>}
+      </div>
+      {logot.ala.length > 0 && (
+        <div className="numerolappu-alalogot">
+          {logot.ala.map((url, i) => <img key={i} src={url} alt="" />)}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function Numerolaput({ kisa, laput, koko = 'A4' }) {
+  const otsikko = numerolapunOtsikko(kisa);
+  const logot = numerolapunLogot(kisa?.logot);
   const sivut = [];
   const perSivu = koko === 'A5' ? 2 : 1;
   for (let i = 0; i < laput.length; i += perSivu) sivut.push(laput.slice(i, i + perSivu));
   return sivut.map((sivu, i) => (
     <section key={i} className={`tuloste-sivu ${koko === 'A5' ? 'pysty numerolappu-a5' : 'vaaka numerolappu-a4'}`}>
       {sivu.map((lappu) => (
-        <div key={lappu.avain} className="numerolappu">
-          {lappu.punainenPalkki && <div className="punainen-palkki" />}
-          <div className="numerolappu-kisa">{kisa?.nimi}</div>
-          <div className="numerolappu-nro">{lappu.nro}</div>
-          <div className="numerolappu-nimi">{lappu.nimi}</div>
-          <div className="numerolappu-tiedot">
-            <span>{lappu.sarja}</span>
-            <span>{lappu.seura}</span>
-          </div>
+        <div key={lappu.avain} className="numerolappu-paikka">
+          <Numerolappu otsikko={otsikko} logot={logot} lappu={lappu} />
         </div>
       ))}
     </section>

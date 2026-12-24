@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { lista, paivanPvm, sovitaKilpailumalli, totuus } from './rajapinta.js';
+import { lista, logonOsoite, paivanPvm, sovitaKilpailumalli, totuus } from './rajapinta.js';
 import { compakKortit, numerolaput, oletusKortti, onRyhmittain, palkintolista, radanAsemat, radanKiekot, ryhmaKorttiTyot } from './malli.js';
 
 const osallistuja = (id, numero, nimi, sarja, tulokset, muut = {}) => ({
@@ -118,4 +118,11 @@ test('ryhmittäin ammuttu Compak: ryhmäkortti, layout viiteen asemaan', () => {
   assert.equal(radanKiekot(d.radat[0]), 25);
   assert.equal(radanAsemat(d.radat[0])[0].merkit.join(''), 'SSSDD');
   assert.equal(ryhmaKorttiTyot(d).length, 1);
+});
+
+test('logonOsoite: Drive proxyn kautta, muut sellaisinaan, muu protokolla pois', () => {
+  assert.equal(logonOsoite('https://drive.google.com/uc?id=1'), `/api/logoProxy?url=${encodeURIComponent('https://drive.google.com/uc?id=1')}`);
+  assert.equal(logonOsoite('https://x.public.blob.vercel-storage.com/l.png'), 'https://x.public.blob.vercel-storage.com/l.png');
+  assert.equal(logonOsoite('javascript:alert(1)'), null);
+  assert.equal(logonOsoite(''), null);
 });

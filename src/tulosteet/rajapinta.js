@@ -29,6 +29,21 @@ export function paivanPvm(alku, paiva) {
   return pvm.toISOString().slice(0, 10);
 }
 
+// Driven logot haetaan kuten julkisella sivulla /api/logoProxy:n kautta (Driven kuvat eivät näy suoraan <img>:nä);
+// muut https-osoitteet (esim. Vercel Blob) sellaisinaan.
+export function logonOsoite(url) {
+  let osoite;
+  try {
+    osoite = new URL(teksti(url));
+  } catch {
+    return null;
+  }
+  if (osoite.protocol !== 'https:' && osoite.protocol !== 'http:') return null;
+  return /(^|\.)(drive|docs)\.google\.com$|(^|\.)googleusercontent\.com$/.test(osoite.hostname)
+    ? `/api/logoProxy?url=${encodeURIComponent(osoite.toString())}`
+    : osoite.toString();
+}
+
 // FITASCin RATAn_OHJELMA on asemien ohjelmat pilkuilla (4S+2D, 4S+1D, …); Compakin SSSD koskee koko rataa.
 const asemienOhjelmat = (ohjelma) => (teksti(ohjelma).includes('+') ? teksti(ohjelma).split(',').map((s) => s.trim()) : []);
 
@@ -139,7 +154,9 @@ export function sovitaKilpailumalli(malli) {
       id: k.id, nimi: teksti(k.nimi), paikka: teksti(k.paikka), tyyppi: teksti(k.tyyppi).toUpperCase(),
       paivat: [...new Set([k.alku, k.loppu].map((p) => teksti(p).slice(0, 10)).filter(Boolean))],
       tila: teksti(asetukset.KILPAILUNSTATUS),
-      logot: (malli?.materiaalit || []).filter((m) => m.tyyppi === 'LOGO').map((m) => m.url)
+      jarjestaja: teksti(k.jarjestaja),
+      logot: (malli?.materiaalit || []).filter((m) => m.tyyppi === 'LOGO')
+        .sort((a, b) => (luku(a.jarjestys) ?? 0) - (luku(b.jarjestys) ?? 0)).map((m) => logonOsoite(m.url)).filter(Boolean)
     },
     radat,
     osallistujat,

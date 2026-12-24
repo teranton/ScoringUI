@@ -292,6 +292,37 @@ export function suomiPaiva(paiva) {
   return m ? `${Number(m[3])}.${Number(m[2])}.${m[1]}` : teksti(paiva);
 }
 
+// Lyhyt päivämääräväli numerolapun otsikkoon: '5-6.9.2026', '30.9.-1.10.2026', '5.9.2026'.
+export function lyhytPaivavali(paivat) {
+  const osat = (paivat || []).map((p) => teksti(p).match(/^(\d{4})-(\d{2})-(\d{2})/)).filter(Boolean)
+    .map((m) => ({ v: Number(m[1]), k: Number(m[2]), p: Number(m[3]) }));
+  if (!osat.length) return (paivat || []).map(teksti).filter(Boolean).join('-');
+  const a = osat[0];
+  const b = osat[osat.length - 1];
+  if (a.v === b.v && a.k === b.k && a.p === b.p) return `${a.p}.${a.k}.${a.v}`;
+  if (a.v === b.v && a.k === b.k) return `${a.p}-${b.p}.${b.k}.${b.v}`;
+  if (a.v === b.v) return `${a.p}.${a.k}.-${b.p}.${b.k}.${b.v}`;
+  return `${a.p}.${a.k}.${a.v}-${b.p}.${b.k}.${b.v}`;
+}
+
+// Numerolapun otsikko kuten Slides-lapuissa: 'ESP 200k 5-6.9.2026 - NoSA' (nimi, päivät, järjestäjä).
+export function numerolapunOtsikko(kisa) {
+  const nimi = teksti(kisa?.nimi);
+  const paivat = lyhytPaivavali(kisa?.paivat);
+  const jarjestaja = teksti(kisa?.jarjestaja);
+  const alku = [nimi, nimi.includes(paivat) ? '' : paivat].filter(Boolean).join(' ');
+  return jarjestaja && !nimi.includes(jarjestaja) ? `${alku} - ${jarjestaja}` : alku;
+}
+
+// Numerolapun logot: ensimmäinen vasempaan yläkulmaan, viidennestä alkaen toinen oikeaan yläkulmaan, loput
+// (enintään 5) alariviin kuten mallilapussa.
+export function numerolapunLogot(logot) {
+  const lista = (logot || []).filter(Boolean);
+  const [vasen = null, ...muut] = lista;
+  const oikea = muut.length >= 4 ? muut.shift() : null;
+  return { vasen, oikea, ala: muut.slice(0, 5) };
+}
+
 export function kisanPaivat(kisa) {
   const paivat = (kisa?.paivat || []).map(suomiPaiva).filter(Boolean);
   if (paivat.length <= 1) return paivat[0] || '';

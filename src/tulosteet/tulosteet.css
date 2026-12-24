@@ -268,22 +268,53 @@
   visibility: hidden;
 }
 
-/* --- Numerolaput --- */
+/* --- Numerolaput (mitat NoSA:n ESP 200k -mallilapusta, A4 vaaka) --- */
 
-.numerolappu {
+.tuloste-sivu.numerolappu-a4 {
+  padding: 0;
+}
+
+.numerolappu-paikka {
   position: relative;
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  text-align: center;
-  padding: 10mm;
   overflow: hidden;
 }
 
-.numerolappu-a5 .numerolappu + .numerolappu {
+.numerolappu-a4 .numerolappu-paikka {
+  width: 297mm;
+  height: 210mm;
+}
+
+/* A5: sama 297 × 210 mm lappu pienennettynä 148,5 × 210 mm:n puolikkaaseen (kerroin 1/√2). */
+.numerolappu-a5 .numerolappu-paikka {
+  width: 210mm;
+  height: 148.5mm;
+  flex: none;
+}
+
+/* zoom eikä transform: tulostus jakaa sivut asettelun mukaan, joten transformilla pienennetyn lapun alaosa
+   (alkuperäisessä koossa sivun ulkopuolella) jäi pois toiselta lapulta. */
+.numerolappu-a5 .numerolappu {
+  zoom: 0.7071;
+}
+
+.numerolappu-a5 .numerolappu-paikka + .numerolappu-paikka::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
   border-top: 0.5pt dashed #999;
+  z-index: 1;
+}
+
+.numerolappu {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 297mm;
+  height: 210mm;
+  font-family: "Open Sans", Arial, Helvetica, sans-serif;
+  color: #000;
 }
 
 .punainen-palkki {
@@ -297,35 +328,67 @@
   print-color-adjust: exact;
 }
 
-.numerolappu-kisa {
-  font-size: 16pt;
-  font-weight: 600;
+.lappu-logo {
+  position: absolute;
+  top: 22mm;
+  width: 41mm;
+  height: 41mm;
+  object-fit: contain;
 }
 
-.numerolappu-nro {
-  font-size: 260pt;
-  font-weight: 800;
-  line-height: 1;
-  letter-spacing: -0.02em;
+.lappu-logo-vasen { left: 17mm; }
+.lappu-logo-oikea { right: 17mm; }
+
+.numerolappu-otsikko {
+  position: absolute;
+  top: 22mm;
+  left: 62mm;
+  right: 62mm;
+  text-align: center;
+  font-family: Impact, "Arial Black", "Arial Narrow", sans-serif;
+  font-size: 24pt;
+  line-height: 1.15;
 }
 
-.numerolappu-a5 .numerolappu-nro {
-  font-size: 190pt;
-}
-
-.numerolappu-nimi {
-  font-size: 30pt;
+.numerolappu-keski {
+  position: absolute;
+  top: 37mm;
+  left: 40mm;
+  right: 40mm;
+  text-align: center;
   font-weight: 700;
 }
 
-.numerolappu-a5 .numerolappu-nimi {
-  font-size: 24pt;
+.numerolappu-nro {
+  font-size: 170pt;
+  line-height: 1;
 }
 
-.numerolappu-tiedot {
+.numerolappu-rivi {
+  font-size: 30pt;
+  line-height: 1.15;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.numerolappu-alalogot {
+  position: absolute;
+  left: 12mm;
+  right: 12mm;
+  bottom: 12mm;
+  height: 34mm;
   display: flex;
+  align-items: center;
+  justify-content: space-between;
   gap: 10mm;
-  font-size: 18pt;
+}
+
+.numerolappu-alalogot img {
+  max-height: 100%;
+  max-width: 60mm;
+  min-width: 0;
+  object-fit: contain;
 }
 
 /* --- Palkintojako --- */
