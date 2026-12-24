@@ -4,6 +4,7 @@
 import { useMemo, useState } from 'react';
 import { BadgeCheck, Download, Send, ShieldAlert } from 'lucide-react';
 import { Button } from '../../components/ui/button';
+import { saa } from '../logiikka/oikeudet.js';
 import { KITI_OTSIKOT, eiKorttia, kitiCsv, kitiRivit, tuomariOk } from '../logiikka/kiti.js';
 import { Kentta, Merkki, Paneeli, Sivu, Viesti } from '../komponentit/Yhteiset.jsx';
 import { pieniKentta, thLuokka, tdLuokka, useToiminto } from '../komponentit/apu.js';
@@ -96,15 +97,17 @@ function Tuomarikortit({ varasto, kisa, setKisa }) {
   );
 }
 
-function TuloksetKitiin({ varasto, kisa }) {
+function TuloksetKitiin({ varasto, kisa, setKisa, istunto }) {
   const { rivit, virheet } = useMemo(() => kitiRivit(kisa), [kisa]);
-  const [kitiKilpailu, setKitiKilpailu] = useState('');
+  const sidottu = String(kisa.kilpailu.asetukset?.KITI_KILPAILU || '');
+  const [kitiKilpailu, setKitiKilpailu] = useState(sidottu);
+  const saaLahettaa = saa(kisa.rooli, 'kitiLahetys', { paakayttaja: istunto.paakayttaja });
   const [tulos, setTulos] = useState(null);
   const { kiireinen, virhe, aja } = useToiminto();
   const henkiloita = rivit.filter((r) => !r.team_name).length;
 
   // Uusi yritys lähettää vain rivit, joita ei vielä lähetetty tai jotka Kiti hylkäsi; onnistuneita ei lähetetä toiste.
-  const uusinta = tulos && tulos.kilpailu === Number(kitiKilpailu) ? tulos.tulokset.filter((t) => !t.ok).map((t) => t.rivi) : null;
+  const uusinta = tulos && tulos.kilpailu === Number(kitiKilpailu) ? tulos.tulokset.filter((t) => !t.ok && !t.tuntematon).map((t) => t.rivi) : null;
   const laheta = () => aja(async () => {
     const n = Number(kitiKilpailu);
     if (!Number.isInteger(n) || n <= 0) throw new Error('Anna Kitin kilpailun numero (positiivinen kokonaisluku).');
@@ -118,6 +121,8 @@ function TuloksetKitiin({ varasto, kisa }) {
     }
     if (!window.confirm(`Lähetetäänkö ${rivit.length} tulosriviä Kitin kilpailuun ${n}? Palvelin lähettää oletuksena Kitin testipalveluun, ellei tuotantoa ole otettu käyttöön. Tulokset jäävät Kitissä hyväksymättä ja piiloon, kunnes ne hyväksytään siellä.`)) return;
     setTulos({ ...(await varasto.kitiLahetys(kisa.kilpailu.id, n, rivit)), kilpailu: n });
+    // Palvelin sitoo kisan tähän Kitin kilpailuun (KITI_KILPAILU).
+    setKisa((x) => ({ ...x, kilpailu: { ...x.kilpailu, asetukset: { ...x.kilpailu.asetukset, KITI_KILPAILU: String(n) } } }));
   });
   const epaonnistuneet = tulos?.tulokset.filter((t) => !t.ok) || [];
   const rivinNimi = (nro) => {
@@ -142,17 +147,19 @@ function TuloksetKitiin({ varasto, kisa }) {
           {virheet.length > 12 ? <div className="text-xs">…ja {virheet.length - 12} muuta</div> : null}
         </Viesti>
       ) : null}
-      <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); laheta(); }}>
-        <Kentta otsikko="Kitin kilpailun numero" ohje="Kilpailu luodaan ensin Kitissä.">
+      {!saaLahettaa ? <Viesti className="mb-2">Tulokset Kitiin lähettää kilpailun omistaja. Voit ladata rivit CSV-tiedostona.</Viesti> : null}
+      {saaLahettaa ? <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); laheta(); }}>
+        <Kentta otsikko="Kitin kilpailun numero" ohje={sidottu ? `Kisa on sidottu Kitin kilpailuun ${sidottu}; vain pääkäyttäjä voi vaihtaa sen.` : 'Kilpailu luodaan ensin Kitissä. Ensimmäinen lähetys sitoo kisan tähän numeroon.'}>
           <input className={`${pieniKentta} w-32`} inputMode="numeric" value={kitiKilpailu} onChange={(e) => setKitiKilpailu(e.target.value.replace(/\D/g, ''))} required />
         </Kentta>
         <Button type="submit" disabled={kiireinen || !rivit.length}><Send className="h-4 w-4" aria-hidden /> {kiireinen ? 'Lähetetään…' : uusinta ? `Lähetä ${uusinta.length} puuttuvaa` : 'Lähetä Kitiin'}</Button>
-      </form>
+      </form> : null}
       {tulos ? (
         <div className="mt-3 space-y-2">
           <Viesti tyyppi={epaonnistuneet.length ? 'varoitus' : 'ok'}>
             {tulos.tulokset.length - epaonnistuneet.length} riviä lähetetty, {epaonnistuneet.length} epäonnistui{tulos.osoite ? ` (${tulos.osoite})` : ''}.
             {tulos.keskeytyi ? ` Lähetys keskeytyi: ${tulos.keskeytyi}.` : ''}
+            {tulos.tulokset.some((t) => t.tuntematon) ? ' Osa riveistä voi olla jo Kitissä (vastaus katosi): tarkista ne Kitistä ennen kuin lähetät niitä käsin.' : ''}
           </Viesti>
           {epaonnistuneet.length ? (
             <ul className="max-h-60 overflow-auto text-xs">{epaonnistuneet.map((t) => <li key={t.rivi} className="border-t border-[hsl(var(--border))] py-1"><strong>{rivinNimi(t.rivi)}:</strong> {t.virhe}</li>)}</ul>

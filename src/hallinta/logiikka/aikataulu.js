@@ -96,13 +96,17 @@ export function ryhmaAikataulu(s) {
  */
 export function aikataulunPaikat(aikataulu, layoutit) {
   const paikat = [];
+  // Samat päivänumerot kuin ryhmaAikataulu (päivät voivat olla esim. vain 2 tai 1 ja 3).
+  const paivaLuvut = [...new Set(layoutit.map((l) => l.paiva || 1))].sort((a, b) => a - b);
   aikataulu.paivat.forEach((p, d) => {
-    const paivanLayoutit = layoutit.filter((l) => (l.paiva || 1) === (d + 1));
+    const paiva = paivaLuvut[d] ?? d + 1;
+    const paivanLayoutit = layoutit.filter((l) => (l.paiva || 1) === paiva);
     p.istunnot.forEach((ist, istNro) => {
       ist.rivit.forEach((rivi) => {
         rivi.ryhmat.forEach((ryhma, j) => {
           if (ryhma == null) return;
-          paikat.push({ paiva: d + 1, istunto: istNro + 1, layoutNro: paivanLayoutit[j].nro, aika: rivi.aika, ryhma, asema: rivi.asemat?.[j] || '' });
+          if (!paivanLayoutit[j]) return;
+          paikat.push({ paiva, istunto: istNro + 1, layoutNro: paivanLayoutit[j].nro, aika: rivi.aika, ryhma, asema: rivi.asemat?.[j] || '' });
         });
       });
     });

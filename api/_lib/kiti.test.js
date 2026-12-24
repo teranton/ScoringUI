@@ -67,6 +67,11 @@ test('kiti: tuomarikortit ScoringLibin säännöillä', async () => {
   const t = await tuomarikortit(['100', '200', '300', '999', '888', 'x'], istunto, { hae: k.hae, nyt: new Date('2027-01-01') });
   assert.deepEqual(Object.fromEntries(Object.entries(t).map(([s, v]) => [s, v.tila])), { 100: 'VOIMASSA', 200: 'VANHENTUNUT', 300: 'EI_KORTTIA', 999: 'EI_PROFIILIA', 888: 'EI_PROFIILIA' });
   assert.equal(t[100].teksti, 'Tuomari: I (Haulikko)');
+  // Uusi voimassa oleva kortti voittaa listan lopun vanhan; viimeinen päivä on vielä voimassa (Suomen aikaa).
+  const info = [{ type: 'merit', value: 'Haulikko I-luokan tuomari', date_end: '2030-01-01' }, { type: 'merit', value: 'HAULIKKO YLITUOMARI', date_end: '2020-01-01' }];
+  assert.deepEqual([tuomarikortti(info).tila, tuomarikortti(info).taso], ['VOIMASSA', 'I']);
+  assert.equal(tuomarikortti([{ type: 'merit', value: 'Haulikko II-luokan tuomari', date_end: '2027-03-01' }], new Date('2027-03-01T20:00:00Z')).tila, 'VOIMASSA');
+  assert.equal(tuomarikortti([{ type: 'merit', value: 'Haulikko II-luokan tuomari', date_end: '2027-03-01' }], new Date('2027-03-01T22:30:00Z')).tila, 'VANHENTUNUT');
 });
 
 test('kiti: tulosten lähetys ratkaisee urheilijat, sarjat ja seurat; virheellinen rivi ei estä muita', async () => {
@@ -89,4 +94,7 @@ test('kiti: tulosten lähetys ratkaisee urheilijat, sarjat ja seurat; virheellin
   });
   assert.deepEqual(lahetetyt[1].team_members, [101, 201]);
   assert.ok(k.pyynnot.every((p) => p.url.startsWith(KITI_TESTI)));
+  let kello = 0;
+  const aikaraja = await lahetaTulokset(42, rivit, istunto, { hae: k.hae, aikaraja: 5, nyt: () => (kello += 3) });
+  assert.ok(aikaraja.some((r) => r.lahettamatta));
 });

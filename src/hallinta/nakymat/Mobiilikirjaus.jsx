@@ -168,15 +168,16 @@ export default function Mobiilikirjaus({ varasto, kisa, setKisa, istunto }) {
     if (v) throw new Error(v);
     const kohde = kisa.kilpailu.tyyppi === 'COMPAK' ? `radan ${p.sarake}` : `aseman ${p.sarake}`;
     if (!window.confirm(`Poistetaanko ${kohde} kiekko ${p.kiekko} kaikilta? Kiekko merkitään nollaksi jokaisella mobiilikortilla. Paperikortit korjataan käsin.`)) return;
-    const { kilpailu, kortteja, paivitetyt, tarkistettavat } = await varasto.poistaKiekot(id, `${p.sarake}/${p.kiekko}`);
-    paivitaKilpailu(kilpailu);
+    const { kilpailu, tulokset, kortteja, paivitetyt, tarkistettavat } = await varasto.poistaKiekot(id, `${p.sarake}/${p.kiekko}`);
+    // Palvelin voi muuttaa pääsivun tuloksia (tulos seuraa korttia): näkymät saavat uudet tulokset ja versiot.
+    setKisa((x) => ({ ...x, kilpailu, ...(tulokset ? { tulokset } : {}) }));
     setPoisto({ sarake: '', kiekko: '' });
     setIlmoitus(`Kiekko ${p.sarake}/${p.kiekko} poistettu kaikilta${kortteja ? `: ${kortteja} aloitettua korttia muutettu` : ''}${paivitetyt ? `, ${paivitetyt} tulosta päivitetty` : ''}. Laitteet ohittavat sen.${tarkistettavat?.length ? ` Tarkista käsin ${tarkistettavat.length} tulosta, jotka eivät vastanneet korttia.` : ''}`);
   });
   const palautaKiekko = (p) => aja(async () => {
     if (!window.confirm(`Palautetaanko kiekko ${p.sarake}/${p.kiekko}? Korttien aiemmat merkinnät palautetaan muutoslokista.`)) return;
-    const { kilpailu } = await varasto.poistaKiekot(id, `${p.sarake}/${p.kiekko}`, { palauta: true });
-    paivitaKilpailu(kilpailu);
+    const { kilpailu, tulokset } = await varasto.poistaKiekot(id, `${p.sarake}/${p.kiekko}`, { palauta: true });
+    setKisa((x) => ({ ...x, kilpailu, ...(tulokset ? { tulokset } : {}) }));
     setIlmoitus(`Kiekko ${p.sarake}/${p.kiekko} palautettu.`);
   });
   const nollaa = () => aja(async () => {

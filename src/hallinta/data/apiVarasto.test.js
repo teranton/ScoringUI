@@ -110,7 +110,7 @@ test('kisan lataus hakee seurojen lyhenteet kerran; Kiti-lähetys erissä juokse
   assert.equal(k.seuraLyhenteet['nokian seudun ampujat'], 'NoSA');
   assert.equal(pyynnot.filter((p) => p === 'seurat').length, 1);
   const r = await v.kitiLahetys('k1', 5, Array.from({ length: 85 }, () => ({ sport_id: '1' })));
-  assert.equal(pyynnot.filter((p) => p === 'kitiLahetys').length, 3);
+  assert.equal(pyynnot.filter((p) => p === 'kitiLahetys').length, 6);
   assert.deepEqual([r.tulokset.length, r.tulokset[84].rivi], [85, 85]);
   await assert.rejects(() => v.mobiiliTila('k1'), /ei ole vielä käytössä/);
 });
@@ -124,9 +124,10 @@ test('Kiti-lähetys: keskeytynyt erä palauttaa lähetetyt ja merkitsee loput l�
     return { ok: true, status: 200, json: async () => ({ osoite: 'x', tulokset: rivit.map((_, i) => ({ rivi: i + 1, ok: true })) }) };
   });
   const r = await luoApiVarasto().kitiLahetys('k1', 5, Array.from({ length: 90 }, () => ({ sport_id: '1' })));
-  assert.equal(r.tulokset.filter((x) => x.ok).length, 40);
-  assert.equal(r.tulokset.filter((x) => x.lahettamatta).length, 50);
-  assert.equal(r.tulokset[40].rivi, 41);
+  assert.equal(r.tulokset.filter((x) => x.ok).length, 15);
+  assert.equal(r.tulokset.filter((x) => x.tuntematon).length, 15);
+  assert.equal(r.tulokset.filter((x) => x.lahettamatta).length, 60);
+  assert.equal(r.tulokset[30].rivi, 31);
   assert.match(r.keskeytyi, /yhteyttä/);
 });
 
@@ -164,4 +165,20 @@ test('mobiilikirjaus: tietokannan kirjaus*-toiminnot näkymän malliin', async (
   assert.deepEqual([p.kortteja, p.paivitetyt], [4, 2]);
   await v.tallennaPaperitila('k1', 'rata:2', true);
   assert.deepEqual(pyynnot.find(([t2]) => t2 === 'kirjausPaperi')[1], { id: 'k1', numero: 2, paalle: true });
+});
+
+test('maksun tarkistus säilyy, kun osallistujan rivi tallennetaan uudelleen', async (t) => {
+  t.mock.method(globalThis, 'fetch', async (url, o = {}) => {
+    const toiminto = new URL(url, 'http://x').searchParams.get('toiminto');
+    if (toiminto === 'kisa') return { ok: true, status: 200, json: async () => MALLI };
+    if (toiminto === 'seurat') return { ok: true, status: 200, json: async () => ({ seurat: [] }) };
+    const { rivit } = JSON.parse(o.body);
+    return { ok: true, status: 200, json: async () => ({ osallistujat: rivit.map((r) => ({ ...MALLI.osallistujat[0], ...r, huom: '', versio: 3 })), ristiriidat: [] }) };
+  });
+  const { maksettuEnnakkoon } = await import('../logiikka/saapuminen.js');
+  const v = luoApiVarasto();
+  const k = await v.kilpailu('k1');
+  assert.equal(maksettuEnnakkoon(k.osallistujat[0]), false);
+  const uusi = await v.paivitaOsallistuja('k1', { id: 7, versio: 2, peruttu: false });
+  assert.equal(maksettuEnnakkoon(uusi), false);
 });

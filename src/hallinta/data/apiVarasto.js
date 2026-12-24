@@ -9,6 +9,7 @@ import { seuraLyhenteet } from '../logiikka/tuonti.js';
 import { kirjaustapa } from '../logiikka/mobiili.js';
 
 const POHJA = '/api/hallinta';
+const ERA = 15; // Kiti-lähetyksen erä
 
 async function pyynto(toiminto, { kysely = {}, runko } = {}) {
   const parametrit = new URLSearchParams({ toiminto, ...kysely });
@@ -62,7 +63,7 @@ function osallistuja(o, lahteet) {
   return {
     id: o.id, numero: o.numero, nimi: o.nimi, sarja: o.sarja || '', seura: o.seura || '', ryhma: o.ryhma ?? null, tulostila: o.tulostila || '',
     aloitusasema: o.aloitusasema ?? null, peruttu: o.tila === 'PERUTTU', tuomari: !!o.tuomari,
-    huom: o.huom || '', sporttiId: o.sportti_id || '', versio: o.versio, lahde: lahteet.get(o.id) || 'KASIN'
+    huom: o.huom || '', sporttiId: o.sportti_id || '', versio: o.versio, lahde: lahteet.get(o.id) || 'KASIN', maksuTarkistettava: false
   };
 }
 
@@ -74,7 +75,7 @@ export function muunnaKisa(m) {
   const ilmoittautumiset = m.ilmoittautumiset || [];
   // Ennakkomaksun päättely (MAKSU_KISAPAIKALLA = ENNAKKO) tarvitsee tiedon, tuliko ampuja Suomisportista.
   const lahteet = new Map(ilmoittautumiset.filter((i) => i.osallistuja_id).map((i) => [i.osallistuja_id, i.maksu_tarkistettava ? 'SUOMISPORT_TARKISTA' : i.lahde]));
-  const osallistujat = (m.osallistujat || []).map((o) => osallistuja(o, lahteet)).map((o) => (o.lahde === 'SUOMISPORT_TARKISTA' ? { ...o, lahde: 'SUOMISPORT', huom: o.huom || 'Tarkista maksu' } : o));
+  const osallistujat = (m.osallistujat || []).map((o) => osallistuja(o, lahteet)).map((o) => (o.lahde === 'SUOMISPORT_TARKISTA' ? { ...o, lahde: 'SUOMISPORT', maksuTarkistettava: true, huom: o.huom || 'Tarkista maksu' } : o));
   const tulokset = {};
   const ratkot = {};
   for (const o of m.osallistujat || []) {
@@ -175,6 +176,8 @@ export function luoApiVarasto() {
     const v = await pyynto('tallennaOsallistujat', { runko: { id, rivit, poista } });
     const malli = await muisti(id);
     const lahteet = new Map(malli.osallistujat.map((o) => [o.id, o.lahde]));
+    // Maksun tarkistus tulee ilmoittautumisesta, ei osallistujan rivistä: pidetään se uudelleenrakennetuilla riveillä.
+    const tarkistettavat = new Set(malli.osallistujat.filter((o) => o.maksuTarkistettava).map((o) => String(o.id)));
     // Palvelimen palauttamilla riveillä ei ole Sportti-ID:tä (se on henkilöllä): pidetään lähetetty tai aiempi.
     const sportit = new Map(malli.osallistujat.map((o) => [String(o.id), o.sporttiId]));
     rivit.forEach((r) => { if (r.id != null && 'sportti_id' in r) sportit.set(String(r.id), r.sportti_id || ''); });
@@ -182,6 +185,7 @@ export function luoApiVarasto() {
     const uudet = rivit.filter((r) => r.id == null);
     const tulos = (v.osallistujat || []).map((o) => {
       const x = osallistuja(o, lahteet);
+      x.maksuTarkistettava = tarkistettavat.has(String(o.id));
       if (!x.sporttiId) {
         x.sporttiId = sportit.has(String(o.id)) ? sportit.get(String(o.id)) || '' : uudet.find((r) => r.nimi === o.nimi)?.sportti_id || '';
       }
@@ -189,7 +193,7 @@ export function luoApiVarasto() {
     });
     for (const o of tulos) {
       const vanha = malli.osallistujat.findIndex((x) => String(x.id) === String(o.id));
-      if (vanha >= 0) malli.osallistujat[vanha] = { ...o, lahde: malli.osallistujat[vanha].lahde };
+      if (vanha >= 0) malli.osallistujat[vanha] = { ...o, lahde: malli.osallistujat[vanha].lahde, maksuTarkistettava: malli.osallistujat[vanha].maksuTarkistettava };
     }
     return {
       osallistujat: tulos,
@@ -229,19 +233,32 @@ export function luoApiVarasto() {
     },
 
     // ---------- Kiti (api/_lib/kiti.js) ----------
-    kitiTuomarit: (id, sporttiIdt) => pyynto('kitiTuomarit', { runko: { id, sporttiIdt } }),
-    // Rivit lähetetään 40 kerrallaan, jotta yksi pyyntö ei ylitä funktion aikarajaa (Kiti ottaa rivin kerrallaan).
+    // 50 kerrallaan: jokainen tarvitsee kaksi Kitin pyyntöä, joten iso kisa ei ylitä funktion aikarajaa.
+    async kitiTuomarit(id, sporttiIdt) {
+      const tilat = {};
+      let osoite = '';
+      for (let i = 0; i < sporttiIdt.length; i += 50) {
+        const d = await pyynto('kitiTuomarit', { runko: { id, sporttiIdt: sporttiIdt.slice(i, i + 50) } });
+        Object.assign(tilat, d.tilat || {});
+        osoite = d.osoite;
+      }
+      return { tilat, osoite };
+    },
+    // Rivit lähetetään 15 kerrallaan, jotta yksi pyyntö ei ylitä funktion aikarajaa (Kiti ottaa rivin kerrallaan);
+    // palvelin lopettaa myös itse aikarajan lähestyessä ja palauttaa lähettämättömät.
     async kitiLahetys(id, kitiKilpailu, rivit) {
       const tulokset = [];
       let osoite = '';
-      for (let i = 0; i < rivit.length; i += 40) {
+      for (let i = 0; i < rivit.length; i += ERA) {
         let d;
         try {
-          d = await pyynto('kitiLahetys', { runko: { id, kitiKilpailu, rivit: rivit.slice(i, i + 40) } });
+          d = await pyynto('kitiLahetys', { runko: { id, kitiKilpailu, rivit: rivit.slice(i, i + ERA) } });
         } catch (e) {
-          // Aiemmat erät ovat jo Kitissä: palautetaan ne lähetettyinä ja loput lähettämättöminä, jotta uusi yritys
-          // lähettää vain puuttuvat eikä kirjoita samoja tuloksia kahdesti.
-          for (let j = i; j < rivit.length; j++) tulokset.push({ rivi: j + 1, ok: false, status: 0, virhe: `Ei lähetetty: ${e.message}`, lahettamatta: true });
+          // Aiemmat erät ovat jo Kitissä. Tämän erän rivit voivat olla osin perillä (vastaus katosi), joten niiden tila
+          // on tuntematon eikä niitä lähetetä uudelleen automaattisesti; myöhemmät erät ovat lähettämättä.
+          const loppu = Math.min(i + ERA, rivit.length);
+          for (let j = i; j < loppu; j++) tulokset.push({ rivi: j + 1, ok: false, status: 0, virhe: `Tila ei tiedossa (${e.message}): tarkista Kitistä`, tuntematon: true });
+          for (let j = loppu; j < rivit.length; j++) tulokset.push({ rivi: j + 1, ok: false, status: 0, virhe: `Ei lähetetty: ${e.message}`, lahettamatta: true });
           return { tulokset, osoite, keskeytyi: e.message };
         }
         osoite = d.osoite;
@@ -313,7 +330,7 @@ export function luoApiVarasto() {
       const malli = await lataa(id);
       // kortteja: muutetut aloitetut kortit; paivitetyt: pääsivun tulokset, jotka seurasivat korttia.
       return {
-        kilpailu: malli.kilpailu, kortteja: Number(d.kortteja) || 0, paivitetyt: (d.paivitetyt || []).length,
+        kilpailu: malli.kilpailu, tulokset: malli.tulokset, kortteja: Number(d.kortteja) || 0, paivitetyt: (d.paivitetyt || []).length,
         tarkistettavat: d.tarkistettavat || [], nollaksiJaaneet: d.nollaksiJaaneet || []
       };
     },

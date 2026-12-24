@@ -156,6 +156,12 @@ async function kirjoitaRakenne(db, kilpailuId, { layoutit, asemat }, kayttaja) {
 
 // ---------- toiminnot ----------
 
+async function kisanSporttiIdt(kilpailuId) {
+  const rivit = await kysy(`select h.sportti_id from henkilo h join osallistuja o on o.henkilo_id = h.id
+    where o.kilpailu_id = $1 and h.sportti_id is not null`, [kilpailuId]);
+  return new Set(rivit.map((r) => String(r.sportti_id).trim()));
+}
+
 const lukuToiminnot = {
   async istunto({ kayttaja }) {
     return { kayttaja: kayttaja && { sahkoposti: kayttaja.sahkoposti, nimi: kayttaja.nimi, paakayttaja: kayttaja.paakayttaja } };
@@ -689,9 +695,12 @@ const kirjoitusToiminnot = {
   // Kiti (api/_lib/kiti.js): tunnukset ovat palvelimella. Tuomarikortit luetaan liiton tuotannosta, tulokset
   // lähetetään oletuksena testipalveluun (KITI_TULOKSET_URL).
   async kitiTuomarit({ kayttaja, runko }) {
-    await vaadiRooli(kayttaja, runko.id, 'toimisto');
-    const idt = lista(runko.sporttiIdt, 'sporttiIdt');
-    if (idt.length > MAKS_TARKISTETTAVIA) throw new Virhe(400, `Enintään ${MAKS_TARKISTETTAVIA} Sportti-ID:tä kerralla`);
+    const { kilpailuId } = await vaadiRooli(kayttaja, runko.id, 'toimisto');
+    const pyydetyt = lista(runko.sporttiIdt, 'sporttiIdt');
+    if (pyydetyt.length > MAKS_TARKISTETTAVIA) throw new Virhe(400, `Enintään ${MAKS_TARKISTETTAVIA} Sportti-ID:tä kerralla`);
+    // Vain tämän kisan osallistujat: liiton tunnuksilla ei haeta muiden tietoja.
+    const omat = await kisanSporttiIdt(kilpailuId);
+    const idt = pyydetyt.map((x) => String(x ?? '').trim()).filter((x) => omat.has(x));
     try {
       const a = kitiAsetukset();
       const istunto = await kitiKirjaudu({ pohja: a.tuomaritUrl, kayttaja: a.kayttaja, salasana: a.salasana });
@@ -702,16 +711,33 @@ const kirjoitusToiminnot = {
     }
   },
 
+  // Vain omistaja lähettää, ja kisa sidotaan yhteen Kitin kilpailuun (KITI_KILPAILU asetuksissa, ensimmäinen lähetys
+  // tallentaa sen); toisen numeron voi antaa vain pääkäyttäjä. Rivien Sportti-ID:t ovat tämän kisan osallistujia.
   async kitiLahetys({ kayttaja, runko }) {
-    const { kilpailuId } = await vaadiRooli(kayttaja, runko.id, 'toimisto');
+    const { kilpailuId } = await vaadiRooli(kayttaja, runko.id, 'omistaja');
     const kitiKilpailu = kokonais(runko.kitiKilpailu, 'kitiKilpailu');
     if (!(kitiKilpailu > 0)) throw new Virhe(400, 'kitiKilpailu: Kitin kilpailun numero vaaditaan');
+    const [k] = await kysy(`select asetukset->>'KITI_KILPAILU' as kiti from kilpailu where id = $1`, [kilpailuId]);
+    if (k?.kiti && String(k.kiti) !== String(kitiKilpailu) && !kayttaja.paakayttaja) {
+      throw new Virhe(403, `Kisa on sidottu Kitin kilpailuun ${k.kiti}. Vain pääkäyttäjä voi vaihtaa sen.`);
+    }
     try {
       const rivit = tarkistaRivit(runko.rivit);
+      const omat = await kisanSporttiIdt(kilpailuId);
+      const vieras = rivit.flatMap((r) => [r.sport_id, ...String(r.team_members).split(',')]).map((x) => x.trim()).find((x) => x && !omat.has(x));
+      if (vieras) throw new Virhe(400, `Sportti-ID ${vieras} ei ole tämän kisan osallistuja`);
       const a = kitiAsetukset();
       const istunto = await kitiKirjaudu({ pohja: a.tuloksetUrl, kayttaja: a.kayttaja, salasana: a.salasana });
+      if (!k?.kiti || String(k.kiti) !== String(kitiKilpailu)) {
+        await kysy(`update kilpailu set asetukset = coalesce(asetukset, '{}'::jsonb) || jsonb_build_object('KITI_KILPAILU', $2::text) where id = $1`, [kilpailuId, String(kitiKilpailu)]);
+      }
       const tulokset = await lahetaTulokset(kitiKilpailu, rivit, istunto);
-      await transaktio((db) => kirjaa(db, { kilpailuId, taulu: 'kiti', avain: { kitiKilpailu }, uusi: { osoite: a.tuloksetUrl, lahetetty: tulokset.filter((t) => t.ok).length, virheita: tulokset.filter((t) => !t.ok).length }, kayttaja: kayttaja.sahkoposti }));
+      // Loki ei saa kaataa vastausta: rivit ovat jo Kitissä, ja näkymän pitää tietää mitkä.
+      try {
+        await transaktio((db) => kirjaa(db, { kilpailuId, taulu: 'kiti', avain: { kitiKilpailu }, uusi: { osoite: a.tuloksetUrl, lahetetty: tulokset.filter((t) => t.ok).length, virheita: tulokset.filter((t) => !t.ok).length }, kayttaja: kayttaja.sahkoposti }));
+      } catch (e) {
+        console.error('[HALLINTA] kiti-loki:', e);
+      }
       return { tulokset, osoite: a.tuloksetUrl };
     } catch (e) {
       if (e instanceof KitiVirhe) throw new Virhe(e.status, e.message);

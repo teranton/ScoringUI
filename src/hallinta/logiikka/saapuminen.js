@@ -16,7 +16,7 @@ export const MAKSUTAVAT = [
  */
 export function maksettuEnnakkoon(osallistuja, maksuKisapaikalla = 'ENNAKKO') {
   if (String(maksuKisapaikalla).toUpperCase() === 'KAIKKI') return false;
-  return osallistuja.lahde === 'SUOMISPORT' && !/tarkista maksu/i.test(osallistuja.huom || '');
+  return osallistuja.lahde === 'SUOMISPORT' && !osallistuja.maksuTarkistettava && !/tarkista maksu/i.test(osallistuja.huom || '');
 }
 
 /** Saapumisen tila näyttöön: 'ei' | 'maksamatta' | 'maksettu' | 'peruttu'. */

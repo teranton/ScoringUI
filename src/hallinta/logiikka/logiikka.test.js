@@ -212,3 +212,11 @@ test('kiti: rivit yhteistuloksesta (Y), sarjoista ja joukkueista; ratkot vain Y:
   kisa.kilpailu.asetukset['Vain päivätulokset'] = 'TRUE';
   assert.equal(kitiRivit(kisa).rivit[0]['part-1'], 47);
 });
+
+test('aikataulun paikat käyttävät layoutien todellisia päivänumeroita', () => {
+  const layoutit = [{ nro: 1, nimi: 'A', paiva: 2 }, { nro: 2, nimi: 'B', paiva: 2 }];
+  const a = ryhmaAikataulu({ ryhmia: 4, alkuaika: '09:00', ryhmaVali: 15, tauko: 60, layoutit });
+  const paikat = aikataulunPaikat(a, layoutit);
+  assert.ok(paikat.length > 0);
+  assert.ok(paikat.every((p) => p.paiva === 2 && [1, 2].includes(p.layoutNro)));
+});

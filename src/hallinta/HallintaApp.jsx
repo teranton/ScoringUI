@@ -40,7 +40,7 @@ const OSIOT = [
   { avain: 'aikataulu', nimi: 'Aikataulu', Ikoni: CalendarDays, toiminto: 'aikataulu', Nakyma: Aikataulu },
   { avain: 'tulokset', nimi: 'Tulossyöttö', Ikoni: ClipboardList, toiminto: 'tulokset', Nakyma: Tulossyotto },
   { avain: 'mobiili', nimi: 'Mobiilikirjaus', Ikoni: Smartphone, toiminto: 'mobiili', Nakyma: Mobiilikirjaus },
-  { avain: 'ratkot', nimi: 'Ratkot ja sijat', Ikoni: Medal, toiminto: 'tulokset', Nakyma: Ratkot },
+  { avain: 'ratkot', nimi: 'Ratkot ja sijat', Ikoni: Medal, toiminto: 'ratkot', Nakyma: Ratkot },
   { avain: 'joukkueet', nimi: 'Joukkueet', Ikoni: Users, toiminto: 'joukkueet', Nakyma: Joukkueet },
   { avain: 'saapuminen', nimi: 'Saapuminen', Ikoni: UserCheck, toiminto: 'saapuminen', Nakyma: Saapuminen },
   { avain: 'kiti', nimi: 'Kiti', Ikoni: Send, toiminto: 'kiti', Nakyma: Kiti },

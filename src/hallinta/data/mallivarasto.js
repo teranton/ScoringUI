@@ -400,7 +400,7 @@ export function luoMallivarasto({ tallennus = selainTallennus(), viive = 0, nyt 
       const arvo = poistetutArvoksi(palauta ? lista : [...lista, ...muutettavat]);
       k.kilpailu = { ...k.kilpailu, asetukset: { ...k.kilpailu.asetukset, POISTETUT_KIEKOT: arvo }, versio: k.kilpailu.versio + 1 };
       kirjaa(k, 'asetukset', 'POISTETUT_KIEKOT', vanha, arvo);
-      return { kilpailu: k.kilpailu, kortteja: 0, paivitetyt: 0, tarkistettavat: [], nollaksiJaaneet: [] };
+      return { kilpailu: k.kilpailu, tulokset: k.tulokset, kortteja: 0, paivitetyt: 0, tarkistettavat: [], nollaksiJaaneet: [] };
     }),
 
     mobiiliKortit: (id) => toimi(() => kisa(id, 'mobiili').mobiili?.kortit || []),

@@ -115,19 +115,24 @@ async function haeJson(hae, url, istunto) {
  * ScoringLibin fetchAllRefereeStatusesParallel.
  */
 export function tuomarikortti(info, nyt = new Date()) {
-  let taso = '';
-  let voimassa = '';
+  // Päivä Suomen aikaa: kortti on voimassa viimeisen päivänsä loppuun.
+  const tanaan = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Helsinki' }).format(nyt);
+  const kortit = [];
   for (const kohta of Array.isArray(info) ? info : []) {
     if (kohta?.type !== 'merit' || !kohta.value) continue;
     const t = String(kohta.value).toUpperCase();
     if (!t.includes('HAULIKKO')) continue;
     const tama = t.includes('YLITUOMARI') ? 'YT' : (t.includes('II-LUOKAN') || t.includes('II LUOKAN')) ? 'II' : (t.includes('I-LUOKAN') || t.includes('I LUOKAN')) ? 'I' : '';
     if (!tama) continue;
-    taso = tama;
-    voimassa = kohta.date_end || '';
+    const loppu = String(kohta.date_end || '').slice(0, 10);
+    kortit.push({ taso: tama, voimassa: loppu, ok: !loppu || loppu >= tanaan });
   }
-  if (!taso) return { tila: 'EI_KORTTIA', teksti: 'Ei digikorttia (Haulikko)', taso: '', voimassa: '' };
-  const vanhentunut = voimassa && new Date(voimassa) < nyt;
+  // Voimassa oleva ensin, sitten pisimpään voimassa ollut: vanha kortti listan lopussa ei kumoa uutta.
+  kortit.sort((a, b) => Number(b.ok) - Number(a.ok) || (b.voimassa || '9999').localeCompare(a.voimassa || '9999'));
+  const paras = kortit[0];
+  if (!paras) return { tila: 'EI_KORTTIA', teksti: 'Ei digikorttia (Haulikko)', taso: '', voimassa: '' };
+  const { taso, voimassa } = paras;
+  const vanhentunut = !paras.ok;
   return {
     tila: vanhentunut ? 'VANHENTUNUT' : 'VOIMASSA',
     teksti: `Tuomari: ${taso} (Haulikko)${vanhentunut ? ' (VANHENTUNUT)' : ''}`,
@@ -184,7 +189,8 @@ function apiVirhe(status, teksti) {
  * (approved: false, public: false), joten liitto hyväksyy ne Kitissä.
  * @returns {Promise<Array<{ rivi, ok, status, virhe }>>}
  */
-export async function lahetaTulokset(kitiKilpailu, rivit, istunto, { hae = fetch } = {}) {
+export async function lahetaTulokset(kitiKilpailu, rivit, istunto, { hae = fetch, aikaraja: budjetti = 40000, nyt = Date.now } = {}) {
+  const alku = nyt();
   const urheilijat = {};
   const idt = new Set();
   for (const r of rivit) {
@@ -207,6 +213,11 @@ export async function lahetaTulokset(kitiKilpailu, rivit, istunto, { hae = fetch
   const tulos = [];
   for (const [i, r] of rivit.entries()) {
     const rivi = { rivi: i + 1, ok: false, status: 0, virhe: '' };
+    // Funktion aikaraja: loput palautetaan lähettämättöminä, jotta uusi yritys lähettää vain ne.
+    if (nyt() - alku > budjetti) {
+      tulos.push({ ...rivi, virhe: 'Ei lähetetty (aikaraja): lähetä puuttuvat uudelleen', lahettamatta: true });
+      continue;
+    }
     try {
       const sid = String(r.sport_id || '').trim();
       const jasenet = String(r.team_members || '').split(',').map((x) => x.trim()).filter(Boolean);
