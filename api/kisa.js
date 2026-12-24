@@ -16,9 +16,8 @@ import { datanVersio, kuvanPolku, lueKuva, onkoKuvatKaytossa, tallennaKuva } fro
 import { luoValimuisti, luoYhdistaja } from './_lib/valimuisti.js';
 import { ESIKATSELU_OTSIKKO, asetaValimuisti } from './_lib/cdnOtsikot.js';
 import { tulkitseLippu } from '../src/utils/devTila.js';
-import { kysy, lueJulkisetTietokannasta } from './_lib/tietokanta.js';
-import { lueKisa } from './_lib/kisaMalli.js';
-import { kisanValilehdet } from './_lib/tietokantaValilehdet.js';
+import { lueJulkisetTietokannasta } from './_lib/tietokanta.js';
+import { tietokannanValilehdet } from './_lib/tietokantaKisat.js';
 
 const MAKS_VALILEHDET = 16;
 // Pyydettyjä nimiä (myös julkaisemattomia ja eri kirjoitusasuja) korkeintaan näin monta.
@@ -122,19 +121,18 @@ async function paivitaKuva(googleLupaus, polku, paivaTila, kisa) {
 }
 
 async function vastaaTietokannasta(req, res, { sheetId, nimet, alku, esikatseluPyydetty }) {
-  let kisa;
+  let tulos;
   try {
-    kisa = await lueKisa(kysy, sheetId);
+    tulos = await tietokannanValilehdet(sheetId, nimet);
   } catch (error) {
     console.error('[KISA] Tietokannan luku epäonnistui, käytetään taulukkoa:', error?.message);
     return null;
   }
-  if (!kisa) return null;
-  const k = kisa.kilpailu;
+  if (!tulos) return null;
+  const { kilpailu: k, csvByName, notFound, lahde } = tulos;
   const rekisteriRivi = {
     alkuPvm: k.alku || '', loppuPvm: k.loppu || '', piilotettu: k.piilotettu, testi: k.testi, ranking: k.tyyppi === 'RANKING', paikka: k.paikka || ''
   };
-  const { csvByName, notFound } = kisanValilehdet(kisa, nimet);
   const paivaTila = valimuistiTila(kisanPaivaTila(rekisteriRivi), nimet, onMobiiliValilehti);
   return lahetaData(req, res, {
     csvByName,
@@ -142,7 +140,7 @@ async function vastaaTietokannasta(req, res, { sheetId, nimet, alku, esikatseluP
     cacheControl: puuttuuPaavalilehti(notFound) ? keskenOtsikko() : cdnOtsikko(paivaTila, rekisteriRivi),
     paivaTila,
     esikatselu: esikatseluPyydetty && k.piilotettu,
-    timing: { total_ms: Date.now() - alku, source: 'tietokanta', versio: k.versio, generated_at_ms: Date.now() }
+    timing: { total_ms: Date.now() - alku, source: lahde, versio: k.versio, generated_at_ms: Date.now() }
   }) || true;
 }
 

@@ -92,3 +92,12 @@ test('joukkueet: sarja, tulos, sarakesummien countback ja juokseva sija', () => 
   assert.deepEqual(joukkueet[1].jasenet.map((r) => r.nimi), ['a1', 'a2', 'a3']);
   assert.deepEqual(joukkueet[2].asemat, [60, 50]);
 });
+
+test('aseman oma päivä menee layoutin päivän edelle', () => {
+  const { henkilot } = laskeTulokset({
+    asemat: [{ nro: 1, layout_nro: 1, paiva: 1 }, { nro: 2, layout_nro: 1, paiva: 2 }, { nro: 3, layout_nro: 1 }],
+    layoutit: [{ nro: 1, paiva: 1 }],
+    osallistujat: [ampuja(1, 'A', 'Y', [10, 7, 5])]
+  });
+  assert.deepEqual(henkilot[0].paivat, { 1: 15, 2: 7 });
+});

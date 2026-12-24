@@ -28,10 +28,10 @@ Skeema: `db/migraatiot/001_perusrakenne.sql` (kommentit taulujen kohdalla). Muut
               asetukset: { KILPAILUNSTATUS: 'RUNNING', AIKATAULU_MALLI: 'GROUPS', 'Ei tuomaroivat:': 'N, Y20', … },
               versio, muokattu },
   layoutit: [{ nro, nimi, paiva, ohjelma }],                      // RATAn_NIMI, RATAn_OHJELMA, LAYOUT/PÄIVÄ
-  asemat:   [{ nro, layout_nro, nimi, maks, toiseksi_paras, valiaika }],  // tulossarakkeet 1..N
+  asemat:   [{ nro, layout_nro, paiva, nimi, maks, toiseksi_paras, valiaika }],  // tulossarakkeet 1..N; paiva ennen layoutin päivää
   osallistujat: [{ id, henkilo_id, numero, nimi, sarja, seura, ryhma, aloitusasema, tila: 'MUKANA'|'PERUTTU',
                    tulostila, tuomari, ratko1, ratko2, versio,
-                   tulokset: { <asema_nro>: osumat }, tulosVersiot: { <asema_nro>: versio },
+                   tulokset: { <asema_nro>: osumat }, tulosVersiot: { <asema_nro>: versio },  // poistettu tulos: vain versio
                    huom, sportti_id }],                           // huom ja sportti_id vain toimisto/omistaja
   joukkueet: [{ id, nimi, sarja, jarjestys, jasenet: [osallistuja_id, …] }],
   aikataulu: [{ id, paiva, layout_nro, jarjestys, aika: 'HH:MM', osallistuja_id, numero, nimi, ryhma,
@@ -93,11 +93,11 @@ Vastaus on aina JSON. Virhe: `{ error }` ja status 400 (arvo), 401 (ei kirjautun
 | `luoKisa` | POST | `{ nimi, tyyppi, alku, loppu, paikka, jarjestaja, piilotettu (oletus true), joukkuekisa, testi, asetukset }` | `{ id }` (luoja = omistaja) |
 | `tallennaKisa` | POST | `{ id, muutokset: { nimi?, tyyppi?, alku?, loppu?, paikka?, jarjestaja?, piilotettu?, joukkuekisa?, testi?, asetukset? } }` | `{ kilpailu }`; asetukset yhdistetään, `null` poistaa avaimen |
 | `tallennaRakenne` | POST | `{ id, layoutit: [...], asemat: [...] }` | korvaa kaikki; tulokset säilyvät sarakkeen numerolla |
-| `tallennaOsallistujat` | POST | `{ id, rivit: [{ id?, versio?, numero, nimi, sarja, seura, ryhma, aloitusasema, tila, tulostila, tuomari, ratko1, ratko2, huom, sportti_id }], poista: [id] }` | `{ osallistujat, ristiriidat: [{ id, nykyinen }], poistetut }`. Ilman id:tä = uusi. Annetut kentät muuttuvat, muut eivät. Väärä `versio` → ristiriita, rivi jää tallentamatta |
-| `tallennaTulokset` | POST | `{ id, muutokset: [{ osallistuja_id, asema_nro, osumat (null = poista), versio?, avain? }] }` | `{ tallennetut: [{ …, versio }], ristiriidat: [{ osallistuja_id, asema_nro, avain, nykyinen }], ohitetut: [{ avain }] }`. `versio` = laitteen näkemä versio (0 = ei tulosta). `avain` = laitteen yksilöivä avain: sama avain uudelleen ohitetaan (offline-jono). Yli `maks` → 400 |
+| `tallennaOsallistujat` | POST | `{ id, rivit: [{ id?, versio?, numero, nimi, sarja, seura, ryhma, aloitusasema, tila, tulostila, tuomari, ratko1, ratko2, huom, sportti_id }], poista: [id] }` | `{ osallistujat, ristiriidat: [{ id, nykyinen }], poistetut }`. Ilman id:tä = uusi. Annetut kentät muuttuvat, muut eivät. Väärä `versio` → ristiriita, rivi jää tallentamatta. Numero on yksilöllinen vasta tapahtuman lopussa, joten numeroiden vaihto tai arvonta yhdessä erässä toimii; `poista` ajetaan ennen muutoksia |
+| `tallennaTulokset` | POST | `{ id, muutokset: [{ osallistuja_id, asema_nro, osumat (null = poista), versio?, avain? }] }` | `{ tallennetut: [{ …, versio }], ristiriidat: [{ osallistuja_id, asema_nro, avain, nykyinen }], ohitetut: [{ avain, osallistuja_id, asema_nro, osumat, versio }], virheet: [{ avain, osallistuja_id, asema_nro, status, error }] }`. `versio` = laitteen näkemä versio (0 = ei tulosta). `avain` = laitteen yksilöivä avain: sama avain uudelleen ohitetaan (offline-jono) ja vastaus kertoo solun nykyisen version. Virheellinen rivi (yli `maks`, tuntematon sarake tai ampuja) menee `virheet`-listaan ja muut tallentuvat. Poisto jättää rivin (`osumat` null) ja kasvattaa versiota |
 | `tallennaJoukkueet` | POST | `{ id, joukkueet: [{ nimi, sarja, jasenet: [osallistuja_id] }] }` | korvaa kaikki |
 | `tallennaAikataulu` | POST | `{ id, paivat?: [1], rivit: [...] }` | korvaa annetut päivät (ilman `paivat`: koko aikataulun) |
-| `tallennaIlmoittautumiset` | POST | `{ id, rivit: [{ id?, lahde, nimi, … }], poista: [id] }` | `{ ilmoittautumiset, poistetut }` |
+| `tallennaIlmoittautumiset` | POST | `{ id, rivit: [{ id?, lahde, nimi, … }], poista: [id] }` | `{ ilmoittautumiset, poistetut }`. Muutoksessa vain annetut kentät muuttuvat; uusi ilman `lahde`a = `MUU` |
 | `tallennaSaapuminen` | POST | `{ id, osallistuja_id, saapunut, maksutapa, summa, maksutapa2, summa2, ennen }` tai `{ id, osallistuja_id, poista: true }` | `{ saapuminen }` |
 | `tallennaFinaali` | POST | `{ id, sarjat?: ['Y'], ottelut: [...] }` | korvaa annetut sarjat (tai kaikki) |
 | `tallennaMateriaalit` | POST | `{ id, materiaalit: [{ tyyppi, nimi, url (https) }] }` | korvaa kaikki |
