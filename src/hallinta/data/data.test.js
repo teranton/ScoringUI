@@ -105,3 +105,36 @@ test('viimeistä omistajaa ei voi poistaa', async () => {
   for (const j of k.jasenet.filter((x) => x.sahkoposti !== 'tero@example.com')) await v.poistaJasen('esim-sporting', j.sahkoposti);
   await assert.rejects(() => v.poistaJasen('esim-sporting', 'tero@example.com'), /omistajaa/);
 });
+
+test('seurat: pääkäyttäjä tallentaa nimen mukaan, kisa saa lyhenteet, muu ei muokkaa', async () => {
+  const v = await kirjautunut();
+  await v.tallennaSeurat([{ nimi: 'Nokian Seudun Ampujat', lyhenne: 'NSA' }]);
+  const lista = await v.tallennaSeurat([{ nimi: 'Nokian Seudun Ampujat', lyhenne: 'NoSA' }, { nimi: 'Hämeen Ampujat', lyhenne: 'HA' }]);
+  assert.deepEqual(lista.map((s) => s.lyhenne), ['HA', 'NoSA']);
+  assert.equal((await v.kilpailu('esim-compak')).seuraLyhenteet['nokian seudun ampujat'], 'NoSA');
+  await v.kirjauduUlos();
+  await v.kirjaudu({ sahkoposti: 'muu@example.com' });
+  assert.equal((await v.seurat()).length, 2);
+  await assert.rejects(() => v.tallennaSeurat([{ nimi: 'X', lyhenne: 'X' }]), OikeusVirhe);
+});
+
+test('mobiili: paperitila, PIN-lista avaa lukituksen, poistetut kiekot ja nollaus (vain omistaja)', async () => {
+  const v = await kirjautunut();
+  const alku = await v.mobiiliTila('esim-compak');
+  assert.equal(alku.laitteet['rata:3'].paperilla !== '', true);
+  const laitteet = await v.tallennaPaperitila('esim-compak', 'rata:3', false);
+  assert.equal(laitteet['rata:3'].paperilla, '');
+  const pinit = await v.vaihtoPinit('esim-compak');
+  assert.deepEqual(pinit.map((p) => p.kohde), ['rata:1', 'rata:2']);
+  assert.match(pinit[0].pin, /^\d{4}$/);
+  const { kilpailu } = await v.tallennaPoistetutKiekot('esim-compak', '3/12');
+  assert.equal(kilpailu.asetukset.POISTETUT_KIEKOT, '3/12');
+  await v.tallennaJasen('esim-compak', { sahkoposti: 'toimisto@example.com', rooli: 'toimisto' });
+  const nollattu = await v.nollaaMobiili('esim-compak');
+  assert.equal(nollattu.kilpailu.asetukset.POISTETUT_KIEKOT, '');
+  assert.deepEqual(nollattu.mobiili.laitteet, {});
+  await v.kirjauduUlos();
+  await v.kirjaudu({ sahkoposti: 'toimisto@example.com' });
+  await v.mobiiliTila('esim-compak');
+  await assert.rejects(() => v.nollaaMobiili('esim-compak'), OikeusVirhe);
+});

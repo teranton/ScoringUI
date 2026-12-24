@@ -12,6 +12,7 @@ import { etsiKisanId, lueKisa } from './_lib/kisaMalli.js';
 import {
   asetaIstuntoEvaste, luoIstunto, lueEvaste, paakayttajatYmparistosta, tarkistaGoogleToken, tarkistaIstunto
 } from './_lib/hallintaIstunto.js';
+import { KitiVirhe, MAKS_TARKISTETTAVIA, kirjaudu as kitiKirjaudu, kitiAsetukset, lahetaTulokset, tarkistaRivit, tuomarikortit } from './_lib/kiti.js';
 
 export class Virhe extends Error {
   constructor(status, viesti, lisat) {
@@ -482,6 +483,39 @@ const kirjoitusToiminnot = {
       await kirjaa(db, { kilpailuId, taulu: 'kilpailu_jasen', avain: { id: kilpailuId }, vanha: vanhat, uusi: jasenet, kayttaja: kayttaja.sahkoposti });
     });
     return { jasenet };
+  },
+
+  // Kiti (api/_lib/kiti.js): tunnukset ovat palvelimella. Tuomarikortit luetaan liiton tuotannosta, tulokset
+  // lähetetään oletuksena testipalveluun (KITI_TULOKSET_URL).
+  async kitiTuomarit({ kayttaja, runko }) {
+    await vaadiRooli(kayttaja, runko.id, 'toimisto');
+    const idt = lista(runko.sporttiIdt, 'sporttiIdt');
+    if (idt.length > MAKS_TARKISTETTAVIA) throw new Virhe(400, `Enintään ${MAKS_TARKISTETTAVIA} Sportti-ID:tä kerralla`);
+    try {
+      const a = kitiAsetukset();
+      const istunto = await kitiKirjaudu({ pohja: a.tuomaritUrl, kayttaja: a.kayttaja, salasana: a.salasana });
+      return { tilat: await tuomarikortit(idt, istunto), osoite: a.tuomaritUrl };
+    } catch (e) {
+      if (e instanceof KitiVirhe) throw new Virhe(e.status, e.message);
+      throw e;
+    }
+  },
+
+  async kitiLahetys({ kayttaja, runko }) {
+    const { kilpailuId } = await vaadiRooli(kayttaja, runko.id, 'toimisto');
+    const kitiKilpailu = kokonais(runko.kitiKilpailu, 'kitiKilpailu');
+    if (!(kitiKilpailu > 0)) throw new Virhe(400, 'kitiKilpailu: Kitin kilpailun numero vaaditaan');
+    try {
+      const rivit = tarkistaRivit(runko.rivit);
+      const a = kitiAsetukset();
+      const istunto = await kitiKirjaudu({ pohja: a.tuloksetUrl, kayttaja: a.kayttaja, salasana: a.salasana });
+      const tulokset = await lahetaTulokset(kitiKilpailu, rivit, istunto);
+      await transaktio((db) => kirjaa(db, { kilpailuId, taulu: 'kiti', avain: { kitiKilpailu }, uusi: { osoite: a.tuloksetUrl, lahetetty: tulokset.filter((t) => t.ok).length, virheita: tulokset.filter((t) => !t.ok).length }, kayttaja: kayttaja.sahkoposti }));
+      return { tulokset, osoite: a.tuloksetUrl };
+    } catch (e) {
+      if (e instanceof KitiVirhe) throw new Virhe(e.status, e.message);
+      throw e;
+    }
   },
 
   async tallennaSeurat({ kayttaja, runko }) {

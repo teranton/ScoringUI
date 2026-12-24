@@ -6,6 +6,7 @@
 import { esimerkkiKilpailut } from './esimerkkiData.js';
 import { RistiriitaVirhe, OikeusVirhe } from './virheet.js';
 import { saa } from '../logiikka/oikeudet.js';
+import { seuraLyhenteet } from '../logiikka/tuonti.js';
 
 const AVAIN = 'tt-hallinta-malli-v1';
 
@@ -119,7 +120,27 @@ export function luoMallivarasto({ tallennus = selainTallennus(), viive = 0, nyt 
     kilpailu: (id) => toimi(() => {
       const k = kisa(id);
       const { loki, ...muut } = k;
-      return { ...muut, rooli: rooli(k) || 'omistaja', lokia: loki.length };
+      return { ...muut, rooli: rooli(k) || 'omistaja', lokia: loki.length, seuraLyhenteet: seuraLyhenteet(tila.seurat || []) };
+    }),
+
+    // Seurat ovat yhteiset kaikille kisoille (tietokannan taulu seura); vain pääkäyttäjä muokkaa.
+    seurat: () => toimi(() => {
+      kayttaja();
+      return (tila.seurat || []).slice().sort((a, b) => a.nimi.localeCompare(b.nimi, 'fi'));
+    }),
+
+    tallennaSeurat: (rivit) => toimi(() => {
+      if (!kayttaja().paakayttaja) throw new OikeusVirhe('Vain pääkäyttäjä muokkaa seuroja.');
+      tila.seurat ||= [];
+      for (const r of rivit) {
+        const nimi = String(r.nimi || '').trim();
+        if (!nimi) throw new Error('Seuran nimi puuttuu.');
+        const lyhenne = String(r.lyhenne || '').trim();
+        const vanha = tila.seurat.find((s) => s.nimi === nimi);
+        if (vanha) vanha.lyhenne = lyhenne;
+        else tila.seurat.push({ nimi, lyhenne });
+      }
+      return tila.seurat.slice().sort((a, b) => a.nimi.localeCompare(b.nimi, 'fi'));
     }),
 
     luoKilpailu: ({ kilpailu, layoutit, asemat }) => toimi(() => {
@@ -330,11 +351,91 @@ export function luoMallivarasto({ tallennus = selainTallennus(), viive = 0, nyt 
       return k.jasenet;
     }),
 
+    // ---------- mobiilikirjaus (Mobiilikirjaus.js) ----------
+    // Mallissa koodit ja PIN-koodit eivät ole allekirjoitettuja: ne näyttävät oikeilta, mutta laite ei hyväksy niitä.
+
+    mobiiliTila: (id) => toimi(() => {
+      const k = kisa(id, 'mobiili');
+      return { laitteet: k.mobiili?.laitteet || {}, nollattu: k.mobiili?.nollattu || '' };
+    }),
+
+    mobiiliKoodit: (id, kohteet) => toimi(() => {
+      kisa(id, 'mobiili');
+      const voimassaAsti = new Date(Date.parse(nyt()) + 14 * 864e5).toISOString();
+      const pohja = globalThis.location?.origin || 'https://tulospalvelu.example';
+      return kohteet.map((kohde) => ({ kohde, linkki: `${pohja}/kirjaus.html#k=malli.${encodeURIComponent(id)}.${kohde}`, voimassaAsti }));
+    }),
+
+    vaihtoPinit: (id) => toimi(() => {
+      const k = kisa(id, 'mobiili');
+      const tulos = [];
+      for (const [kohde, l] of Object.entries(k.mobiili?.laitteet || {})) {
+        if (!l.laite) continue;
+        let h = 0;
+        for (const c of `${id}|${kohde}|${l.sukupolvi}`) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+        tulos.push({ kohde, pin: String(h % 10000).padStart(4, '0'), avattu: l.pinVirheet >= 10 });
+        l.pinVirheet = 0;
+      }
+      return tulos;
+    }),
+
+    tallennaPaperitila: (id, kohde, paperilla) => toimi(() => {
+      const k = kisa(id, 'mobiili');
+      k.mobiili ||= { laitteet: {}, nollattu: '' };
+      const l = (k.mobiili.laitteet[kohde] ||= { sukupolvi: 0 });
+      const vanha = l.paperilla || '';
+      l.paperilla = paperilla ? new Date(Date.parse(nyt())).toLocaleString('fi-FI', { timeZone: 'Europe/Helsinki' }) : '';
+      kirjaa(k, 'mobiili', kohde, { paperilla: vanha }, { paperilla: l.paperilla });
+      return k.mobiili.laitteet;
+    }),
+
+    // Poistetut kiekot: arvo KISANSPEKSIT POISTETUT_KIEKOT (näkymä laskee uuden arvon). Tietokannassa sama toiminto
+    // merkitsee kiekon nollaksi aloitetuilla korteilla (PoistetutKiekot.js); mallissa kortteja ei ole.
+    tallennaPoistetutKiekot: (id, arvo) => toimi(() => {
+      const k = kisa(id, 'mobiili');
+      const vanha = k.kilpailu.asetukset.POISTETUT_KIEKOT || '';
+      k.kilpailu = { ...k.kilpailu, asetukset: { ...k.kilpailu.asetukset, POISTETUT_KIEKOT: arvo }, versio: k.kilpailu.versio + 1 };
+      kirjaa(k, 'asetukset', 'POISTETUT_KIEKOT', vanha, arvo);
+      return { kilpailu: k.kilpailu, muutetutKortit: 0 };
+    }),
+
+    nollaaMobiili: (id) => toimi(() => {
+      const k = kisa(id, 'mobiiliNollaus');
+      const nollattu = new Date(Date.parse(nyt())).toISOString().slice(0, 19).replace('T', ' ');
+      kirjaa(k, 'mobiili', 'nollaus', k.mobiili || null, { nollattu });
+      k.mobiili = { laitteet: {}, nollattu };
+      k.kilpailu = { ...k.kilpailu, asetukset: { ...k.kilpailu.asetukset, MOBIILI_NOLLATTU: nollattu, POISTETUT_KIEKOT: '' }, versio: k.kilpailu.versio + 1 };
+      return { kilpailu: k.kilpailu, mobiili: k.mobiili };
+    }),
+
+    // ---------- Kiti ----------
+    // Mallissa Kitiin ei oteta yhteyttä: tuomarikortit keksitään Sportti-ID:stä ja lähetys vain lasketaan.
+    kitiTuomarit: (id, sporttiIdt) => toimi(() => {
+      kisa(id, 'kiti');
+      const tilat = {};
+      for (const sid of sporttiIdt) {
+        const n = Number(String(sid).slice(-3)) % 4;
+        tilat[sid] = n === 0 ? { tila: 'EI_KORTTIA', teksti: 'Ei digikorttia (Haulikko)' }
+          : n === 1 ? { tila: 'VANHENTUNUT', teksti: 'Tuomari: I (Haulikko) (VANHENTUNUT)', voimassa: '2025-12-31' }
+            : { tila: 'VOIMASSA', teksti: `Tuomari: ${n === 2 ? 'I' : 'II'} (Haulikko)`, voimassa: '2028-12-31' };
+      }
+      return { tilat, osoite: 'malli' };
+    }),
+
+    kitiLahetys: (id, kitiKilpailu, rivit) => toimi(() => {
+      const k = kisa(id, 'kiti');
+      const tulokset = rivit.map((r, i) => (r.sport_id || r.team_members
+        ? { rivi: i + 1, ok: true, status: 201, virhe: '' }
+        : { rivi: i + 1, ok: false, status: 0, virhe: 'Urheilijaa ei löydy Sportti-ID:llä (tyhjä)' }));
+      kirjaa(k, 'kiti', String(kitiKilpailu), null, { lahetetty: tulokset.filter((t) => t.ok).length });
+      return { tulokset, osoite: 'malli' };
+    }),
+
     muutosloki: (id, { maara = 200 } = {}) => toimi(() => kisa(id).loki.slice(0, maara)),
 
     /** Vain mallissa: palauttaa esimerkkitiedot. */
     async nollaa() {
-      tila = { kilpailut: Object.fromEntries(esimerkkiKilpailut().map((k) => [k.kilpailu.id, k])), istunto: tila.istunto, paakayttajat: tila.paakayttajat };
+      tila = { kilpailut: Object.fromEntries(esimerkkiKilpailut().map((k) => [k.kilpailu.id, k])), istunto: tila.istunto, paakayttajat: tila.paakayttajat, seurat: tila.seurat };
       tallenna();
     }
   };

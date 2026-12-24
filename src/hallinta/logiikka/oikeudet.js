@@ -17,6 +17,9 @@ const TOIMINNOT = {
   aikataulu: ['omistaja', 'toimisto'],
   joukkueet: ['omistaja', 'toimisto'],
   saapuminen: ['omistaja', 'toimisto'],
+  mobiili: ['omistaja', 'toimisto'],
+  kiti: ['omistaja', 'toimisto'],
+  mobiiliNollaus: ['omistaja'],
   kayttajat: ['omistaja'],
   poista: ['omistaja']
 };

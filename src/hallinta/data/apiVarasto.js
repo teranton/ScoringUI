@@ -5,6 +5,7 @@
 // koska joukkueet ja jäsenet tallennetaan kokonaisina listoina.
 
 import { RistiriitaVirhe, OikeusVirhe, VerkkoVirhe } from './virheet.js';
+import { seuraLyhenteet } from '../logiikka/tuonti.js';
 
 const POHJA = '/api/hallinta';
 
@@ -140,8 +141,17 @@ function aikataulunRivit(paikat, osallistujat = []) {
 export function luoApiVarasto() {
   const kisat = new Map(); // id → viimeksi ladattu näkymämalli
 
+  // Seurojen lyhenteet ovat yhteiset kaikille kisoille: haetaan kerran istunnossa (Suomisport-tuonti käyttää niitä).
+  let seuraLupaus = null;
+  const seurat = () => {
+    seuraLupaus ||= pyynto('seurat').then((d) => d.seurat || []).catch((e) => { seuraLupaus = null; throw e; });
+    return seuraLupaus;
+  };
+
   const lataa = async (id) => {
-    const malli = muunnaKisa(await pyynto('kisa', { kysely: { id } }));
+    const [data, lista] = await Promise.all([pyynto('kisa', { kysely: { id } }), seurat().catch(() => [])]);
+    const malli = muunnaKisa(data);
+    malli.seuraLyhenteet = seuraLyhenteet(lista);
     kisat.set(String(id), malli);
     return malli;
   };
@@ -183,6 +193,16 @@ export function luoApiVarasto() {
     kilpailut: () => pyynto('kisat').then((d) => (d.kisat || []).map((k) => ({ ...k, rooli: ROOLI[k.rooli] || k.rooli }))),
     kilpailu: (id) => lataa(id),
 
+    seurat: () => seurat().then((l) => l.map((x) => ({ nimi: x.nimi, lyhenne: x.lyhenne || '' }))),
+    async tallennaSeurat(rivit) {
+      await pyynto('tallennaSeurat', { runko: { seurat: rivit.map((r) => ({ nimi: r.nimi, lyhenne: r.lyhenne || '' })) } });
+      seuraLupaus = null;
+      const lista = await seurat();
+      const lyhenteet = seuraLyhenteet(lista);
+      for (const m of kisat.values()) m.seuraLyhenteet = lyhenteet;
+      return lista.map((x) => ({ nimi: x.nimi, lyhenne: x.lyhenne || '' }));
+    },
+
     async luoKilpailu({ kilpailu, layoutit, asemat }) {
       const { id } = await pyynto('luoKisa', { runko: kilpailu });
       try {
@@ -192,6 +212,49 @@ export function luoApiVarasto() {
         return { id, rakenneVirhe: e.message };
       }
       return { id };
+    },
+
+    // ---------- Kiti (api/_lib/kiti.js) ----------
+    kitiTuomarit: (id, sporttiIdt) => pyynto('kitiTuomarit', { runko: { id, sporttiIdt } }),
+    // Rivit lähetetään 40 kerrallaan, jotta yksi pyyntö ei ylitä funktion aikarajaa (Kiti ottaa rivin kerrallaan).
+    async kitiLahetys(id, kitiKilpailu, rivit) {
+      const tulokset = [];
+      let osoite = '';
+      for (let i = 0; i < rivit.length; i += 40) {
+        const d = await pyynto('kitiLahetys', { runko: { id, kitiKilpailu, rivit: rivit.slice(i, i + 40) } });
+        osoite = d.osoite;
+        tulokset.push(...(d.tulokset || []).map((t) => ({ ...t, rivi: t.rivi + i })));
+      }
+      return { tulokset, osoite };
+    },
+
+    // ---------- mobiilikirjaus ----------
+    // Toiminnot sovittu tietokantahaaran kanssa (db/API.md): palvelin allekirjoittaa koodit ja PIN-koodit
+    // salaisuudella KIRJAUS_SALAISUUS, joten selain ei näe sitä.
+    mobiiliTila: (id) => pyynto('mobiiliTila', { kysely: { id } }).then((d) => ({
+      laitteet: Object.fromEntries((d.laitteet || []).map((l) => [l.kohde, {
+        laite: l.laite || '', nimi: l.nimi || '', otettu: l.otettu || '', sukupolvi: l.sukupolvi || 0, pinVirheet: l.pin_virheet || 0,
+        paperilla: l.paperilla || '', kortteja: l.kortteja || 0, valmiita: l.valmiita || 0, viimeksi: l.viimeisin_tallennus || ''
+      }])),
+      nollattu: d.nollattu || ''
+    })),
+    mobiiliKoodit: (id, kohteet) => pyynto('mobiiliKoodit', { kysely: { id, kohteet: kohteet.join(',') } })
+      .then((d) => (d.koodit || []).map((k) => ({ kohde: k.kohde, linkki: k.url, voimassaAsti: k.voimassa_asti || '' }))),
+    vaihtoPinit: (id) => pyynto('vaihtoPinit', { kysely: { id } })
+      .then((d) => (d.pinit || []).map((p) => ({ kohde: p.kohde, pin: p.pin, avattu: !!p.avattu }))),
+    async tallennaPaperitila(id, kohde, paperilla) {
+      await pyynto('tallennaPaperitila', { runko: { id, kohde, paperilla: !!paperilla } });
+      return (await this.mobiiliTila(id)).laitteet;
+    },
+    async tallennaPoistetutKiekot(id, arvo) {
+      const d = await pyynto('tallennaPoistetutKiekot', { runko: { id, arvo } });
+      const malli = await lataa(id);
+      return { kilpailu: malli.kilpailu, muutetutKortit: d.muutetut_kortit || 0 };
+    },
+    async nollaaMobiili(id) {
+      await pyynto('nollaaMobiili', { runko: { id } });
+      const malli = await lataa(id);
+      return { kilpailu: malli.kilpailu, mobiili: await this.mobiiliTila(id) };
     },
 
     // API ei tarkista kilpailun versiota; versio kulkee mukana, jos se lisätään.

@@ -99,3 +99,26 @@ export function jasennaIlmoittautumiset(teksti, { seuraLyhenteet = {}, tuodutIdt
   }
   return { rivit: tulos, ohitetut, puuttuvat: [] };
 }
+
+/** Seurataulun rivit ({ nimi, lyhenne }) tuonnin hakemistoksi: normalisoitu nimi → lyhenne (SuomiSport._getAbbreviationMap). */
+export function seuraLyhenteet(seurat = []) {
+  const kartta = {};
+  for (const s of seurat) {
+    const avain = normalisoiSeura(s?.nimi);
+    const lyhenne = String(s?.lyhenne ?? '').trim();
+    if (avain && lyhenne) kartta[avain] = lyhenne;
+  }
+  return kartta;
+}
+
+/**
+ * Liitetty seuralista (Excelistä: nimi ja lyhenne, sarkain, puolipiste tai pilkku) riveiksi.
+ * Otsikkorivi ohitetaan, jos sen toinen sarake on "lyhenne" tai "abbr".
+ */
+export function jasennaSeuralista(teksti) {
+  const rivit = riveiksi(teksti).map((r) => [String(r[0] ?? '').trim(), String(r[1] ?? '').trim()]).filter(([n]) => n);
+  if (rivit.length && /^(lyhenne|lyh|abbr|abbreviation)$/i.test(rivit[0][1])) rivit.shift();
+  const nahty = new Map();
+  for (const [nimi, lyhenne] of rivit) nahty.set(normalisoiSeura(nimi), { nimi, lyhenne });
+  return [...nahty.values()];
+}

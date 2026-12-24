@@ -77,6 +77,13 @@ export const ASETUSOSIOT = [
       { avain: 'HIGH_GUN', selite: 'High Gun -palkintoja', tyyppi: 'luku' },
       { avain: 'HIGH_GUN_POIS_SARJOISTA', selite: 'High Gun -voittajat pois sarjoista', valinnat: KYLLA_EI, nimet: { TRUE: 'Kyllä', FALSE: 'Ei' } }
     ]
+  },
+  {
+    nimi: 'Tuonnit',
+    asetukset: [
+      { avain: 'Vain päivätulokset', selite: 'Kitiin vain päivätulokset', valinnat: KYLLA_EI, nimet: { TRUE: 'Kyllä', FALSE: 'Ei (asemittain)' },
+        ohje: 'Kitin osatulokset päivittäin eikä asemittain.' }
+    ]
   }
 ];
 

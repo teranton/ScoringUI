@@ -4,7 +4,7 @@
 // käyttöoikeudet). Tiedot tulevat tietovarastosta (data/varasto.js): tietokannan API tai malli selaimessa.
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  CalendarDays, ClipboardList, Cog, Contact, History, LayoutGrid, ListChecks, LogOut, Medal, Shuffle, Target, Trophy, UserCheck, Users
+  CalendarDays, ClipboardList, Smartphone, Send, Cog, Contact, History, LayoutGrid, ListChecks, LogOut, Medal, Shuffle, Target, Trophy, UserCheck, Users
 } from 'lucide-react';
 import { haeVarasto } from './data/varasto.js';
 import { useReitti, reitti } from './reititys.js';
@@ -27,6 +27,9 @@ import Joukkueet from './nakymat/Joukkueet.jsx';
 import Saapuminen from './nakymat/Saapuminen.jsx';
 import Kayttajat from './nakymat/Kayttajat.jsx';
 import Muutosloki from './nakymat/Muutosloki.jsx';
+import Seurat from './nakymat/Seurat.jsx';
+import Mobiilikirjaus from './nakymat/Mobiilikirjaus.jsx';
+import Kiti from './nakymat/Kiti.jsx';
 
 const OSIOT = [
   { avain: 'yleiskatsaus', nimi: 'Yleiskatsaus', Ikoni: LayoutGrid, toiminto: 'nayta', Nakyma: Yleiskatsaus },
@@ -36,9 +39,11 @@ const OSIOT = [
   { avain: 'ryhmat', nimi: 'Arvonta ja ryhmät', Ikoni: Shuffle, toiminto: 'ryhmat', Nakyma: Ryhmat },
   { avain: 'aikataulu', nimi: 'Aikataulu', Ikoni: CalendarDays, toiminto: 'aikataulu', Nakyma: Aikataulu },
   { avain: 'tulokset', nimi: 'Tulossyöttö', Ikoni: ClipboardList, toiminto: 'tulokset', Nakyma: Tulossyotto },
+  { avain: 'mobiili', nimi: 'Mobiilikirjaus', Ikoni: Smartphone, toiminto: 'mobiili', Nakyma: Mobiilikirjaus },
   { avain: 'ratkot', nimi: 'Ratkot ja sijat', Ikoni: Medal, toiminto: 'tulokset', Nakyma: Ratkot },
   { avain: 'joukkueet', nimi: 'Joukkueet', Ikoni: Users, toiminto: 'joukkueet', Nakyma: Joukkueet },
   { avain: 'saapuminen', nimi: 'Saapuminen', Ikoni: UserCheck, toiminto: 'saapuminen', Nakyma: Saapuminen },
+  { avain: 'kiti', nimi: 'Kiti', Ikoni: Send, toiminto: 'kiti', Nakyma: Kiti },
   { avain: 'kayttajat', nimi: 'Käyttöoikeudet', Ikoni: ListChecks, toiminto: 'kayttajat', Nakyma: Kayttajat },
   { avain: 'loki', nimi: 'Muutosloki', Ikoni: History, toiminto: 'nayta', Nakyma: Muutosloki }
 ];
@@ -138,6 +143,7 @@ export default function HallintaApp() {
         {istunto === undefined ? <Latautuu />
           : !istunto ? <Kirjautuminen varasto={varasto} onKirjautunut={setIstunto} />
             : r.sivu === 'uusi' ? <UusiKilpailu varasto={varasto} />
+              : r.sivu === 'seurat' ? <Seurat varasto={varasto} istunto={istunto} />
               : r.sivu === 'kilpailu' ? <KilpailuTyotila key={r.kilpailuId} varasto={varasto} istunto={istunto} kilpailuId={r.kilpailuId} osio={r.osio} />
                 : <KilpailuLista varasto={varasto} istunto={istunto} />}
       </div>

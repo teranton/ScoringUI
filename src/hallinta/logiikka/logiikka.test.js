@@ -5,7 +5,7 @@ import { tarkistaAsetus, osiotTyypille, sarjatAsetuksista } from './asetukset.js
 import { arvoJarjestys, seuraParit, jaaRyhmiin } from './arvonta.js';
 import { ryhmaAikataulu, aikataulunPaikat, compakLinja, paivienNimet } from './aikataulu.js';
 import { siistiNimi, nimienMuoto, nimiAvain } from './nimet.js';
-import { jasennaIlmoittautumiset, erotin } from './tuonti.js';
+import { jasennaIlmoittautumiset, erotin, seuraLyhenteet, jasennaSeuralista } from './tuonti.js';
 import { sarjanTulokset, ratkottavat } from './tulokset.js';
 import { kassa, maksettuEnnakkoon, saapumisenTila } from './saapuminen.js';
 import { saa } from './oikeudet.js';
@@ -164,4 +164,51 @@ test('joukkueet', () => {
   const v = joukkueidenVirheet([{ id: 'a', nimi: 'A', jasenet: [1, 2, 3] }, { id: 'b', nimi: '', jasenet: [3, 4] }], os);
   assert.equal(v.a, undefined);
   assert.equal(v.b.length, 3);
+});
+
+test('seuralista: lyhenteet normalisoidulla nimellä, liitetty lista ilman otsikkoa ja kaksoiskappaleita', () => {
+  const k = seuraLyhenteet([{ nimi: 'Nokian Seudun Ampujat ry', lyhenne: 'NoSA' }, { nimi: 'Tyhjä', lyhenne: '' }]);
+  assert.deepEqual(k, { 'nokian seudun ampujat': 'NoSA' });
+  const r = jasennaIlmoittautumiset('Sportti-ID\tSukunimi\tEtunimi\tSarja\tLiikkujan organisaatio\n123\tVirtanen\tMatti\tM\tNokian Seudun Ampujat', { seuraLyhenteet: k });
+  assert.equal(r.rivit[0].seura, 'NoSA');
+  assert.deepEqual(jasennaSeuralista('Seura\tLyhenne\nA-seura\tAS\nB-seura\tBS\nA-seura\tAS2\n'), [{ nimi: 'A-seura', lyhenne: 'AS2' }, { nimi: 'B-seura', lyhenne: 'BS' }]);
+  assert.deepEqual(jasennaSeuralista('Hämeen Ampujat;HA'), [{ nimi: 'Hämeen Ampujat', lyhenne: 'HA' }]);
+});
+
+test('kiti: rivit yhteistuloksesta (Y), sarjoista ja joukkueista; ratkot vain Y:n kolmelle parhaalle tulokselle', async () => {
+  const { kitiRivit, kitiCsv } = await import('./kiti.js');
+  const kisa = {
+    kilpailu: { asetukset: {} },
+    layoutit: [{ nro: 1, paiva: 1 }, { nro: 2, paiva: 1 }],
+    asemat: [{ nro: 1, layoutNro: 1 }, { nro: 2, layoutNro: 2 }],
+    osallistujat: [
+      { id: 'a', numero: 1, nimi: 'Virtanen Matti', sarja: 'Y', seura: 'NoSA', sporttiId: '100' },
+      { id: 'b', numero: 2, nimi: 'Laine Anna Maria', sarja: 'N', seura: 'HSA', sporttiId: '200' },
+      { id: 'c', numero: 3, nimi: 'Koskinen Juha', sarja: 'Y', seura: 'NoSA', sporttiId: '' },
+      { id: 'd', numero: 4, nimi: 'Salo Timo', sarja: 'Y', seura: 'NoSA', sporttiId: '400' },
+      { id: 'e', numero: 5, nimi: 'Aho Ville', sarja: 'Y', seura: 'NoSA', sporttiId: '500' }
+    ],
+    tulokset: {
+      'a:1': { osumat: 24 }, 'a:2': { osumat: 23 }, 'b:1': { osumat: 22 }, 'b:2': { osumat: 25 },
+      'c:1': { osumat: 20 }, 'c:2': { osumat: 20 }, 'd:1': { osumat: 10 }, 'e:1': { osumat: 5 }
+    },
+    ratkot: { a: { ratko1: 5 } },
+    joukkueet: [{ id: 'j', nimi: 'NoSA 1', sarja: 'Y', jasenet: ['a', 'c', 'd'] }]
+  };
+  const { rivit, virheet } = kitiRivit(kisa);
+  const y = rivit.filter((r) => r.category === 'Y');
+  assert.deepEqual(y.map((r) => [r.position, r.last_name, r.result]), [[1, 'Virtanen', 47], [2, 'Laine', 47], [3, 'Koskinen', 40], [4, 'Salo', 10], [5, 'Aho', 5]]);
+  assert.equal(y[0]['tb-1'], 5);
+  assert.equal(y[3]['tb-1'], '');
+  assert.equal(y[1].first_name, 'Anna Maria');
+  assert.deepEqual([y[0]['part-1'], y[0]['part-2']], [24, 23]);
+  const n = rivit.find((r) => r.category === 'N');
+  assert.equal(n.position, 1);
+  const j = rivit.find((r) => r.team_name);
+  assert.deepEqual([j.category, j.team_members, j.organization, j.result], ['YJ', '100, , 400', 'NoSA', 97]);
+  assert.ok(virheet.some((v) => v.includes('Koskinen')));
+  assert.ok(virheet.some((v) => v.includes('NoSA 1')));
+  assert.match(kitiCsv(rivit).split('\r\n')[0], /^\ufeffposition,sport_id/);
+  kisa.kilpailu.asetukset['Vain päivätulokset'] = 'TRUE';
+  assert.equal(kitiRivit(kisa).rivit[0]['part-1'], 47);
 });

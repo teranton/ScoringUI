@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 export function jasennaReitti(hash) {
   const osat = String(hash || '').replace(/^#\/?/, '').split('/').filter(Boolean).map(decodeURIComponent);
   if (osat[0] === 'uusi') return { sivu: 'uusi' };
+  if (osat[0] === 'seurat') return { sivu: 'seurat' };
   if (osat[0] === 'k' && osat[1]) return { sivu: 'kilpailu', kilpailuId: osat[1], osio: osat[2] || 'yleiskatsaus' };
   return { sivu: 'lista' };
 }

@@ -103,6 +103,8 @@ Vastaus on aina JSON. Virhe: `{ error }` ja status 400 (arvo), 401 (ei kirjautun
 | `tallennaMateriaalit` | POST | `{ id, materiaalit: [{ tyyppi, nimi, url (https) }] }` | korvaa kaikki |
 | `tallennaJasenet` | POST | `{ id, jasenet: [{ sahkoposti, rooli }] }` | korvaa kaikki; omistaja vaaditaan |
 | `tallennaSeurat` | POST | `{ seurat: [{ nimi, lyhenne }] }` | lisää tai päivittää nimen mukaan |
+| `kitiTuomarit` | POST | `{ id, sporttiIdt: ['123'] }` (toimisto, enintään 500) | `{ tilat: { [id]: { tila: VOIMASSA \| VANHENTUNUT \| EI_KORTTIA \| EI_PROFIILIA \| VIRHE, teksti, taso, voimassa } }, osoite }` |
+| `kitiLahetys` | POST | `{ id, kitiKilpailu, rivit: [KITI_DATA-rivi] }` (toimisto) | `{ tulokset: [{ rivi, ok, status, virhe }], osoite }`; Kitissä hyväksymättä ja piilossa |
 
 Kaikki muutokset kirjataan tauluun `muutosloki` (kuka, milloin, vanha ja uusi arvo).
 

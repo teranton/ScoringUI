@@ -61,6 +61,14 @@ function rakennaKilpailu({ id, nimi, tyyppi, kiekot, alku, loppu, paikka, ampuji
       { id: `${id}-i2`, lahde: 'LOMAKE', nimi: 'Toinen Jälki-ilmoittautuja', sarja: 'N', seura: 'TSA', aika: `${alku}T08:05:00Z`, siirretty: '', varasija: false }
     ],
     saapumiset: {},
+    mobiili: tyyppi === 'COMPAK' ? {
+      nollattu: '',
+      laitteet: {
+        'rata:1': { laite: 'malli-laite-1', nimi: 'Radan 1 puhelin', otettu: `${alku} 08:55`, sukupolvi: 1, pinVirheet: 0, paperilla: '', kortteja: 30, valmiita: 30, viimeksi: `${alku} 10:40` },
+        'rata:2': { laite: 'malli-laite-2', nimi: 'Radan 2 puhelin', otettu: `${alku} 09:02`, sukupolvi: 2, pinVirheet: 0, paperilla: '', kortteja: 30, valmiita: 21, viimeksi: `${alku} 11:05` },
+        'rata:3': { laite: '', nimi: '', otettu: `${alku} 11:20`, sukupolvi: 1, pinVirheet: 0, paperilla: `${alku} 11:20`, kortteja: 4, valmiita: 0, viimeksi: `${alku} 11:18` }
+      }
+    } : { nollattu: '', laitteet: {} },
     jasenet: [{ sahkoposti: 'jarjestaja@example.com', rooli: 'omistaja' }],
     loki: []
   };

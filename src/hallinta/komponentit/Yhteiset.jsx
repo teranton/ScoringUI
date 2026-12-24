@@ -77,7 +77,8 @@ export function Merkki({ children, vari = 'harmaa' }) {
     vihrea: 'bg-emerald-100 text-emerald-800',
     keltainen: 'bg-amber-100 text-amber-800',
     punainen: 'bg-rose-100 text-rose-800',
-    sininen: 'bg-sky-100 text-sky-800'
+    sininen: 'bg-sky-100 text-sky-800',
+    oranssi: 'bg-orange-100 text-orange-800'
   };
   return <span className={cn('inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium', varit[vari])}>{children}</span>;
 }

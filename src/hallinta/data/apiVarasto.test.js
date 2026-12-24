@@ -90,3 +90,27 @@ test('numeroiden vaihto: vaihtuvat numerot tyhjennetään ensin', async (t) => {
   assert.deepEqual(rungot[0], [{ id: 7, numero: null }, { id: 8, numero: null }]);
   assert.deepEqual(rungot[1], [{ id: 7, numero: 2, ryhma: 1 }, { id: 8, numero: 1, ryhma: 1 }]);
 });
+
+test('kisan lataus hakee seurojen lyhenteet kerran; Kiti-lähetys erissä juoksevin rivinumeroin', async (t) => {
+  const pyynnot = [];
+  t.mock.method(globalThis, 'fetch', async (url, o = {}) => {
+    const toiminto = new URL(url, 'http://x').searchParams.get('toiminto');
+    pyynnot.push(toiminto);
+    if (toiminto === 'seurat') return { ok: true, status: 200, json: async () => ({ seurat: [{ id: 1, nimi: 'Nokian Seudun Ampujat', lyhenne: 'NoSA' }] }) };
+    if (toiminto === 'kisa') return { ok: true, status: 200, json: async () => MALLI };
+    if (toiminto === 'kitiLahetys') {
+      const { rivit } = JSON.parse(o.body);
+      return { ok: true, status: 200, json: async () => ({ osoite: 'https://kiti-testi.ampumaurheiluliitto.fi', tulokset: rivit.map((_, i) => ({ rivi: i + 1, ok: true })) }) };
+    }
+    return { ok: false, status: 404, json: async () => ({ error: 'Tuntematon toiminto' }) };
+  });
+  const v = luoApiVarasto();
+  const k = await v.kilpailu('k1');
+  await v.kilpailu('k1');
+  assert.equal(k.seuraLyhenteet['nokian seudun ampujat'], 'NoSA');
+  assert.equal(pyynnot.filter((p) => p === 'seurat').length, 1);
+  const r = await v.kitiLahetys('k1', 5, Array.from({ length: 85 }, () => ({ sport_id: '1' })));
+  assert.equal(pyynnot.filter((p) => p === 'kitiLahetys').length, 3);
+  assert.deepEqual([r.tulokset.length, r.tulokset[84].rivi], [85, 85]);
+  await assert.rejects(() => v.mobiiliTila('k1'), /Tuntematon/);
+});

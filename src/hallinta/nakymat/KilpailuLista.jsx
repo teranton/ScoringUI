@@ -1,6 +1,6 @@
 // src/hallinta/nakymat/KilpailuLista.jsx
 import { useEffect, useState } from 'react';
-import { Plus } from 'lucide-react';
+import { Plus, Shield } from 'lucide-react';
 import { Button } from '../../components/ui/button';
 import { KILPAILUTYYPIT } from '../logiikka/kilpailuTyypit.js';
 import { ROOLIT } from '../logiikka/oikeudet.js';
@@ -24,7 +24,12 @@ export default function KilpailuLista({ varasto }) {
     <Sivu
       otsikko="Kilpailut"
       kuvaus="Kilpailut, joissa olet järjestäjänä."
-      toiminnot={<Button asChild><a href={reitti('uusi')}><Plus className="h-4 w-4" aria-hidden /> Uusi kilpailu</a></Button>}
+      toiminnot={(
+        <>
+          <Button asChild variant="outline"><a href={reitti('seurat')}><Shield className="h-4 w-4" aria-hidden /> Seurojen lyhenteet</a></Button>
+          <Button asChild><a href={reitti('uusi')}><Plus className="h-4 w-4" aria-hidden /> Uusi kilpailu</a></Button>
+        </>
+      )}
     >
       <Viesti tyyppi="virhe">{virhe}</Viesti>
       {!kisat && !virhe ? <Latautuu /> : null}
