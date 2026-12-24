@@ -28,10 +28,10 @@ Skeema: `db/migraatiot/001_perusrakenne.sql` (kommentit taulujen kohdalla). Muut
               asetukset: { KILPAILUNSTATUS: 'RUNNING', AIKATAULU_MALLI: 'GROUPS', 'Ei tuomaroivat:': 'N, Y20', … },
               versio, muokattu },
   layoutit: [{ nro, nimi, paiva, ohjelma }],                      // RATAn_NIMI, RATAn_OHJELMA, LAYOUT/PÄIVÄ
-  asemat:   [{ nro, layout_nro, nimi, maks, toiseksi_paras, valiaika }],  // tulossarakkeet 1..N
+  asemat:   [{ nro, layout_nro, paiva, nimi, maks, toiseksi_paras, valiaika }],  // tulossarakkeet 1..N; paiva ennen layoutin päivää
   osallistujat: [{ id, henkilo_id, numero, nimi, sarja, seura, ryhma, aloitusasema, tila: 'MUKANA'|'PERUTTU',
                    tulostila, tuomari, ratko1, ratko2, versio,
-                   tulokset: { <asema_nro>: osumat }, tulosVersiot: { <asema_nro>: versio },
+                   tulokset: { <asema_nro>: osumat }, tulosVersiot: { <asema_nro>: versio },  // poistettu tulos: vain versio
                    huom, sportti_id }],                           // huom ja sportti_id vain toimisto/omistaja
   joukkueet: [{ id, nimi, sarja, jarjestys, jasenet: [osallistuja_id, …] }],
   aikataulu: [{ id, paiva, layout_nro, jarjestys, aika: 'HH:MM', osallistuja_id, numero, nimi, ryhma,
@@ -86,18 +86,18 @@ Vastaus on aina JSON. Virhe: `{ error }` ja status 400 (arvo), 401 (ei kirjautun
 | Toiminto | Metodi | Runko / kysely | Vastaus |
 |---|---|---|---|
 | `istunto` | GET | | `{ kayttaja }` |
-| `kisat` | GET | | `{ kisat: [{ id, nimi, tyyppi, alku, loppu, paikka, piilotettu, testi, sheet_id, rooli }] }` |
+| `kisat` | GET | | `{ kisat: [{ id, nimi, tyyppi, alku, loppu, paikka, piilotettu, testi, sheet_id, rooli, kilpailunstatus, osallistujia }] }` (osallistujia ilman vapaita paikkoja ja peruttuja) |
 | `kisa` | GET | `id` | malli yllä |
 | `seurat` | GET | | `{ seurat: [{ id, nimi, lyhenne }] }` |
 | `loki` | GET | `id`, `ennen` (sivutus) | `{ loki: [{ id, taulu, avain, vanha, uusi, kayttaja, luotu }] }` (200 uusinta) |
-| `luoKisa` | POST | `{ nimi, tyyppi, alku, loppu, paikka, jarjestaja, piilotettu (oletus true), joukkuekisa, testi, asetukset }` | `{ id }` (luoja = omistaja) |
+| `luoKisa` | POST | `{ nimi, tyyppi, alku, loppu, paikka, jarjestaja, piilotettu (oletus true), joukkuekisa, testi, asetukset, layoutit?, asemat? }` | `{ id }` (luoja = omistaja); rakenne samassa tapahtumassa kuin `tallennaRakenne` |
 | `tallennaKisa` | POST | `{ id, muutokset: { nimi?, tyyppi?, alku?, loppu?, paikka?, jarjestaja?, piilotettu?, joukkuekisa?, testi?, asetukset? } }` | `{ kilpailu }`; asetukset yhdistetään, `null` poistaa avaimen |
 | `tallennaRakenne` | POST | `{ id, layoutit: [...], asemat: [...] }` | korvaa kaikki; tulokset säilyvät sarakkeen numerolla |
-| `tallennaOsallistujat` | POST | `{ id, rivit: [{ id?, versio?, numero, nimi, sarja, seura, ryhma, aloitusasema, tila, tulostila, tuomari, ratko1, ratko2, huom, sportti_id }], poista: [id] }` | `{ osallistujat, ristiriidat: [{ id, nykyinen }], poistetut }`. Ilman id:tä = uusi. Annetut kentät muuttuvat, muut eivät. Väärä `versio` → ristiriita, rivi jää tallentamatta |
-| `tallennaTulokset` | POST | `{ id, muutokset: [{ osallistuja_id, asema_nro, osumat (null = poista), versio?, avain? }] }` | `{ tallennetut: [{ …, versio }], ristiriidat: [{ osallistuja_id, asema_nro, avain, nykyinen }], ohitetut: [{ avain }] }`. `versio` = laitteen näkemä versio (0 = ei tulosta). `avain` = laitteen yksilöivä avain: sama avain uudelleen ohitetaan (offline-jono). Yli `maks` → 400 |
+| `tallennaOsallistujat` | POST | `{ id, rivit: [{ id?, versio?, numero, nimi, sarja, seura, ryhma, aloitusasema, tila, tulostila, tuomari, ratko1, ratko2, huom, sportti_id }], poista: [id] }` | `{ osallistujat, ristiriidat: [{ id, nykyinen }], poistetut }`. Ilman id:tä = uusi. Annetut kentät muuttuvat, muut eivät. Väärä `versio` → ristiriita, rivi jää tallentamatta. Numero on yksilöllinen vasta tapahtuman lopussa, joten numeroiden vaihto tai arvonta yhdessä erässä toimii; `poista` ajetaan ennen muutoksia. Ampujaa, jolla on tuloksia, ei poisteta (409, `tuloksellisia`) ilman `pakota: true`. Palautetuissa riveissä on `sportti_id` |
+| `tallennaTulokset` | POST | `{ id, muutokset: [{ osallistuja_id, asema_nro, osumat (null = poista), versio?, avain? }] }` | `{ tallennetut: [{ …, versio }], ristiriidat: [{ osallistuja_id, asema_nro, avain, nykyinen }], ohitetut: [{ avain, osallistuja_id, asema_nro, osumat, versio }], virheet: [{ avain, osallistuja_id, asema_nro, status, error }] }`. `versio` = laitteen näkemä versio (0 = ei tulosta). `avain` = laitteen yksilöivä avain: sama avain uudelleen ohitetaan (offline-jono) ja vastaus kertoo solun nykyisen version. Virheellinen rivi (yli `maks`, tuntematon sarake tai ampuja) menee `virheet`-listaan ja muut tallentuvat. Poisto jättää rivin (`osumat` null) ja kasvattaa versiota |
 | `tallennaJoukkueet` | POST | `{ id, joukkueet: [{ nimi, sarja, jasenet: [osallistuja_id] }] }` | korvaa kaikki |
 | `tallennaAikataulu` | POST | `{ id, paivat?: [1], rivit: [...] }` | korvaa annetut päivät (ilman `paivat`: koko aikataulun) |
-| `tallennaIlmoittautumiset` | POST | `{ id, rivit: [{ id?, lahde, nimi, … }], poista: [id] }` | `{ ilmoittautumiset, poistetut }` |
+| `tallennaIlmoittautumiset` | POST | `{ id, rivit: [{ id?, lahde, nimi, … }], poista: [id] }` | `{ ilmoittautumiset, poistetut }`. Muutoksessa vain annetut kentät muuttuvat; uusi ilman `lahde`a = `MUU` |
 | `tallennaSaapuminen` | POST | `{ id, osallistuja_id, saapunut, maksutapa, summa, maksutapa2, summa2, ennen }` tai `{ id, osallistuja_id, poista: true }` | `{ saapuminen }` |
 | `tallennaFinaali` | POST | `{ id, sarjat?: ['Y'], ottelut: [...] }` | korvaa annetut sarjat (tai kaikki) |
 | `tallennaMateriaalit` | POST | `{ id, materiaalit: [{ tyyppi, nimi, url (https) }] }` | korvaa kaikki |
@@ -105,6 +105,13 @@ Vastaus on aina JSON. Virhe: `{ error }` ja status 400 (arvo), 401 (ei kirjautun
 | `tallennaSeurat` | POST | `{ seurat: [{ nimi, lyhenne }] }` | lisää tai päivittää nimen mukaan |
 | `kitiTuomarit` | POST | `{ id, sporttiIdt: ['123'] }` (toimisto, enintään 500) | `{ tilat: { [id]: { tila: VOIMASSA \| VANHENTUNUT \| EI_KORTTIA \| EI_PROFIILIA \| VIRHE, teksti, taso, voimassa } }, osoite }` |
 | `kitiLahetys` | POST | `{ id, kitiKilpailu, rivit: [KITI_DATA-rivi] }` (toimisto) | `{ tulokset: [{ rivi, ok, status, virhe }], osoite }`; Kitissä hyväksymättä ja piilossa |
+| `kirjausKoodit` | GET | `id` (toimisto) | `{ tapa: 'rata'\|'layout'\|'ryhma', koodit: [{ tyyppi, numero, nimi, koodi, linkki, pin, layoutit? }] }`: ScoringLibin rata-, layout- ja ryhmäkoodit (voimassa 14 vrk) ja vaihto-PINit. Compak ryhmittäin: koodi per rata (`layoutienRadat`), PINit layouteittain `layoutit`-listassa. Tarvitsee `KIRJAUS_SALAISUUS`; linkin osoite `SCORINGUI_URL` tai pyynnön host |
+| `kirjausTila` | GET | `id` (toimisto) | `{ nollattu, poistetut, laitteet: [{ tyyppi: 'rata'\|'ryhma', numero, laitteenNimi, haltija, otettu, tapa, paperilla, linjaPaivitetty }] }` |
+| `kirjausKortit` | GET | `id` (toimisto) | `{ kortit: [{ valilehti, sarake, nro, nimi, tulos, valmis, paivitetty }] }`: aloitetut mobiilikortit tulossarakkeittain (vertailu ja tuonti `tallennaTulokset`-toiminnolla) |
+| `kirjausPaperi` | POST | `{ id, numero, paalle }` (toimisto) | rata (Compak) tai ryhmä paperille / takaisin mobiiliin; laite näkee sen seuraavassa avauksessa ja tallennuksessa |
+| `kirjausPinVirheet` | POST | `{ id, numero }` (toimisto) | nollaa radan tai ryhmän väärät PIN-yritykset |
+| `kirjausPoistettuKiekko` | POST | `{ id, kiekot: '3/12, 3/13', palauta? }` (toimisto) | `{ poistetut, kortteja, paivitetyt, tarkistettavat, nollaksiJaaneet }`: ScoringLibin Poista kiekko kaikilta / Palauta (`api/_lib/poistetutKiekot.js`): aloitetut kortit heti, `POISTETUT_KIEKOT` laitteille, tulos seuraa korttia, kun siinä on kortin vanha tulos |
+| `kirjausNollaa` | POST | `{ id }` (omistaja) | tyhjentää laitteiden välilehdet (otsikot jäävät), `MOBIILI_NOLLATTU` = aika, `POISTETUT_KIEKOT` tyhjä; tulokset jäävät |
 
 Kaikki muutokset kirjataan tauluun `muutosloki` (kuka, milloin, vanha ja uusi arvo).
 
@@ -115,7 +122,20 @@ rivi korvaa saman taulukon rivin) ja `/api/kisa?sheetId=<sama>` muodostaa välil
 (`api/_lib/tietokantaValilehdet.js`: `KISANSPEKSIT`, `Tulokset Y`, `NEW_Joukkue`, `Ilmoittautuneet`, `Aikataulu*`,
 `FINAALI`) samassa muodossa kuin taulukko, joten näkymät toimivat sellaisinaan. Vastaus kertoo
 `X-ScoringUI-Lahde: tietokanta`. Yksityisiä tietoja (Sportti-ID, huom, maksut, yhteystiedot) ei muodosteta.
-Mobiilikirjauksen välilehdet (`MOBIILI_*`) puuttuvat vielä tietokannan kisoilta (`notFound`).
+Mobiilikirjauksen välilehdet (`MOBIILI Rata N`, `MOBIILI_LAITTEET`, `MOBIILI Layout N`, `MOBIILI_RYHMAT`) tulevat
+`kirjaus_valilehti`-riveistä vain julkisin sarakkein (`sheetsData.julkisetSarakkeet`), joten Radat live ja kiekot
+tuloksissa toimivat. Siirtämättömät ilmoittautumiset näkyvät `ILMOITTAUTUMISET`-välilehtenä (nimi, sarja, seura, varasija).
+
+## Mobiilikirjaus ja ilmoittautumislomake
+
+- `api/kirjaus.js` tunnistaa tietokantakisan koodin tunnuksesta (`id` tai `sheet_id`) ja käyttää Sheets-kutsujen sijaan
+  `api/_lib/kirjausTietokanta.js`:ää: laitteiden välilehdet ovat taulussa `kirjaus_valilehti` (003) taulukon muodossa,
+  pääsivu, `KISANSPEKSIT` ja aikataulut muodostetaan mallista. Laitteet, protokolla, simulaattori ja säännöt ovat samat
+  kuin taulukossa; kirjuritilejä ei tarvita.
+- `MOBIILI_TULOKSET` = `SUORAAN`: valmis kortti kirjoittaa tyhjään tulokseen tai kortin omaan edelliseen tulokseen
+  (`muokkaaja` = `mobiili`), ei koskaan toimiston syöttämän päälle. `TOIMISTO` (oletus): toimisto tuo `kirjausKortit`-listalta.
+- `api/ilmoittaudu.js` tallentaa tietokantakisan lomakkeen tauluun `ilmoittautuminen` (`lahde` = `LOMAKE`, `varasija`),
+  samoin säännöin (`ILMOITTAUTUMISTAPA`, `ILMOITTAUTUMINEN_PAATTYY`, sarjat, maksimi ja varasijat, kaksoiskappaleet).
 
 ## Vanhat kisat
 

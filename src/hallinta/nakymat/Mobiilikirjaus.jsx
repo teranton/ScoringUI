@@ -4,11 +4,11 @@
 // testien jälkeinen nollaus. Koodit ja PIN-koodit allekirjoittaa palvelin.
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import qrcode from 'qrcode-generator';
-import { Copy, Eye, FileText, KeyRound, Printer, QrCode, RefreshCw, RotateCcw, Smartphone, Trash2 } from 'lucide-react';
+import { Copy, Download, Eye, FileText, KeyRound, Printer, QrCode, RefreshCw, RotateCcw, Smartphone, Trash2 } from 'lucide-react';
 import { Button } from '../../components/ui/button';
 import { saa } from '../logiikka/oikeudet.js';
 import {
-  kirjausKohteet, kirjaustapa, koodiKohteet, laitteenTila, poistetutArvoksi, poistetutListana, poistonVirhe
+  kirjausKohteet, kirjaustapa, koodiKohteet, laitteenTila, mobiiliTuonti, poistetutListana, poistonVirhe
 } from '../logiikka/mobiili.js';
 import { Kentta, Latautuu, Merkki, Paneeli, Sivu, Viesti } from '../komponentit/Yhteiset.jsx';
 import { pieniKentta, thLuokka, tdLuokka, useToiminto } from '../komponentit/apu.js';
@@ -61,6 +61,66 @@ function KoodiKortti({ k, koodi, laite, kiireinen }) {
   );
 }
 
+// Mobiilitulokset tuloksiin (ScoringLibin Tuo mobiilitulokset tuloksiin): valmiit kortit tyhjiin tuloksiin, erot ja
+// keskeneräiset listana. SUORAAN-asetuksella laitteet kirjoittavat itse; tuonti on silloin varmistus.
+function MobiiliTulokset({ varasto, kisa, setKisa, suoraan }) {
+  const [tuonti, setTuonti] = useState(null);
+  const [ilmoitus, setIlmoitus] = useState('');
+  const { kiireinen, virhe, aja } = useToiminto();
+  const hae = () => aja(async () => {
+    setIlmoitus('');
+    setTuonti(mobiiliTuonti(kisa, await varasto.mobiiliKortit(kisa.kilpailu.id)));
+  });
+  const tuo = () => aja(async () => {
+    const muutokset = tuonti.tuotavat.map((t, i) => ({ osallistujaId: t.osallistujaId, asemaNro: t.asemaNro, osumat: t.osumat, versio: 0, avain: `mobiili-${Date.now().toString(36)}-${i}` }));
+    const v = await varasto.tallennaTulokset(kisa.kilpailu.id, muutokset);
+    const avaimella = new Map(muutokset.map((m) => [m.avain, m]));
+    const uudet = {};
+    for (const t of v.tallennetut || []) {
+      const m = avaimella.get(t.avain);
+      if (m) uudet[`${m.osallistujaId}:${m.asemaNro}`] = { osumat: m.osumat, versio: t.versio ?? 1 };
+    }
+    const kisaUusi = { ...kisa, tulokset: { ...kisa.tulokset, ...uudet } };
+    setKisa((x) => ({ ...x, tulokset: { ...x.tulokset, ...uudet } }));
+    setTuonti(mobiiliTuonti(kisaUusi, (await varasto.mobiiliKortit(kisa.kilpailu.id))));
+    const ohi = (v.ristiriidat?.length || 0) + (v.virheet?.length || 0);
+    setIlmoitus(`${Object.keys(uudet).length} tulosta tuotu.${ohi ? ` ${ohi} jäi tuomatta (joku muutti solun tai arvo hylättiin).` : ''}`);
+  });
+  const rivi = (r) => `Nro ${r.nro} ${r.nimi}, asema ${r.asemaNro ?? r.sarake}`;
+  return (
+    <Paneeli otsikko="Mobiilitulokset tuloksiin" toiminnot={<Button size="sm" variant="outline" disabled={kiireinen} onClick={hae}><Download className="h-4 w-4" aria-hidden /> Hae kortit</Button>}>
+      <p className="mb-2 text-xs text-[hsl(var(--muted-foreground))]">
+        {suoraan ? 'Laitteet kirjoittavat valmiit tulokset suoraan (SUORAAN). Tämä tuo puuttuvat varmistukseksi.' : 'Valmiiden korttien tulokset viedään tyhjiin tulossoluihin. Täytettyä tulosta ei muuteta: erot listataan tarkistettaviksi.'}
+      </p>
+      <Viesti tyyppi="virhe">{virhe}</Viesti>
+      <Viesti tyyppi="ok">{ilmoitus}</Viesti>
+      {tuonti ? (
+        <div className="space-y-2 text-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span>{tuonti.tuotavat.length} valmista tulosta tuotavissa · {tuonti.erot.length} eroa · {tuonti.keskeneraiset.length} keskeneräistä · {tuonti.nimiEri.length} nimi ei täsmää</span>
+            <Button size="sm" disabled={kiireinen || !tuonti.tuotavat.length} onClick={tuo}>Tuo {tuonti.tuotavat.length} tulosta</Button>
+          </div>
+          {tuonti.erot.length ? (
+            <details open><summary className="cursor-pointer font-medium">Erot (mobiili ≠ tulokset)</summary>
+              <ul className="text-xs">{tuonti.erot.map((r) => <li key={`${r.nro}:${r.asemaNro}`}>{rivi(r)}: mobiili {r.mobiili}, tuloksissa {r.tuloksissa}</li>)}</ul>
+            </details>
+          ) : null}
+          {tuonti.nimiEri.length ? (
+            <details><summary className="cursor-pointer font-medium">Kortin nimi ei vastaa numeroa</summary>
+              <ul className="text-xs">{tuonti.nimiEri.map((r) => <li key={`${r.nro}:${r.sarake}`}>Nro {r.nro}, asema {r.sarake}: kortilla {r.nimi}, nyt {r.nykyinen}</li>)}</ul>
+            </details>
+          ) : null}
+          {tuonti.keskeneraiset.length ? (
+            <details><summary className="cursor-pointer font-medium">Keskeneräiset kortit</summary>
+              <ul className="text-xs">{tuonti.keskeneraiset.map((r) => <li key={`${r.nro}:${r.sarake}`}>{rivi(r)}: {r.tulos} osumaa tähän asti</li>)}</ul>
+            </details>
+          ) : null}
+        </div>
+      ) : null}
+    </Paneeli>
+  );
+}
+
 export default function Mobiilikirjaus({ varasto, kisa, setKisa, istunto }) {
   const id = kisa.kilpailu.id;
   const tapa = kirjaustapa(kisa);
@@ -82,9 +142,13 @@ export default function Mobiilikirjaus({ varasto, kisa, setKisa, istunto }) {
   const poistetut = poistetutListana(kisa.kilpailu.asetukset?.POISTETUT_KIEKOT);
   const paivitaKilpailu = (kilpailu) => setKisa((x) => ({ ...x, kilpailu }));
 
+  // Koodilista tulee palvelimelta (se allekirjoittaa koodit); otsikot omasta kohdelistasta, kun kohde löytyy.
   const naytaKoodit = () => aja(async () => {
-    const lista = await varasto.mobiiliKoodit(id, koodiKohteetLista.map((k) => k.kohde));
-    setKoodit(Object.fromEntries(lista.map((k) => [k.kohde, k])));
+    const lista = await varasto.mobiiliKoodit(id);
+    setKoodit(lista.map((k) => {
+      const oma = koodiKohteetLista.find((x) => x.kohde === k.kohde);
+      return { koodi: k, kohde: { ...(oma || { kohde: k.kohde, otsikko: k.otsikko || k.kohde }), ...(k.nimet && !oma ? { nimet: k.nimet } : {}) } };
+    }));
   });
   const naytaPinit = () => aja(async () => {
     setPinit(await varasto.vaihtoPinit(id));
@@ -104,14 +168,14 @@ export default function Mobiilikirjaus({ varasto, kisa, setKisa, istunto }) {
     if (v) throw new Error(v);
     const kohde = kisa.kilpailu.tyyppi === 'COMPAK' ? `radan ${p.sarake}` : `aseman ${p.sarake}`;
     if (!window.confirm(`Poistetaanko ${kohde} kiekko ${p.kiekko} kaikilta? Kiekko merkitään nollaksi jokaisella mobiilikortilla. Paperikortit korjataan käsin.`)) return;
-    const { kilpailu, muutetutKortit } = await varasto.tallennaPoistetutKiekot(id, poistetutArvoksi([...poistetut, p]));
+    const { kilpailu, kortteja, paivitetyt, tarkistettavat } = await varasto.poistaKiekot(id, `${p.sarake}/${p.kiekko}`);
     paivitaKilpailu(kilpailu);
     setPoisto({ sarake: '', kiekko: '' });
-    setIlmoitus(`Kiekko ${p.sarake}/${p.kiekko} poistettu kaikilta${muutetutKortit ? `: ${muutetutKortit} aloitettua korttia muutettu` : ''}. Laitteet ohittavat sen.`);
+    setIlmoitus(`Kiekko ${p.sarake}/${p.kiekko} poistettu kaikilta${kortteja ? `: ${kortteja} aloitettua korttia muutettu` : ''}${paivitetyt ? `, ${paivitetyt} tulosta päivitetty` : ''}. Laitteet ohittavat sen.${tarkistettavat?.length ? ` Tarkista käsin ${tarkistettavat.length} tulosta, jotka eivät vastanneet korttia.` : ''}`);
   });
   const palautaKiekko = (p) => aja(async () => {
     if (!window.confirm(`Palautetaanko kiekko ${p.sarake}/${p.kiekko}? Korttien aiemmat merkinnät palautetaan muutoslokista.`)) return;
-    const { kilpailu } = await varasto.tallennaPoistetutKiekot(id, poistetutArvoksi(poistetut.filter((x) => !(x.sarake === p.sarake && x.kiekko === p.kiekko))));
+    const { kilpailu } = await varasto.poistaKiekot(id, `${p.sarake}/${p.kiekko}`, { palauta: true });
     paivitaKilpailu(kilpailu);
     setIlmoitus(`Kiekko ${p.sarake}/${p.kiekko} palautettu.`);
   });
@@ -130,6 +194,7 @@ export default function Mobiilikirjaus({ varasto, kisa, setKisa, istunto }) {
     return <Sivu otsikko="Mobiilikirjaus"><Viesti>Mobiilikirjaus on käytössä Compak-, Sporting-, FITASC- ja ESP-kilpailuissa.</Viesti></Sivu>;
   }
   const kohdeNimi = tapa === 'ryhma' ? 'ryhmä' : tapa === 'layout' ? 'layout' : 'rata';
+  const kohteen = { ryhma: 'ryhmän', layout: 'layoutin', rata: 'radan' }[tapa];
   const laitteet = tila?.laitteet || {};
   const pinNimi = (kohde) => kohteet.find((k) => k.kohde === kohde)?.otsikko || kohde;
   const suoraan = String(kisa.kilpailu.asetukset?.MOBIILI_TULOKSET || '').toUpperCase() === 'SUORAAN';
@@ -185,13 +250,11 @@ export default function Mobiilikirjaus({ varasto, kisa, setKisa, istunto }) {
       >
         {!koodit ? (
           <p className="text-sm text-[hsl(var(--muted-foreground))]">
-            Koodit ovat voimassa 14 päivää, joten ne voi tulostaa viikkoa ennen kisaa. Käytössä olevan {kohdeNimi}n koodi on piilotettu, ettei sitä anneta kahdelle laitteelle.
+            Koodit ovat voimassa 14 päivää, joten ne voi tulostaa viikkoa ennen kisaa. Käytössä olevan {kohteen} koodi on piilotettu, ettei sitä anneta kahdelle laitteelle.
           </p>
         ) : (
           <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-            {koodiKohteetLista.map((k) => (koodit[k.kohde]
-              ? <KoodiKortti key={k.kohde} k={k} koodi={koodit[k.kohde]} laite={laitteet[k.kohde]} kiireinen={kiireinen} />
-              : null))}
+            {koodit.map(({ kohde: k, koodi }) => <KoodiKortti key={k.kohde} k={k} koodi={koodi} laite={laitteet[k.kohde]} kiireinen={kiireinen} />)}
           </ul>
         )}
       </Paneeli>
@@ -199,7 +262,7 @@ export default function Mobiilikirjaus({ varasto, kisa, setKisa, istunto }) {
       <div className="grid gap-4 lg:grid-cols-2">
         <Paneeli otsikko="Laitteen vaihto: PIN-koodit" toiminnot={<Button size="sm" variant="outline" disabled={kiireinen} onClick={naytaPinit}><KeyRound className="h-4 w-4" aria-hidden /> Näytä PIN-koodit</Button>}>
           <p className="mb-2 text-xs text-[hsl(var(--muted-foreground))]">
-            Kun laite hajoaa tai unohtuu, uusi laite skannaa saman koodin ja ottaa {kohdeNimi}n tällä kertakäyttöisellä PIN-koodilla. Listan avaaminen avaa myös väärien PIN-koodien lukituksen.
+            Kun laite hajoaa tai unohtuu, uusi laite skannaa saman koodin ja ottaa {kohteen} tällä kertakäyttöisellä PIN-koodilla. Listan avaaminen avaa myös väärien PIN-koodien lukituksen.
           </p>
           {pinit ? (pinit.length ? (
             <ul className="space-y-1 text-sm">{pinit.map((p) => (
@@ -208,7 +271,7 @@ export default function Mobiilikirjaus({ varasto, kisa, setKisa, istunto }) {
                 <span className="font-mono text-lg font-bold tracking-widest">{p.pin}</span>
               </li>
             ))}</ul>
-          ) : <p className="text-sm">Ei käytössä olevia laitteita: uusi laite ottaa {kohdeNimi}n ilman PIN-koodia.</p>) : null}
+          ) : <p className="text-sm">Ei käytössä olevia laitteita: uusi laite ottaa {kohteen} ilman PIN-koodia.</p>) : null}
         </Paneeli>
 
         <Paneeli otsikko="Poista kiekko kaikilta">
@@ -235,6 +298,8 @@ export default function Mobiilikirjaus({ varasto, kisa, setKisa, istunto }) {
           ) : null}
         </Paneeli>
       </div>
+
+      <MobiiliTulokset varasto={varasto} kisa={kisa} setKisa={setKisa} suoraan={suoraan} />
 
       {omistaja ? (
         <Paneeli otsikko="Testien jälkeen">

@@ -70,14 +70,40 @@ export function koodiKohteet(kisa) {
   if (kirjaustapa(kisa) !== 'layout') return kohteet.map((k) => ({ ...k, nimet: [k.otsikko] }));
   const a = kisa.kilpailu.asetukset || {};
   const radat = layoutienRadat(kohteet.length, a['LAYOUT/PÄIVÄ'], a.RATOJA_RINNAKKAIN);
+  const ekaPaiva = Number.parseInt(a['LAYOUT/PÄIVÄ'], 10);
+  // Päivä ja rata erottavat koodit kuten palvelimen kirjausKoodit (api/_lib/hallintaKirjaus.js).
   const tulos = [];
-  for (const k of kohteet) {
-    const rata = radat[k.nro] || 0;
-    let r = tulos.find((x) => x.rata === rata);
-    if (!r) tulos.push(r = { ...k, rata, otsikko: `Rata ${rata + 1}`, nimet: [] });
+  kohteet.forEach((k, i) => {
+    const paiva = ekaPaiva >= 1 && ekaPaiva < kohteet.length && i >= ekaPaiva ? 2 : 1;
+    const rata = radat[i + 1] || 0;
+    let r = tulos.find((x) => x.paiva === paiva && x.rata === rata);
+    if (!r) tulos.push(r = { ...k, paiva, rata, otsikko: `${paiva === 2 ? 'Päivä 2, ' : ''}rata ${rata + 1}`.replace(/^r/, 'R'), nimet: [] });
     r.nimet.push(k.otsikko);
+  });
+  return tulos;
+}
+
+/**
+ * Mobiilikorttien tulokset tuontia varten (ScoringLib MobiiliTulokset.js, MOBIILI_TULOKSET = TOIMISTO): valmiit kortit
+ * tyhjiin tuloksiin. kortit: [{ sarake, nro, nimi, tulos, valmis }], nro = ampujan numero, sarake = asema.
+ * Palauttaa { tuotavat: [{ osallistujaId, asemaNro, osumat, nimi }], erot, keskeneraiset, nimiEri }.
+ */
+export function mobiiliTuonti(kisa, kortit) {
+  const numerolla = new Map(kisa.osallistujat.filter((o) => !o.peruttu).map((o) => [Number(o.numero), o]));
+  const asemat = new Set(kisa.asemat.map((a) => a.nro));
+  const tulos = { tuotavat: [], erot: [], keskeneraiset: [], nimiEri: [] };
+  const avain = (n) => String(n || '').toLowerCase().split(/\s+/).filter(Boolean).sort().join(' ');
+  for (const k of kortit || []) {
+    const o = numerolla.get(Number(k.nro));
+    if (!o || !asemat.has(Number(k.sarake))) continue;
+    if (k.nimi && avain(k.nimi) !== avain(o.nimi)) { tulos.nimiEri.push({ ...k, nykyinen: o.nimi }); continue; }
+    if (!k.valmis) { tulos.keskeneraiset.push({ ...k, nimi: o.nimi }); continue; }
+    const nyky = kisa.tulokset[`${o.id}:${k.sarake}`];
+    const arvo = nyky && nyky.osumat !== null && nyky.osumat !== undefined ? Number(nyky.osumat) : null;
+    if (arvo === null) tulos.tuotavat.push({ osallistujaId: o.id, asemaNro: Number(k.sarake), osumat: Number(k.tulos), nimi: o.nimi, nro: o.numero });
+    else if (arvo !== Number(k.tulos)) tulos.erot.push({ nimi: o.nimi, nro: o.numero, asemaNro: Number(k.sarake), mobiili: Number(k.tulos), tuloksissa: arvo });
   }
-  return tulos.sort((x, y) => x.rata - y.rata);
+  return tulos;
 }
 
 /** Laitteen tila listalle: { luokka: 'vapaa'|'kaytossa'|'luovutettu'|'valmis'|'paperilla'|'lukittu', teksti }. */

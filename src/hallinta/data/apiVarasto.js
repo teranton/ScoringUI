@@ -6,6 +6,7 @@
 
 import { RistiriitaVirhe, OikeusVirhe, VerkkoVirhe } from './virheet.js';
 import { seuraLyhenteet } from '../logiikka/tuonti.js';
+import { kirjaustapa } from '../logiikka/mobiili.js';
 
 const POHJA = '/api/hallinta';
 
@@ -252,31 +253,78 @@ export function luoApiVarasto() {
     // ---------- mobiilikirjaus ----------
     // Toiminnot sovittu tietokantahaaran kanssa (db/API.md): palvelin allekirjoittaa koodit ja PIN-koodit
     // salaisuudella KIRJAUS_SALAISUUS, joten selain ei näe sitä.
-    mobiiliTila: (id) => mobiiliPyynto('mobiiliTila', { kysely: { id } }).then((d) => ({
-      laitteet: Object.fromEntries((d.laitteet || []).map((l) => [l.kohde, {
-        laite: l.laite || '', nimi: l.nimi || '', otettu: l.otettu || '', sukupolvi: l.sukupolvi || 0, pinVirheet: l.pin_virheet || 0,
-        paperilla: l.paperilla || '', kortteja: l.kortteja || 0, valmiita: l.valmiita || 0, viimeksi: l.viimeisin_tallennus || ''
-      }])),
-      nollattu: d.nollattu || ''
-    })),
-    mobiiliKoodit: (id, kohteet) => mobiiliPyynto('mobiiliKoodit', { kysely: { id, kohteet: kohteet.join(',') } })
-      .then((d) => (d.koodit || []).map((k) => ({ kohde: k.kohde, linkki: k.url, voimassaAsti: k.voimassa_asti || '' }))),
-    vaihtoPinit: (id) => mobiiliPyynto('vaihtoPinit', { kysely: { id } })
-      .then((d) => (d.pinit || []).map((p) => ({ kohde: p.kohde, pin: p.pin, avattu: !!p.avattu }))),
+    async mobiiliTila(id) {
+      const [tila, kortit, malli] = await Promise.all([
+        mobiiliPyynto('kirjausTila', { kysely: { id } }), this.mobiiliKortit(id).catch(() => []), muisti(id)
+      ]);
+      const tapa = kirjaustapa(malli);
+      // Compak-laitteen ja layoutpuhelimen kortit ovat tulossarakkeittain: kortteja ja valmiita radalle / layoutille.
+      const maarat = new Map();
+      if (tapa !== 'ryhma') {
+        for (const k of kortit) {
+          const m = maarat.get(k.sarake) || { kortteja: 0, valmiita: 0, viimeksi: '' };
+          m.kortteja++;
+          if (k.valmis) m.valmiita++;
+          if (String(k.paivitetty) > m.viimeksi) m.viimeksi = String(k.paivitetty);
+          maarat.set(k.sarake, m);
+        }
+      }
+      const laitteet = {};
+      for (const l of tila.laitteet || []) {
+        const kohde = l.tyyppi === 'ryhma' ? `ryhma:${l.numero}` : `${tapa === 'layout' ? 'layout' : 'rata'}:${l.numero}`;
+        laitteet[kohde] = {
+          laite: l.haltija ? (l.laitteenNimi || 'laite') : '', nimi: l.laitteenNimi || '', otettu: l.otettu || '', sukupolvi: l.haltija || l.otettu ? 1 : 0,
+          pinVirheet: 0, paperilla: l.paperilla || '', viimeksi: l.linjaPaivitetty || '', kortteja: 0, valmiita: 0
+        };
+      }
+      for (const [sarake, m] of maarat) {
+        const kohde = `${tapa === 'layout' ? 'layout' : 'rata'}:${sarake}`;
+        laitteet[kohde] = { ...(laitteet[kohde] || { laite: '', nimi: '', sukupolvi: 0, paperilla: '' }), ...m, viimeksi: laitteet[kohde]?.viimeksi || m.viimeksi };
+      }
+      return { laitteet, nollattu: tila.nollattu || '' };
+    },
+    async mobiiliKoodit(id) {
+      const d = await mobiiliPyynto('kirjausKoodit', { kysely: { id } });
+      return (d.koodit || []).map((k) => ({
+        kohde: `${k.tyyppi}:${k.numero}`, linkki: k.linkki, otsikko: k.tyyppi === 'layout' ? k.nimi : null,
+        nimet: k.layoutit ? k.layoutit.map((l) => l.nimi) : null
+      }));
+    },
+    // PIN-lista avaa myös väärien PIN-yritysten lukituksen niiltä, joilla on laite (kuten ScoringLibin lista).
+    async vaihtoPinit(id) {
+      const [d, tila] = await Promise.all([mobiiliPyynto('kirjausKoodit', { kysely: { id } }), mobiiliPyynto('kirjausTila', { kysely: { id } })]);
+      const haltijat = new Set((tila.laitteet || []).filter((l) => l.haltija).map((l) => `${l.tyyppi === 'ryhma' ? 'ryhma' : 'laite'}:${l.numero}`));
+      const pinit = [];
+      for (const k of d.koodit || []) {
+        const osat = k.layoutit ? k.layoutit.map((l) => ({ tyyppi: 'layout', numero: l.numero, pin: l.pin })) : [{ tyyppi: k.tyyppi, numero: k.numero, pin: k.pin }];
+        for (const o of osat) {
+          if (haltijat.has(`${o.tyyppi === 'ryhma' ? 'ryhma' : 'laite'}:${o.numero}`)) pinit.push({ kohde: `${o.tyyppi}:${o.numero}`, pin: o.pin, numero: o.numero });
+        }
+      }
+      const avatut = await Promise.all(pinit.map((p) => mobiiliPyynto('kirjausPinVirheet', { runko: { id, numero: p.numero } }).then((v) => !!v.nollattu).catch(() => false)));
+      return pinit.map((p, i) => ({ kohde: p.kohde, pin: p.pin, avattu: avatut[i] }));
+    },
     async tallennaPaperitila(id, kohde, paperilla) {
-      await mobiiliPyynto('tallennaPaperitila', { runko: { id, kohde, paperilla: !!paperilla } });
+      await mobiiliPyynto('kirjausPaperi', { runko: { id, numero: Number(String(kohde).split(':')[1]), paalle: !!paperilla } });
       return (await this.mobiiliTila(id)).laitteet;
     },
-    async tallennaPoistetutKiekot(id, arvo) {
-      const d = await mobiiliPyynto('tallennaPoistetutKiekot', { runko: { id, arvo } });
+    async poistaKiekot(id, kiekot, { palauta = false } = {}) {
+      const d = await mobiiliPyynto('kirjausPoistettuKiekko', { runko: { id, kiekot, palauta } });
       const malli = await lataa(id);
-      return { kilpailu: malli.kilpailu, muutetutKortit: d.muutetut_kortit || 0 };
+      // kortteja: muutetut aloitetut kortit; paivitetyt: pääsivun tulokset, jotka seurasivat korttia.
+      return {
+        kilpailu: malli.kilpailu, kortteja: Number(d.kortteja) || 0, paivitetyt: (d.paivitetyt || []).length,
+        tarkistettavat: d.tarkistettavat || [], nollaksiJaaneet: d.nollaksiJaaneet || []
+      };
     },
     async nollaaMobiili(id) {
-      await mobiiliPyynto('nollaaMobiili', { runko: { id } });
+      await mobiiliPyynto('kirjausNollaa', { runko: { id } });
       const malli = await lataa(id);
       return { kilpailu: malli.kilpailu, mobiili: await this.mobiiliTila(id) };
     },
+    mobiiliKortit: (id) => mobiiliPyynto('kirjausKortit', { kysely: { id } }).then((d) => (d.kortit || []).map((k) => ({
+      sarake: k.sarake, nro: k.nro, nimi: k.nimi || '', tulos: k.tulos, valmis: !!k.valmis, paivitetty: k.paivitetty || ''
+    }))),
 
     // API ei tarkista kilpailun versiota; versio kulkee mukana, jos se lisätään.
     paivitaKilpailu: (id, muutos) => pyynto('tallennaKisa', { runko: { id, muutokset: muutos } }).then((d) => d.kilpailu),

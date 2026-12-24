@@ -17,7 +17,7 @@ export async function lueKisa(kysy, tunnus, { yksityinen = false } = {}) {
   const [kilpailu] = await kysy(`select ${KILPAILU_SARAKKEET} from kilpailu where id = $1`, [id]);
   const [layoutit, asemat, osallistujat, tulokset, joukkueet, jasenet, aikataulu, finaali, materiaalit] = await Promise.all([
     kysy('select nro, nimi, paiva, ohjelma from layout where kilpailu_id = $1 order by nro', [id]),
-    kysy('select nro, layout_nro, nimi, maks, toiseksi_paras, valiaika from asema where kilpailu_id = $1 order by nro', [id]),
+    kysy('select nro, layout_nro, paiva, nimi, maks, toiseksi_paras, valiaika from asema where kilpailu_id = $1 order by nro', [id]),
     kysy(`select id, henkilo_id, numero, nimi, sarja, seura, ryhma, aloitusasema, tila, tulostila, tuomari, ratko1, ratko2,
             versio${yksityinen ? ', huom' : ''}
           from osallistuja where kilpailu_id = $1 order by numero nulls last, id`, [id]),
@@ -41,7 +41,8 @@ export async function lueKisa(kysy, tunnus, { yksityinen = false } = {}) {
       tuloksetOsallistujalle.set(t.osallistuja_id, {});
       versiot.set(t.osallistuja_id, {});
     }
-    tuloksetOsallistujalle.get(t.osallistuja_id)[t.asema_nro] = t.osumat;
+    // Poistettu tulos (osumat null) jää vain versioksi.
+    if (t.osumat !== null) tuloksetOsallistujalle.get(t.osallistuja_id)[t.asema_nro] = t.osumat;
     versiot.get(t.osallistuja_id)[t.asema_nro] = t.versio;
   }
   const malli = {
@@ -58,6 +59,12 @@ export async function lueKisa(kysy, tunnus, { yksityinen = false } = {}) {
     finaali,
     materiaalit
   };
+
+  // Julkinen: pääsivulle siirtämättömät ilmoittautumiset (nimi, sarja, seura, varasija), kuten ILMOITTAUTUMISET-välilehti.
+  if (!yksityinen) {
+    malli.julkisetIlmoittautumiset = await kysy(`select nimi, sarja, seura, varasija, siirretty from ilmoittautuminen
+      where kilpailu_id = $1 and osallistuja_id is null order by luotu, id`, [id]);
+  }
 
   if (yksityinen) {
     const [henkilot, ilmoittautumiset, saapumiset, jasenyydet] = await Promise.all([

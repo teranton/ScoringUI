@@ -7,6 +7,7 @@ import { esimerkkiKilpailut } from './esimerkkiData.js';
 import { RistiriitaVirhe, OikeusVirhe } from './virheet.js';
 import { saa } from '../logiikka/oikeudet.js';
 import { seuraLyhenteet } from '../logiikka/tuonti.js';
+import { koodiKohteet, poistetutArvoksi, poistetutListana } from '../logiikka/mobiili.js';
 
 const AVAIN = 'tt-hallinta-malli-v1';
 
@@ -359,11 +360,10 @@ export function luoMallivarasto({ tallennus = selainTallennus(), viive = 0, nyt 
       return { laitteet: k.mobiili?.laitteet || {}, nollattu: k.mobiili?.nollattu || '' };
     }),
 
-    mobiiliKoodit: (id, kohteet) => toimi(() => {
-      kisa(id, 'mobiili');
-      const voimassaAsti = new Date(Date.parse(nyt()) + 14 * 864e5).toISOString();
+    mobiiliKoodit: (id) => toimi(() => {
+      const k = kisa(id, 'mobiili');
       const pohja = globalThis.location?.origin || 'https://tulospalvelu.example';
-      return kohteet.map((kohde) => ({ kohde, linkki: `${pohja}/kirjaus.html#k=malli.${encodeURIComponent(id)}.${kohde}`, voimassaAsti }));
+      return koodiKohteet(k).map((x) => ({ kohde: x.kohde, linkki: `${pohja}/kirjaus.html#k=malli.${encodeURIComponent(id)}.${x.kohde}`, otsikko: null, nimet: null }));
     }),
 
     vaihtoPinit: (id) => toimi(() => {
@@ -389,15 +389,21 @@ export function luoMallivarasto({ tallennus = selainTallennus(), viive = 0, nyt 
       return k.mobiili.laitteet;
     }),
 
-    // Poistetut kiekot: arvo KISANSPEKSIT POISTETUT_KIEKOT (näkymä laskee uuden arvon). Tietokannassa sama toiminto
-    // merkitsee kiekon nollaksi aloitetuilla korteilla (PoistetutKiekot.js); mallissa kortteja ei ole.
-    tallennaPoistetutKiekot: (id, arvo) => toimi(() => {
+    // Poistetut kiekot (PoistetutKiekot.js): kiekot "3/12, 3/13" lisätään tai palautetaan. Tietokannassa sama
+    // toiminto merkitsee kiekon nollaksi aloitetuilla korteilla; mallissa kortteja ei ole.
+    poistaKiekot: (id, kiekot, { palauta = false } = {}) => toimi(() => {
       const k = kisa(id, 'mobiili');
       const vanha = k.kilpailu.asetukset.POISTETUT_KIEKOT || '';
+      const muutettavat = poistetutListana(kiekot);
+      const sama = (a, b) => a.sarake === b.sarake && a.kiekko === b.kiekko;
+      const lista = poistetutListana(vanha).filter((p) => !muutettavat.some((m) => sama(m, p)));
+      const arvo = poistetutArvoksi(palauta ? lista : [...lista, ...muutettavat]);
       k.kilpailu = { ...k.kilpailu, asetukset: { ...k.kilpailu.asetukset, POISTETUT_KIEKOT: arvo }, versio: k.kilpailu.versio + 1 };
       kirjaa(k, 'asetukset', 'POISTETUT_KIEKOT', vanha, arvo);
-      return { kilpailu: k.kilpailu, muutetutKortit: 0 };
+      return { kilpailu: k.kilpailu, kortteja: 0, paivitetyt: 0, tarkistettavat: [], nollaksiJaaneet: [] };
     }),
+
+    mobiiliKortit: (id) => toimi(() => kisa(id, 'mobiili').mobiili?.kortit || []),
 
     nollaaMobiili: (id) => toimi(() => {
       const k = kisa(id, 'mobiiliNollaus');

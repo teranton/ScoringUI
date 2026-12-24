@@ -63,6 +63,13 @@ function rakennaKilpailu({ id, nimi, tyyppi, kiekot, alku, loppu, paikka, ampuji
     saapumiset: {},
     mobiili: tyyppi === 'COMPAK' ? {
       nollattu: '',
+      // Radan 3 kortit (tulossarake 3) tuontia varten: kolme valmista, yksi kesken, yksi eri nimellä.
+      kortit: [
+        ...osallistujat.slice(0, 3).map((o, i) => ({ sarake: 3, nro: o.numero, nimi: o.nimi, tulos: 22 - i, valmis: true, paivitetty: `${alku} 11:1${i}` })),
+        { sarake: 3, nro: osallistujat[3].numero, nimi: osallistujat[3].nimi, tulos: 9, valmis: false, paivitetty: `${alku} 11:18` },
+        { sarake: 3, nro: osallistujat[4].numero, nimi: 'Väärä Nimi', tulos: 20, valmis: true, paivitetty: `${alku} 11:15` },
+        { sarake: 1, nro: osallistujat[0].numero, nimi: osallistujat[0].nimi, tulos: 0, valmis: true, paivitetty: `${alku} 09:30` }
+      ],
       laitteet: {
         'rata:1': { laite: 'malli-laite-1', nimi: 'Radan 1 puhelin', otettu: `${alku} 08:55`, sukupolvi: 1, pinVirheet: 0, paperilla: '', kortteja: 30, valmiita: 30, viimeksi: `${alku} 10:40` },
         'rata:2': { laite: 'malli-laite-2', nimi: 'Radan 2 puhelin', otettu: `${alku} 09:02`, sukupolvi: 2, pinVirheet: 0, paperilla: '', kortteja: 30, valmiita: 21, viimeksi: `${alku} 11:05` },

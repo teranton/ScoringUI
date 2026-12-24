@@ -135,3 +135,33 @@ test('tulostila DSQ menee Kitiin koodina DQF', async () => {
   const k = muunnaKisa({ ...MALLI, osallistujat: [{ ...MALLI.osallistujat[0], tulostila: 'DSQ' }] });
   assert.equal(kitiRivit(k).rivit[0].result_code, 'DQF');
 });
+
+test('mobiilikirjaus: tietokannan kirjaus*-toiminnot näkymän malliin', async (t) => {
+  const pyynnot = [];
+  t.mock.method(globalThis, 'fetch', async (url, o = {}) => {
+    const q = new URL(url, 'http://x').searchParams;
+    const toiminto = q.get('toiminto');
+    pyynnot.push([toiminto, o.body ? JSON.parse(o.body) : null]);
+    const vastaus = {
+      kisa: { ...MALLI, kilpailu: { ...MALLI.kilpailu, tyyppi: 'COMPAK' } },
+      seurat: { seurat: [] },
+      kirjausTila: { nollattu: 'n1', poistetut: '', laitteet: [{ tyyppi: 'rata', numero: 2, laitteenNimi: 'Puhelin', haltija: true, otettu: 'klo 9', paperilla: '', linjaPaivitetty: 'klo 10' }] },
+      kirjausKortit: { kortit: [{ valilehti: 'MOBIILI Rata 2', sarake: 2, nro: 1, nimi: 'Virtanen Matti', tulos: 20, valmis: true, paivitetty: 'klo 10' }, { sarake: 2, nro: 2, tulos: 3, valmis: false }] },
+      kirjausKoodit: { tapa: 'rata', koodit: [{ tyyppi: 'rata', numero: 1, nimi: 'A', linkki: 'L1', pin: '1111' }, { tyyppi: 'rata', numero: 2, nimi: 'B', linkki: 'L2', pin: '2222' }] },
+      kirjausPinVirheet: { numero: 2, nollattu: true },
+      kirjausPoistettuKiekko: { poistetut: '2/3', kortteja: 4, paivitetyt: [{}, {}], tarkistettavat: [], nollaksiJaaneet: [] },
+      kirjausPaperi: { tyyppi: 'rata', numero: 2, paperilla: 'x' }
+    }[toiminto];
+    return { ok: true, status: 200, json: async () => vastaus };
+  });
+  const v = luoApiVarasto();
+  await v.kilpailu('k1');
+  const tila = await v.mobiiliTila('k1');
+  assert.deepEqual([tila.nollattu, tila.laitteet['rata:2'].nimi, tila.laitteet['rata:2'].kortteja, tila.laitteet['rata:2'].valmiita], ['n1', 'Puhelin', 2, 1]);
+  assert.deepEqual((await v.mobiiliKoodit('k1')).map((k) => [k.kohde, k.linkki]), [['rata:1', 'L1'], ['rata:2', 'L2']]);
+  assert.deepEqual(await v.vaihtoPinit('k1'), [{ kohde: 'rata:2', pin: '2222', avattu: true }]);
+  const p = await v.poistaKiekot('k1', '2/3');
+  assert.deepEqual([p.kortteja, p.paivitetyt], [4, 2]);
+  await v.tallennaPaperitila('k1', 'rata:2', true);
+  assert.deepEqual(pyynnot.find(([t2]) => t2 === 'kirjausPaperi')[1], { id: 'k1', numero: 2, paalle: true });
+});

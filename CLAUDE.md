@@ -124,6 +124,11 @@ timetables for competitions run on Google Sheets. Deployed on Vercel.
 - Kiti (`api/_lib/kiti.js`, `api/hallinta.js` `kitiTuomarit` / `kitiLahetys`): tunnukset `KITI_USERNAME`, `KITI_PASSWORD`
   palvelimella. Tuomarikortit luetaan tuotannosta (`KITI_TUOMARIT_URL`), tulokset lähtevät oletuksena testipalveluun
   (`KITI_TULOKSET_URL`, oletus kiti-testi); tuotantoon lähettäminen on Teron päätös. Muita osoitteita ei hyväksytä.
+- Mobiilikirjaus ja ilmoittautumislomake tietokantakisoissa: `api/kirjaus.js` käyttää Sheets-kutsujen sijaan
+  `api/_lib/kirjausTietokanta.js`:ää (laitteiden välilehdet taulussa `kirjaus_valilehti`, muistitaulukko
+  `api/_lib/muistiTaulukko.js` sama kuin simulaattorissa), ja `api/ilmoittaudu.js` kirjoittaa `ilmoittautuminen`-tauluun.
+  Toimiston koodit, PINit, paperitila, kiekon poisto (`api/_lib/poistetutKiekot.js`, ScoringLibin PoistetutKiekot.js:n
+  apufunktiot: pidä samoina) ja nollaus ovat `api/hallinta.js`:n `kirjaus*`-toimintoja.
 - Tietokantatestit tarvitsevat `TEST_DATABASE_URL`:n (CI:ssä Postgres-palvelu; paikallisesti ilman sitä ne ohitetaan).
 
 ## Commands

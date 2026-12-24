@@ -8,6 +8,7 @@ import { parsiTaulukkoAmpujat } from '../src/utils/henkiloTaulukko.js';
 import { parseAsemaSpeksitCsv } from '../src/utils/henkiloTulokset.js';
 import { haeAikatauluMalliSpekseista } from '../src/utils/kisaAsetukset.js';
 import { extractMaterialGuidesFromRows } from '../src/utils/materials.js';
+import { lahteenIlmoittautuneet } from '../src/utils/ilmoittautumiset.js';
 import { yhdistaRekisterit } from './rekisteri.js';
 
 const { default: kisa } = await import('./kisa.js');
@@ -41,6 +42,17 @@ before(async () => {
   await q(`insert into aikataulu_rivi (kilpailu_id, paiva, layout_nro, jarjestys, aika, numero, nimi, tuomari)
            values ('kisa1', 1, 1, 1, '09:00', 1, 'Aalto Aki', true), ('kisa1', 1, 1, 2, '09:04', 2, 'Böök Bea', false)`);
   await q(`insert into materiaali (kilpailu_id, tyyppi, nimi, url) values ('kisa1', 'OHJE', 'Kilpailukutsu', 'https://example.com/kutsu.pdf')`);
+
+  // Sporting ryhmittäin, kaksi ryhmää alkaa samaan aikaan samalla layoutilla (ALOITUSTAPA = ASEMILTA).
+  await q(`insert into kilpailu (id, nimi, tyyppi, alku, piilotettu, asetukset)
+           values ('kisa2_1234567890abcdefghij', 'Sporting testi', 'SPORTING', '2026-07-04', false, '{"AIKATAULU_MALLI":"GROUPS"}')`);
+  await q(`insert into layout (kilpailu_id, nro, nimi, paiva) values ('kisa2_1234567890abcdefghij', 1, 'Layout A', 1)`);
+  await q(`insert into aikataulu_rivi (kilpailu_id, paiva, layout_nro, jarjestys, aika, ryhma, aloitusasema) values
+           ('kisa2_1234567890abcdefghij', 1, 1, 1, '09:00', 1, 1), ('kisa2_1234567890abcdefghij', 1, 1, 2, '09:00', 2, 2),
+           ('kisa2_1234567890abcdefghij', 1, 1, 3, '10:00', 3, 1)`);
+  await q(`insert into ilmoittautuminen (kilpailu_id, lahde, nimi, sarja, seura, sahkoposti, varasija) values
+           ('kisa2_1234567890abcdefghij', 'LOMAKE', 'Cee Cecilia', 'N', 'HAS', 'cee@example.com', false),
+           ('kisa2_1234567890abcdefghij', 'LOMAKE', 'Dee Dan', 'Y', 'OMAS', null, true)`);
 });
 after(async () => { await kanta?.lopeta(); });
 
@@ -72,6 +84,25 @@ test('kisa tietokannasta: välilehdet toimivat UI:n parsereilla', { skip: ohita 
   const aikataulu = parseCsvRows(csvByName['Aikataulu La']);
   assert.equal(aikataulu[1][2], 'Rata A');
   assert.deepEqual(aikataulu[2], ['9.00', '1', 'Aalto Aki\u200B']);
+});
+
+test('ryhmäaikataulu: useampi ryhmä samaan aikaan, siirtämättömät ilmoittautumiset, välimuisti', { skip: ohita }, async () => {
+  const id = 'kisa2_1234567890abcdefghij';
+  const res = await hae(['Aikataulu', 'ILMOITTAUTUMISET'], id);
+  assert.equal(res.headers['x-scoringui-lahde'], 'tietokanta');
+  const rivit = parseCsvRows(res.body.csvByName.Aikataulu);
+  assert.deepEqual(rivit.slice(2).map((r) => [r[1], r[2]]), [
+    ['9.00', 'Ryhmä 1 · asema 1'], ['9.00', 'Ryhmä 2 · asema 2'], ['10.00', 'Ryhmä 3 · asema 1']
+  ]);
+  const ilmot = lahteenIlmoittautuneet(res.body.csvByName.ILMOITTAUTUMISET);
+  assert.deepEqual(ilmot.map((r) => [r.nimi, r.seura, Boolean(r.varasija)]), [['Cee Cecilia', 'HAS', false], ['Dee Dan', 'OMAS', true]]);
+  assert.doesNotMatch(res.body.csvByName.ILMOITTAUTUMISET, /example\.com/);
+
+  assert.equal((await hae(['Aikataulu', 'ILMOITTAUTUMISET'], id)).headers['x-scoringui-lahde'], 'tietokanta-valimuisti');
+  await kanta.kysy(`update ilmoittautuminen set siirretty = now() where nimi = 'Cee Cecilia'`);
+  const muuttunut = await hae(['Aikataulu', 'ILMOITTAUTUMISET'], id);
+  assert.equal(muuttunut.headers['x-scoringui-lahde'], 'tietokanta');
+  assert.deepEqual(lahteenIlmoittautuneet(muuttunut.body.csvByName.ILMOITTAUTUMISET).map((r) => r.nimi), ['Dee Dan']);
 });
 
 test('tuntematon kisa ei löydy tietokannasta: jatketaan rekisterin tarkistukseen', { skip: ohita }, async () => {

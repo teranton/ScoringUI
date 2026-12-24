@@ -81,11 +81,15 @@ test('hallinta: kisan luonti, rakenne, osallistujat, tulokset, oikeudet', { skip
     { osallistuja_id: aki.id, asema_nro: 1, osumat: 24, versio: 0, avain: 'a1' },
     { osallistuja_id: bea.id, asema_nro: 1, osumat: 23, versio: 0, avain: 'b2' }
   ] } });
-  assert.deepEqual(uudelleen.body.ohitetut, [{ avain: 'a1' }]);
+  assert.deepEqual(uudelleen.body.ohitetut, [{ avain: 'a1', osallistuja_id: aki.id, asema_nro: 1, osumat: 24, versio: 1 }]);
   assert.equal(uudelleen.body.ristiriidat.length, 1);
   assert.equal(uudelleen.body.ristiriidat[0].nykyinen.osumat, 22);
-  const liikaa = await kutsu('tallennaTulokset', { evaste: tero, runko: { id, muutokset: [{ osallistuja_id: aki.id, asema_nro: 2, osumat: 26 }] } });
-  assert.equal(liikaa.statusCode, 400);
+  const liikaa = await kutsu('tallennaTulokset', { evaste: tero, runko: { id, muutokset: [
+    { osallistuja_id: aki.id, asema_nro: 2, osumat: 26, avain: 'yli' }, { osallistuja_id: bea.id, asema_nro: 2, osumat: 21, versio: 0, avain: 'b3' }
+  ] } });
+  assert.equal(liikaa.statusCode, 200);
+  assert.deepEqual(liikaa.body.virheet.map((v) => [v.avain, v.status]), [['yli', 400]]);
+  assert.equal(liikaa.body.tallennetut[0].avain, 'b3');
 
   // Kirjuri: saa kirjata tuloksia, ei muokata osallistujia, ei näe yksityisiä tietoja.
   const jasenet = await kutsu('tallennaJasenet', { evaste: tero, runko: { id, jasenet: [
@@ -120,6 +124,50 @@ test('hallinta: kisan luonti, rakenne, osallistujat, tulokset, oikeudet', { skip
   const muu = await kirjaudu('muu@example.com');
   assert.equal((await kutsu('kisa', { evaste: muu, kysely: { id } })).statusCode, 403);
   assert.deepEqual((await kutsu('kisat', { evaste: muu })).body.kisat.map((k) => k.id), ['muukisa']);
+
+  // Pelkän Sportti-ID:n muutos ja numeroiden vaihto samassa tallennuksessa (rajoite tarkistetaan vasta lopussa).
+  const sportti = await kutsu('tallennaOsallistujat', { evaste: tero, runko: { id, rivit: [{ id: bea.id, sportti_id: '456' }] } });
+  assert.equal(sportti.statusCode, 200, JSON.stringify(sportti.body));
+  const vaihto = await kutsu('tallennaOsallistujat', { evaste: tero, runko: { id, rivit: [{ id: aki.id, numero: 2 }, { id: bea.id, numero: 1 }] } });
+  assert.equal(vaihto.statusCode, 200, JSON.stringify(vaihto.body));
+  assert.deepEqual(vaihto.body.osallistujat.map((o) => [o.id, o.numero]), [[aki.id, 2], [bea.id, 1]]);
+
+  // Tuloksen poisto jättää version: vanhalla versiolla ei voi kirjoittaa uudelleen.
+  const poisto = await kutsu('tallennaTulokset', { evaste: tero, runko: { id, muutokset: [{ osallistuja_id: aki.id, asema_nro: 1, osumat: null, versio: 1 }] } });
+  assert.equal(poisto.body.tallennetut[0].versio, 2);
+  const vanhallaVersiolla = await kutsu('tallennaTulokset', { evaste: tero, runko: { id, muutokset: [{ osallistuja_id: aki.id, asema_nro: 1, osumat: 20, versio: 0 }] } });
+  assert.equal(vanhallaVersiolla.body.ristiriidat.length, 1);
+  const poistonJalkeen = (await kutsu('kisa', { evaste: tero, kysely: { id } })).body.osallistujat.find((o) => o.id === aki.id);
+  assert.deepEqual(poistonJalkeen.tulokset, { 2: 25 });
+  assert.equal(poistonJalkeen.tulosVersiot[1], 2);
+
+  // Ilmoittautumisen osittainen muutos ei tyhjennä muita kenttiä.
+  const ilmo = await kutsu('tallennaIlmoittautumiset', { evaste: tero, runko: { id, rivit: [{ nimi: 'Cee Cecilia', sarja: 'N', seura: 'HAS', puhelin: '040' }] } });
+  assert.equal(ilmo.statusCode, 200, JSON.stringify(ilmo.body));
+  const ilmoId = ilmo.body.ilmoittautumiset[0].id;
+  const varasija = await kutsu('tallennaIlmoittautumiset', { evaste: tero, runko: { id, rivit: [{ id: ilmoId, varasija: true }] } });
+  assert.equal(varasija.statusCode, 200, JSON.stringify(varasija.body));
+  assert.equal(varasija.body.ilmoittautumiset[0].seura, 'HAS');
+  assert.equal(varasija.body.ilmoittautumiset[0].puhelin, '040');
+  assert.equal(varasija.body.ilmoittautumiset[0].varasija, true);
+
+  // Tuloksellista ampujaa ei poisteta ilman pakota-lippua; palautetuissa riveissä on Sportti-ID.
+  const poistoTuloksin = await kutsu('tallennaOsallistujat', { evaste: tero, runko: { id, poista: [bea.id] } });
+  assert.equal(poistoTuloksin.statusCode, 409, JSON.stringify(poistoTuloksin.body));
+  assert.equal(vaihto.body.osallistujat.find((o) => o.id === bea.id).sportti_id, '456');
+  const lista = await kutsu('kisat', { evaste: tero });
+  const listalla = lista.body.kisat.find((k) => k.id === id);
+  assert.equal(listalla.kilpailunstatus, 'UPCOMING');
+  assert.equal(listalla.osallistujia, 2);
+
+  // Luonti rakenteineen yhdessä tapahtumassa: virheellinen rakenne ei jätä kisaa.
+  const ennen = (await kanta.kysy('select count(*)::int as n from kilpailu'))[0].n;
+  const huono = await kutsu('luoKisa', { evaste: tero, runko: { nimi: 'Rikki', tyyppi: 'ESP', layoutit: [{ nro: 1 }], asemat: [{ nro: 1, layout_nro: 9 }] } });
+  assert.equal(huono.statusCode, 400, JSON.stringify(huono.body));
+  assert.equal((await kanta.kysy('select count(*)::int as n from kilpailu'))[0].n, ennen);
+  const hyva = await kutsu('luoKisa', { evaste: tero, runko: { nimi: 'Ehjä', tyyppi: 'ESP', layoutit: [{ nro: 1 }], asemat: [{ nro: 1, layout_nro: 1, maks: 8 }] } });
+  assert.equal(hyva.statusCode, 200, JSON.stringify(hyva.body));
+  assert.equal((await kanta.kysy('select count(*)::int as n from asema where kilpailu_id = $1', [hyva.body.id]))[0].n, 1);
 
   const loki = await kutsu('loki', { evaste: tero, kysely: { id } });
   assert.ok(loki.body.loki.some((r) => r.taulu === 'tulos'));

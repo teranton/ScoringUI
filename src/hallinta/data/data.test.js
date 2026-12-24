@@ -120,6 +120,9 @@ test('seurat: pääkäyttäjä tallentaa nimen mukaan, kisa saa lyhenteet, muu e
 
 test('mobiili: paperitila, PIN-lista avaa lukituksen, poistetut kiekot ja nollaus (vain omistaja)', async () => {
   const v = await kirjautunut();
+  const { mobiiliTuonti } = await import('../logiikka/mobiili.js');
+  const tuonti = mobiiliTuonti(await v.kilpailu('esim-compak'), await v.mobiiliKortit('esim-compak'));
+  assert.deepEqual([tuonti.tuotavat.length, tuonti.keskeneraiset.length, tuonti.nimiEri.length, tuonti.erot.length], [3, 1, 1, 1]);
   const alku = await v.mobiiliTila('esim-compak');
   assert.equal(alku.laitteet['rata:3'].paperilla !== '', true);
   const laitteet = await v.tallennaPaperitila('esim-compak', 'rata:3', false);
@@ -127,12 +130,15 @@ test('mobiili: paperitila, PIN-lista avaa lukituksen, poistetut kiekot ja nollau
   const pinit = await v.vaihtoPinit('esim-compak');
   assert.deepEqual(pinit.map((p) => p.kohde), ['rata:1', 'rata:2']);
   assert.match(pinit[0].pin, /^\d{4}$/);
-  const { kilpailu } = await v.tallennaPoistetutKiekot('esim-compak', '3/12');
+  const { kilpailu } = await v.poistaKiekot('esim-compak', '3/12');
+  assert.equal((await v.poistaKiekot('esim-compak', '3/12, 1/2')).kilpailu.asetukset.POISTETUT_KIEKOT, '1/2, 3/12');
+  assert.equal((await v.poistaKiekot('esim-compak', '1/2', { palauta: true })).kilpailu.asetukset.POISTETUT_KIEKOT, '3/12');
   assert.equal(kilpailu.asetukset.POISTETUT_KIEKOT, '3/12');
   await v.tallennaJasen('esim-compak', { sahkoposti: 'toimisto@example.com', rooli: 'toimisto' });
   const nollattu = await v.nollaaMobiili('esim-compak');
   assert.equal(nollattu.kilpailu.asetukset.POISTETUT_KIEKOT, '');
   assert.deepEqual(nollattu.mobiili.laitteet, {});
+  assert.deepEqual(await v.mobiiliKortit('esim-compak'), []);
   await v.kirjauduUlos();
   await v.kirjaudu({ sahkoposti: 'toimisto@example.com' });
   await v.mobiiliTila('esim-compak');
