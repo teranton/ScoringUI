@@ -255,6 +255,19 @@ export function paatteleAsemienPaivat(ampujat, asemia) {
   return paivaAsemalle;
 }
 
+// Tulosvälilehden sijakaava sijoista: vanha pohja (COUNTIFS) ei vertaa tyhjää ratkoa, nykyinen (RANK) pitää sitä nollana.
+// Ratkaisee pari samassa sarjassa ja tuloksessa, jossa toisella on ratko > 0 ja toisella tyhjä: jos tyhjä ei ole
+// huonompi, kaava on COUNTIFS. Ilman tällaista paria sijat ovat samat kummallakin kaavalla (palautetaan null).
+export function sijakaava(ampujat = []) {
+  const sijoitetut = ampujat.filter((a) => Number.isInteger(a.sija) && Number.isInteger(a.tulos?.osumat));
+  for (const tyhja of sijoitetut.filter((a) => a.ratko1 == null)) {
+    const ratkolla = sijoitetut.find((b) => b !== tyhja && b.sarja === tyhja.sarja
+      && b.tulos.osumat === tyhja.tulos.osumat && (b.ratko1?.osumat ?? 0) > 0);
+    if (ratkolla) return tyhja.sija <= ratkolla.sija ? 'COUNTIFS' : 'RANK';
+  }
+  return null;
+}
+
 const onTuloksia = (ampujat) => ampujat.some((a) => Object.keys(a.tulokset).length > 0 || (a.tulos?.osumat ?? 0) > 0);
 
 // NEW_Joukkue: joukkueen rivi (SIJA + JOUKKUE) ja sen alla jäsenet (AMPUJA). Jäsenet tunnistetaan nimellä.
@@ -394,7 +407,7 @@ export function jasennaKilpailu(kuva) {
       joukkuekisa: Boolean(rekisteri.joukkuekisa),
       tyyppi: rekisteri.tyyppi || null,
       paikka: rekisteri.paikka || null,
-      asetukset: asetusArvot
+      asetukset: { ...asetusArvot, ...(sijakaava(viite?.ampujat) === 'COUNTIFS' ? { SIJAKAAVA: 'COUNTIFS' } : {}) }
     },
     layoutit: layoutit(asetusArvot),
     asemat,

@@ -291,3 +291,11 @@ test('tarkistus: sarjan sisäinen sija verrataan sarjasijaan', () => {
   assert.equal(tulos.sijatTasmaa, 2);
   assert.ok(tulos.ok);
 });
+
+test('sijakaava päätellään tyhjän ratkon sijasta', async () => {
+  const { sijakaava } = await import('./jasenna.js');
+  const rivi = (sija, ratko) => ({ sija, sarja: 'Y', tulos: { osumat: 176 }, ratko1: ratko == null ? null : { osumat: ratko } });
+  assert.equal(sijakaava([rivi(27, 24), rivi(28, 22), rivi(27, null)]), 'COUNTIFS');
+  assert.equal(sijakaava([rivi(59, 22), rivi(60, 0), rivi(60, null)]), 'RANK');
+  assert.equal(sijakaava([rivi(1, null), rivi(1, null)]), null);
+});

@@ -19,12 +19,25 @@ test('summat, päivätulokset ja sijat tuloksen ja ratkojen mukaan', () => {
       ampuja(4, 'D', 'Y', [20, 20, 20, 20, 20, 20, 20, 20], { ratko1: 5, ratko2: 3 })
     ]
   });
-  // Järjestys ratkojen mukaan, mutta tyhjää ratkoa ei verrata (pohjan COUNTIFS): C:llä ei ole Ratko2:ta ja A:lla
-  // kumpaakaan, joten kumpikin jakaa sijan 2 kuten taulukossa (Compak SM 2025).
   assert.deepEqual(henkilot.map((r) => [r.nimi, r.sija, r.tulos]), [
-    ['B', 1, 200], ['D', 2, 160], ['C', 2, 160], ['A', 2, 160]
+    ['B', 1, 200], ['D', 2, 160], ['C', 3, 160], ['A', 4, 160]
   ]);
   assert.deepEqual(henkilot[0].paivat, { 1: 100, 2: 100 });
+});
+
+test('vanha COUNTIFS-sijakaava: tyhjää ratkoa ei verrata', () => {
+  const { henkilot } = laskeTulokset({
+    kilpailu: { asetukset: { SIJAKAAVA: 'COUNTIFS' } },
+    asemat, layoutit,
+    osallistujat: [
+      ampuja(1, 'A', 'Y', [20, 20, 20, 20, 20, 20, 20, 20]),
+      ampuja(2, 'B', 'Y', [25, 25, 25, 25, 25, 25, 25, 25]),
+      ampuja(3, 'C', 'Y', [20, 20, 20, 20, 20, 20, 20, 20], { ratko1: 5 }),
+      ampuja(4, 'D', 'Y', [20, 20, 20, 20, 20, 20, 20, 20], { ratko1: 5, ratko2: 3 })
+    ]
+  });
+  // C:llä ei ole Ratko2:ta ja A:lla kumpaakaan, joten kumpikin jakaa sijan 2 kuten taulukossa (Compak SM 2025).
+  assert.deepEqual(henkilot.map((r) => [r.nimi, r.sija]), [['B', 1], ['D', 2], ['C', 2], ['A', 2]]);
 });
 
 test('täytetyt ratkot erottavat tasatuloksen', () => {

@@ -27,7 +27,12 @@ rows (matched by the sheet id), so a sheet fixed later can be imported again.
   upserted, so organiser roles and the change log stay and `versio` grows; the imported child rows are replaced; a sheet
   already loaded under another registry id is refused) and reads it back with `lueKisa` + `laskeTulokset`, the code that builds the
   public `Tulokset Y` from the database. Every shooter's stations and total, and the rank (`sija`) against the sheet's
-  own `Tulokset Y`, must match (`vertaaTietokantaan`).
+  own `Tulokset Y`, must match (`vertaaTietokantaan`). Old templates (OMAS, JSF SuperSporting, Jahtiaitta) rank within
+  each class there, so the check compares with the class rank when that matches more rows (the report says `sarjasijat`).
+- Rank formula: the current template ranks `TULOS + Ratko1/1000 + Ratko2/10⁶` (`RANK`, an empty ratko is 0). Older
+  sheets use `COUNTIFS`, where an empty ratko is never compared, so a shooter without one shares the tie's rank. The
+  importer infers it from a tie in `Tulokset Y` (`sijakaava`) and stores `SIJAKAAVA = COUNTIFS` in `kilpailu.asetukset`,
+  which `laskeTulokset` follows.
 
 Mapping (`riveiksi` in `lataa.js`, schema in `db/migraatiot/001_perusrakenne.sql`): registry A → `kilpailu.id`, E →
 `sheet_id`, KISANSPEKSIT keys → `asetukset`; `RATAn_NIMI` → `layout` (Compak / FITASC also get a layout per result
@@ -68,12 +73,13 @@ choices. Repository secrets: `GOOGLE_CLIENT_EMAIL`, `GOOGLE_PRIVATE_KEY` (the re
 
 Parsing rules for all of them (`jasenna.js`):
 - Header row: the first of the first 8 rows with a name column (`NIMI`) and a station column `1`. Stations are the
-  consecutive headers `1`, `2`, … from there. A name that is only a number is a free place; a row without a name is skipped
+  consecutive headers `1`, `2`, … from there, plus named layouts right after them when the total column follows
+  (`1 2 3 4 Ou Li Lu Ra TULOS YHT.`). A header-less column between `NIMI` and `SEURA` is the class. A name that is only a number is a free place; a row without a name is skipped
   (the averages row of `Tulokset Y`). A name ending in U+200B is a starting referee (the mark is removed).
 - Total: `TULOS YHT.` after the stations, else `TULOS` before them. `Ratko1` / `Ratko2` (or `Ratko`) after the stations.
   A non-numeric cell (`DNS`, `DNF`, `HYL` …) is kept as a status, not a score.
-- Main tab: the first of `OSALLISTUJAT+TULOKSET`, `OSALLISTUJAT` with results; if neither has results, the results tab is
-  the source (shooter numbers and squads are then missing).
+- Main tab: of `OSALLISTUJAT+TULOKSET` and `OSALLISTUJAT` with results, the one with most names on the results tab
+  (an old copy left on `OSALLISTUJAT+TULOKSET` loses); if neither has results, the results tab is the source (shooter numbers and squads are then missing).
 - `KISANSPEKSIT`: keys from the Avain column (current master) or anywhere on the tab (old sheets), stored with the sheet's
   own spelling; the station table with ScoringUI's own parser (`parseAsemaSpeksitRows`), layout names `RATAn_NIMI`, and
   logos and guides with `src/utils/materials.js` (a logo's link target has no column in the schema and is dropped).
