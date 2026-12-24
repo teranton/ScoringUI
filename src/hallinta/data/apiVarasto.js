@@ -121,6 +121,7 @@ export function muunnaKisa(m) {
     })),
     saapumiset,
     jasenet: (m.jasenet || []).map((j) => ({ sahkoposti: j.sahkoposti, rooli: ROOLI[j.rooli] || j.rooli })),
+    materiaalit: m.materiaalit || [],
     seuraLyhenteet: {},
     _ilmoittautumisetApi: ilmoittautumiset
   };
@@ -526,6 +527,21 @@ export function luoApiVarasto() {
       await pyynto('tallennaJasenet', { runko: { id, jasenet: jasenet.map((j) => ({ sahkoposti: j.sahkoposti, rooli: ROOLI_API[j.rooli] || j.rooli })) } });
       malli.jasenet = jasenet;
       return jasenet;
+    },
+
+    // Logot ja ohjeet: lataus lisää rivin listan loppuun, tallennus korvaa koko listan (järjestys ja poistot).
+    async lataaMateriaali(id, { tyyppi, nimi, tiedosto }) {
+      const v = await pyynto('lataaMateriaali', { runko: { id, tyyppi, nimi, tiedosto } });
+      const malli = kisat.get(String(id));
+      if (malli) malli.materiaalit = v.materiaalit;
+      return v.materiaalit;
+    },
+
+    async tallennaMateriaalit(id, materiaalit) {
+      const v = await pyynto('tallennaMateriaalit', { runko: { id, materiaalit: materiaalit.map(({ tyyppi, nimi, url }) => ({ tyyppi, nimi, url })) } });
+      const malli = kisat.get(String(id));
+      if (malli) malli.materiaalit = v.materiaalit;
+      return v.materiaalit;
     },
 
     muutosloki: (id) => pyynto('loki', { kysely: { id } }).then((d) => (d.loki || []).map((r) => ({

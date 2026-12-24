@@ -16,6 +16,11 @@ import { POISTETUT_KIEKOT_CONFIG, PoistetutKiekot, korttiTab } from './_lib/pois
 import { LOKI_OTSIKKO } from './_lib/kirjausData.js';
 import { TuontiVirhe, tuoSlidesPohja } from './_lib/slidesTuonti.js';
 import { tarkistaPohja } from '../src/tulosteet/pohja.js';
+import { MATERIAALI_OSOITE, omaMateriaali } from '../src/utils/omatMateriaalit.js';
+import { MateriaaliVirhe, siivoaMateriaalit, tallennaMateriaali, tarkistaTiedosto } from './_lib/materiaalit.js';
+
+const lueMateriaalit = (kilpailuId) => kysy(
+  'select id, tyyppi, nimi, url, jarjestys from materiaali where kilpailu_id = $1 order by tyyppi, jarjestys, id', [kilpailuId]);
 
 async function laitevalilehdet(kysyja, kilpailuId, { lukitse = false } = {}) {
   const rivit = await kysyja(`select nimi, rivit from kirjaus_valilehti where kilpailu_id = $1 and nimi = any($2::text[]) ${lukitse ? 'for update' : ''}`,
@@ -740,20 +745,50 @@ const kirjoitusToiminnot = {
     const { kilpailuId } = await vaadiRooli(kayttaja, runko.id, 'toimisto');
     const materiaalit = lista(runko.materiaalit, 'materiaalit').map((m, i) => {
       const url = teksti(m.url, 2000);
-      if (!url || !/^https:\/\//.test(url)) throw new Virhe(400, 'materiaali: https-osoite vaaditaan');
+      // https-osoite (esim. Drive) tai hallinnassa ladattu tiedosto (/api/logoProxy?materiaali=…, src/utils/omatMateriaalit.js).
+      const oma = omaMateriaali(url);
+      if (!url || (!oma && !/^https:\/\//.test(url))) throw new Virhe(400, 'materiaali: https-osoite tai ladattu tiedosto vaaditaan');
+      if (oma && !oma.slice(MATERIAALI_OSOITE.length).startsWith(`${kilpailuId}/`)) throw new Virhe(400, 'materiaali: toisen kisan tiedosto');
       const tyyppi = String(m.tyyppi || '').toUpperCase();
       if (!['LOGO', 'OHJE'].includes(tyyppi)) throw new Virhe(400, 'materiaali: tyyppi LOGO tai OHJE');
-      return { tyyppi, nimi: teksti(m.nimi, 200) || tyyppi, url, jarjestys: i };
+      return { tyyppi, nimi: teksti(m.nimi, 200) || tyyppi, url: oma || url, jarjestys: i };
     });
-    await kisanTransaktio(kilpailuId, async (db) => {
+    const vanhat = await kisanTransaktio(kilpailuId, async (db) => {
+      const { rows } = await db.query('select tyyppi, nimi, url, jarjestys from materiaali where kilpailu_id = $1', [kilpailuId]);
       await db.query('delete from materiaali where kilpailu_id = $1', [kilpailuId]);
       for (const m of materiaalit) {
         await db.query('insert into materiaali (kilpailu_id, tyyppi, nimi, url, jarjestys) values ($1, $2, $3, $4, $5)',
           [kilpailuId, m.tyyppi, m.nimi, m.url, m.jarjestys]);
       }
-      await kirjaa(db, { kilpailuId, taulu: 'materiaali', avain: { id: kilpailuId }, uusi: materiaalit, kayttaja: kayttaja.sahkoposti });
+      await kirjaa(db, { kilpailuId, taulu: 'materiaali', avain: { id: kilpailuId }, vanha: rows, uusi: materiaalit, kayttaja: kayttaja.sahkoposti });
+      return rows;
     });
-    return { materiaalit };
+    // Poistetut tiedostot pois Blobista vasta, kun tallennus on onnistunut.
+    await siivoaMateriaalit(kilpailuId, { vanhat: vanhat.map((m) => m.url), uudet: materiaalit.map((m) => m.url) });
+    return { materiaalit: await lueMateriaalit(kilpailuId) };
+  },
+
+  // Tiedoston lataus: { id, tyyppi, nimi, tiedosto (base64) } → tiedosto Blobiin ja rivi listan loppuun.
+  async lataaMateriaali({ kayttaja, runko }) {
+    const { kilpailuId } = await vaadiRooli(kayttaja, runko.id, 'toimisto');
+    const tyyppi = String(runko.tyyppi || '').toUpperCase();
+    if (!['LOGO', 'OHJE'].includes(tyyppi)) throw new Virhe(400, 'materiaali: tyyppi LOGO tai OHJE');
+    const nimi = teksti(runko.nimi, 200) || tyyppi;
+    let url;
+    try {
+      url = await tallennaMateriaali(kilpailuId, tarkistaTiedosto(runko.tiedosto, tyyppi));
+    } catch (virhe) {
+      if (virhe instanceof MateriaaliVirhe) throw new Virhe(virhe.status, virhe.message);
+      throw virhe;
+    }
+    await kisanTransaktio(kilpailuId, async (db) => {
+      const { rows: [{ seuraava }] } = await db.query(
+        'select coalesce(max(jarjestys) + 1, 0)::int as seuraava from materiaali where kilpailu_id = $1', [kilpailuId]);
+      const { rows: [rivi] } = await db.query(`insert into materiaali (kilpailu_id, tyyppi, nimi, url, jarjestys)
+        values ($1, $2, $3, $4, $5) returning id, tyyppi, nimi, url, jarjestys`, [kilpailuId, tyyppi, nimi, url, seuraava]);
+      await kirjaa(db, { kilpailuId, taulu: 'materiaali', avain: { id: kilpailuId, materiaali: rivi.id }, uusi: rivi, kayttaja: kayttaja.sahkoposti });
+    });
+    return { materiaalit: await lueMateriaalit(kilpailuId) };
   },
 
   async tallennaJasenet({ kayttaja, runko }) {

@@ -4,7 +4,7 @@
 // käyttöoikeudet). Tiedot tulevat tietovarastosta (data/varasto.js): tietokannan API tai malli selaimessa.
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  CalendarDays, ClipboardList, Smartphone, Send, Cog, Contact, History, LayoutGrid, ListChecks, LogOut, Medal, Shuffle, Target, Trophy, UserCheck, Users
+  CalendarDays, ClipboardList, Smartphone, Send, Cog, Contact, History, ImageIcon, LayoutGrid, ListChecks, LogOut, Medal, Shuffle, Target, Trophy, UserCheck, Users
 } from 'lucide-react';
 import { haeVarasto } from './data/varasto.js';
 import { useReitti, reitti } from './reititys.js';
@@ -30,11 +30,13 @@ import Muutosloki from './nakymat/Muutosloki.jsx';
 import Seurat from './nakymat/Seurat.jsx';
 import Mobiilikirjaus from './nakymat/Mobiilikirjaus.jsx';
 import Kiti from './nakymat/Kiti.jsx';
+import Materiaalit from './nakymat/Materiaalit.jsx';
 
 const OSIOT = [
   { avain: 'yleiskatsaus', nimi: 'Yleiskatsaus', Ikoni: LayoutGrid, toiminto: 'nayta', Nakyma: Yleiskatsaus },
   { avain: 'asetukset', nimi: 'Asetukset', Ikoni: Cog, toiminto: 'asetukset', Nakyma: Asetukset },
   { avain: 'radat', nimi: 'Radat ja asemat', Ikoni: Target, toiminto: 'asetukset', Nakyma: Radat },
+  { avain: 'materiaalit', nimi: 'Logot ja ohjeet', Ikoni: ImageIcon, toiminto: 'asetukset', Nakyma: Materiaalit },
   { avain: 'osallistujat', nimi: 'Osallistujat', Ikoni: Contact, toiminto: 'osallistujat', Nakyma: Osallistujat },
   { avain: 'ryhmat', nimi: 'Arvonta ja ryhmät', Ikoni: Shuffle, toiminto: 'ryhmat', Nakyma: Ryhmat },
   { avain: 'aikataulu', nimi: 'Aikataulu', Ikoni: CalendarDays, toiminto: 'aikataulu', Nakyma: Aikataulu },
