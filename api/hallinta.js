@@ -14,6 +14,8 @@ import {
 } from './_lib/hallintaKirjaus.js';
 import { POISTETUT_KIEKOT_CONFIG, PoistetutKiekot, korttiTab } from './_lib/poistetutKiekot.js';
 import { LOKI_OTSIKKO } from './_lib/kirjausData.js';
+import { TuontiVirhe, tuoSlidesPohja } from './_lib/slidesTuonti.js';
+import { tarkistaPohja } from '../src/tulosteet/pohja.js';
 
 async function laitevalilehdet(kysyja, kilpailuId, { lukitse = false } = {}) {
   const rivit = await kysyja(`select nimi, rivit from kirjaus_valilehti where kilpailu_id = $1 and nimi = any($2::text[]) ${lukitse ? 'for update' : ''}`,
@@ -153,6 +155,47 @@ async function kirjoitaRakenne(db, kilpailuId, { layoutit, asemat }, kayttaja) {
   await kirjaa(db, { kilpailuId, taulu: 'rakenne', avain: { id: kilpailuId }, uusi: { layoutit, asemat }, kayttaja: kayttaja.sahkoposti });
 }
 
+
+// ---------- tulostepohjat (numerolaput: Slides-tuonti tai kuvapohja) ----------
+
+const POHJAN_SARAKKEET = 'id, kilpailu_id, tyyppi, nimi, lahde, lahde_id, luoja, luotu, muokattu';
+
+// Kisan pohjan lukee kisan kirjuri, muokkaa toimisto. Yhteisen pohjan (kilpailu_id null) lukee jokainen järjestäjä,
+// muokkaa tai poistaa sen tekijä tai pääkäyttäjä.
+async function vaadiPohja(kayttaja, pohjaId, tarve) {
+  const id = kokonais(pohjaId, 'pohjaId');
+  if (!id) throw new Virhe(400, 'pohjaId vaaditaan');
+  const [rivi] = await kysy('select * from tulostepohja where id = $1', [id]);
+  if (!rivi) throw new Virhe(404, 'Pohjaa ei löydy');
+  if (rivi.kilpailu_id) await vaadiRooli(kayttaja, rivi.kilpailu_id, tarve);
+  else if (tarve !== 'kirjuri' && !kayttaja.paakayttaja && rivi.luoja !== kayttaja.sahkoposti) {
+    throw new Virhe(403, 'Yhteistä pohjaa muokkaa sen tekijä tai pääkäyttäjä');
+  }
+  return rivi;
+}
+
+// Uuden pohjan paikka: kisan oma (toimisto) tai yhteinen (kisan toimisto tai pääkäyttäjä).
+async function uudenPohjanKisa(kayttaja, runko) {
+  if (runko.id) {
+    const { kilpailuId } = await vaadiRooli(kayttaja, runko.id, 'toimisto');
+    return totuus(runko.yhteinen) ? null : kilpailuId;
+  }
+  if (!kayttaja.paakayttaja) throw new Virhe(400, 'id (kisa) vaaditaan');
+  return null;
+}
+
+async function tallennaPohjaRivi(kayttaja, { vanha, kilpailuId, nimi, lahde, lahdeId, pohja }) {
+  return transaktio(async (db) => {
+    const { rows: [rivi] } = vanha
+      ? await db.query(`update tulostepohja set nimi = $2, lahde_id = coalesce($3, lahde_id), pohja = $4, muokattu = now()
+                        where id = $1 returning ${POHJAN_SARAKKEET}`, [vanha.id, nimi, lahdeId, JSON.stringify(pohja)])
+      : await db.query(`insert into tulostepohja (kilpailu_id, nimi, lahde, lahde_id, pohja, luoja) values ($1, $2, $3, $4, $5, $6)
+                        returning ${POHJAN_SARAKKEET}`, [kilpailuId, nimi, lahde, lahdeId, JSON.stringify(pohja), kayttaja.sahkoposti]);
+    await kirjaa(db, { kilpailuId: rivi.kilpailu_id, taulu: 'tulostepohja', avain: { id: rivi.id }, uusi: { nimi, lahde: rivi.lahde, lahdeId }, kayttaja: kayttaja.sahkoposti });
+    return rivi;
+  });
+}
+
 // ---------- toiminnot ----------
 
 const lukuToiminnot = {
@@ -174,6 +217,22 @@ const lukuToiminnot = {
     const { kilpailuId, rooli } = await vaadiRooli(kayttaja, kysely.id, 'kirjuri');
     const malli = await lueKisa(kysy, kilpailuId, { yksityinen: ROOLIEN_TASO[rooli] >= ROOLIEN_TASO.toimisto });
     return { rooli, ...malli };
+  },
+
+  // Kisan ja yhteiset numerolappupohjat ilman sisältöä; oletus = kisan asetus NUMEROLAPPU_POHJA.
+  async tulostepohjat({ kayttaja, kysely }) {
+    if (!kysely.id) {
+      return { oletus: null, pohjat: await kysy(`select ${POHJAN_SARAKKEET} from tulostepohja where kilpailu_id is null order by nimi, id`) };
+    }
+    const { kilpailuId } = await vaadiRooli(kayttaja, kysely.id, 'kirjuri');
+    const [k] = await kysy(`select asetukset->>'NUMEROLAPPU_POHJA' as oletus from kilpailu where id = $1`, [kilpailuId]);
+    const pohjat = await kysy(`select ${POHJAN_SARAKKEET} from tulostepohja where kilpailu_id = $1 or kilpailu_id is null
+                               order by kilpailu_id nulls last, nimi, id`, [kilpailuId]);
+    return { oletus: Number(k?.oletus) || null, pohjat };
+  },
+
+  async tulostepohja({ kayttaja, kysely }) {
+    return { pohja: await vaadiPohja(kayttaja, kysely.pohja, 'kirjuri') };
   },
 
   async seurat() {
@@ -685,6 +744,47 @@ const kirjoitusToiminnot = {
     return { jasenet };
   },
 
+  // Numerolapun pohja Google Slidesista (ScoringLibin BibModule-pohja). pohjaId: tuo uudelleen saman pohjan päälle.
+  async tuoSlidesPohja({ kayttaja, runko, tuoSlides }) {
+    const vanha = runko.pohjaId ? await vaadiPohja(kayttaja, runko.pohjaId, 'toimisto') : null;
+    const kilpailuId = vanha ? vanha.kilpailu_id : await uudenPohjanKisa(kayttaja, runko);
+    let tuotu;
+    try {
+      tuotu = await tuoSlides({ osoite: teksti(runko.osoite, 500), sivu: kokonais(runko.sivu, 'sivu') });
+    } catch (virhe) {
+      if (virhe instanceof TuontiVirhe) throw new Virhe(virhe.status, virhe.message);
+      throw virhe;
+    }
+    const nimi = teksti(runko.nimi, 200) || vanha?.nimi || tuotu.nimi;
+    const rivi = await tallennaPohjaRivi(kayttaja, { vanha, kilpailuId, nimi, lahde: 'SLIDES', lahdeId: tuotu.id, pohja: tuotu.pohja });
+    return { pohja: { ...rivi, pohja: tuotu.pohja }, dia: tuotu.dia, dioja: tuotu.dioja, varoitukset: tuotu.varoitukset };
+  },
+
+  // Pohja selaimesta: kuvapohja (Canva ym.) tai muokattu pohja. Uusi pohja on aina KUVA-pohja.
+  async tallennaTulostepohja({ kayttaja, runko }) {
+    const vanha = runko.pohjaId ? await vaadiPohja(kayttaja, runko.pohjaId, 'toimisto') : null;
+    const kilpailuId = vanha ? vanha.kilpailu_id : await uudenPohjanKisa(kayttaja, runko);
+    let pohja;
+    try {
+      pohja = tarkistaPohja(runko.pohja);
+    } catch (virhe) {
+      throw new Virhe(400, virhe.message);
+    }
+    const nimi = teksti(runko.nimi, 200) || vanha?.nimi;
+    if (!nimi) throw new Virhe(400, 'nimi vaaditaan');
+    const rivi = await tallennaPohjaRivi(kayttaja, { vanha, kilpailuId, nimi, lahde: 'KUVA', lahdeId: null, pohja });
+    return { pohja: { ...rivi, pohja } };
+  },
+
+  async poistaTulostepohja({ kayttaja, runko }) {
+    const rivi = await vaadiPohja(kayttaja, runko.pohjaId, 'toimisto');
+    await transaktio(async (db) => {
+      await db.query('delete from tulostepohja where id = $1', [rivi.id]);
+      await kirjaa(db, { kilpailuId: rivi.kilpailu_id, taulu: 'tulostepohja', avain: { id: rivi.id }, vanha: { nimi: rivi.nimi, lahde: rivi.lahde }, kayttaja: kayttaja.sahkoposti });
+    });
+    return { poistettu: rivi.id };
+  },
+
   async tallennaSeurat({ kayttaja, runko }) {
     if (!kayttaja.paakayttaja) throw new Virhe(403, 'Vain pääkäyttäjä muokkaa seuroja');
     const seurat = lista(runko.seurat, 'seurat');
@@ -789,7 +889,7 @@ async function lueRunko(req) {
   return data ? JSON.parse(data) : {};
 }
 
-export function luoKasittelija({ tarkistaToken = tarkistaGoogleToken } = {}) {
+export function luoKasittelija({ tarkistaToken = tarkistaGoogleToken, tuoSlides = tuoSlidesPohja } = {}) {
   return async function handler(req, res) {
     if (!onkoTietokanta()) return lahetaJson(res, 503, { error: 'Tietokantaa ei ole määritetty (DATABASE_URL)' });
     const toiminto = String(req.query?.toiminto || '');
@@ -825,7 +925,7 @@ export function luoKasittelija({ tarkistaToken = tarkistaGoogleToken } = {}) {
       if (!fn) throw new Virhe(404, 'Tuntematon toiminto');
       const kayttaja = await istunnonKayttaja(req);
       if (!kayttaja) throw new Virhe(401, 'Kirjaudu sisään');
-      return lahetaJson(res, 200, await fn({ req, res, kayttaja, runko }));
+      return lahetaJson(res, 200, await fn({ req, res, kayttaja, runko, tuoSlides }));
     } catch (virhe) {
       if (virhe instanceof Virhe) return lahetaJson(res, virhe.status, { error: virhe.message, ...virhe.lisat });
       if (virhe?.code === '23505') return lahetaJson(res, 409, { error: 'Arvo on jo käytössä', yksityiskohta: virhe.detail });

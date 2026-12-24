@@ -489,3 +489,81 @@
     print-color-adjust: exact;
   }
 }
+
+/* --- Tallennetun pohjan numerolaput (Pohja.jsx; Slides-tuonti tai kuvapohja) --- */
+
+.tuloste-sivu.pohjasivu {
+  padding: 0;
+}
+
+.tuloste-sivu.pohjasivu.rinnakkain {
+  flex-direction: row;
+}
+
+.pohja-paikka {
+  position: relative;
+  overflow: hidden;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.pohja-paikka + .pohja-paikka::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  border-top: 0.5pt dashed #999;
+  z-index: 1;
+}
+
+.rinnakkain .pohja-paikka + .pohja-paikka::before {
+  right: auto;
+  bottom: 0;
+  border-top: none;
+  border-left: 0.5pt dashed #999;
+}
+
+.pohjalappu {
+  position: relative;
+  overflow: hidden;
+  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact;
+}
+
+.pohja-elementti {
+  position: absolute;
+  box-sizing: border-box;
+}
+
+img.pohja-elementti {
+  object-fit: fill;
+}
+
+.pohja-viiva {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+}
+
+.pohja-teksti {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+}
+
+.pohja-teksti p {
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
+
+/* Kuvapohjan muokkain */
+.pohja-muokkain {
+  margin-top: 12px;
+  border-top: 1px solid #e2e8f0;
+  padding-top: 12px;
+}

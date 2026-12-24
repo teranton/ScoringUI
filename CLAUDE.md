@@ -103,6 +103,10 @@ timetables for competitions run on Google Sheets. Deployed on Vercel.
   bibs (layout of NoSA's ESP 200k Slides bib: logo top left, title `name dates - organiser` in Impact, number 170 pt, name / club / class 30 pt, logos from `materiaalit` along the bottom, Drive images through `/api/logoProxy`; red bar for `Ei tuomaroivat` classes when `Bib tuomaroivat` is on; A5 is the same bib with CSS `zoom`) and the prize list (`PrizeModule.js` order), printed
   with the browser at A4 (`@page`). Pages are built by the pure functions in `malli.js`; data comes only through `lataus.js` (`rajapinta.js` maps the `db/API.md` model, results from `laskeTulokset`)
   (Neon API `/api/hallinta?toiminto=kisa`, page `?kisa=<id>`), or made-up competitions with `?demo=compak|sporting|fitasc|esp`. Sheet-based printing is unchanged.
+  Bibs can also use a saved template (table `tulostepohja`, `src/tulosteet/pohja.js` format, `Pohja.jsx`, `PohjaPaneeli.jsx`): imported from Google Slides
+  (`api/_lib/slidesTuonti.js`: read with the reader account and `presentations.readonly`, so the file must be shared with it; BibModule's
+  `{{X}}`, `{{Etunimi}} {{Sukunimi}}`, `{{Seura}}`, `{{Sarja}}` and the `RED_BAR` shape; images stored as data URLs) or an image exported from Canva or
+  any tool with text fields placed on it. Templates are per competition or shared; the competition default is setting `NUMEROLAPPU_POHJA`.
 - `api/saa.js` serves the weather forecast for a competition's place (registry column I) from the
   Finnish Meteorological Institute open data (WFS, edited 10-day forecast, free, no key, CC BY 4.0; place names resolved by FMI). Forecasts are kept in `api/_lib/valimuisti.js` (1 h, CDN 30 min).
 

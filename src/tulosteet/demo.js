@@ -1,5 +1,6 @@
 // Keksityt kilpailut tulosteiden kehitykseen (?demo=compak | sporting | fitasc | esp), kunnes Neon-rajapinta on
 // valmis. Muoto on malli.js:n tulostedata. Ei oikeita henkilöitä: nimet yhdistellään listoista.
+import { kuvaPohja, slidesPohjaksi } from './pohja.js';
 
 const ETUNIMET = ['Aino', 'Eero', 'Helmi', 'Ilkka', 'Juha', 'Kaisa', 'Lauri', 'Mikko', 'Noora', 'Olli', 'Pekka',
   'Riikka', 'Sami', 'Tiina', 'Ville', 'Anni', 'Jari', 'Leena', 'Markus', 'Satu'];
@@ -145,4 +146,58 @@ export const DEMO_NIMET = Object.keys(DEMOT);
 export function demoData(nimi) {
   const luo = DEMOT[String(nimi || '').toLowerCase()] || compak;
   return luo();
+}
+
+// ---------- numerolappupohjat (demo: ei tallenneta) ----------
+
+const svgBase64 = (svg) => `data:image/svg+xml;base64,${btoa(String.fromCharCode(...new TextEncoder().encode(svg)))}`;
+const EMU = 36000;
+const pt = (n) => ({ magnitude: n, unit: 'PT' });
+const emu = (mm) => ({ magnitude: mm * EMU, unit: 'EMU' });
+const sijainti = (x, y) => ({ scaleX: 1, scaleY: 1, translateX: x * EMU, translateY: y * EMU, unit: 'EMU' });
+const ajo = (teksti_, tyyli) => [{ paragraphMarker: { style: { alignment: 'CENTER' } } }, { textRun: { content: `${teksti_}\n`, style: tyyli } }];
+const musta = { opaqueColor: { rgbColor: {} } };
+
+// Slides API:n presentations.get-muotoinen esitys, kuten NoSA:n ESP 200k -lappu (A4 vaaka).
+export const DEMO_SLIDES_ESITYS = {
+  title: 'Demo: Slides-numerolappu',
+  pageSize: { width: emu(297), height: emu(210) },
+  slides: [{
+    objectId: 'dia1',
+    pageElements: [
+      { objectId: 'logo', size: { width: emu(41), height: emu(41) }, transform: sijainti(17, 22), image: { contentUrl: svgBase64(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200"><circle cx="100" cy="100" r="94" fill="none" stroke="#1e3a5f" stroke-width="10"/>'
+        + '<text x="100" y="115" font-family="Arial" font-weight="700" font-size="48" fill="#1e3a5f" text-anchor="middle">SEURA</text></svg>') } },
+      { objectId: 'otsikko', size: { width: emu(173), height: emu(14) }, transform: sijainti(62, 20), shape: { shapeType: 'TEXT_BOX', text: { textElements:
+        ajo('{{Kilpailu}}', { fontFamily: 'Impact', fontSize: pt(24), foregroundColor: musta }) } } },
+      { objectId: 'keski', size: { width: emu(217), height: emu(120) }, transform: sijainti(40, 37), shape: { shapeType: 'TEXT_BOX', text: { textElements: [
+        ...ajo('{{X}}', { fontFamily: 'Open Sans', bold: true, fontSize: pt(170), foregroundColor: musta }),
+        ...ajo('{{Etunimi}} {{Sukunimi}}', { fontFamily: 'Open Sans', fontSize: pt(30) }),
+        ...ajo('{{Seura}}', { fontFamily: 'Open Sans', fontSize: pt(30) }),
+        ...ajo('{{Sarja}}', { fontFamily: 'Open Sans', fontSize: pt(30) })
+      ] } } },
+      { objectId: 'palkki', description: 'RED_BAR', size: { width: emu(297), height: emu(14) }, transform: sijainti(0, 196),
+        shape: { shapeType: 'RECTANGLE', shapeProperties: { shapeBackgroundFill: { solidFill: { color: { rgbColor: { red: 0.8 } } } } } } },
+      { objectId: 'viiva', size: { width: emu(273), height: emu(0) }, transform: sijainti(12, 160), line: { lineCategory: 'STRAIGHT',
+        lineProperties: { weight: pt(1), lineFill: { solidFill: { color: { rgbColor: { red: 0.6, green: 0.6, blue: 0.6 } } } } } } }
+    ]
+  }]
+};
+
+const KUVAPOHJAN_TAUSTA = svgBase64('<svg xmlns="http://www.w3.org/2000/svg" width="2970" height="2100" viewBox="0 0 297 210">'
+  + '<rect width="297" height="210" fill="#fff"/><rect x="0" y="0" width="297" height="26" fill="#0f4c81"/>'
+  + '<text x="148.5" y="18" font-family="Arial" font-weight="700" font-size="13" fill="#fff" text-anchor="middle">MALLISEURAN KEVÄTKISA 2027</text>'
+  + '<rect x="6" y="32" width="285" height="172" rx="6" fill="none" stroke="#0f4c81" stroke-width="1.5"/>'
+  + '<text x="148.5" y="200" font-family="Arial" font-size="7" fill="#555" text-anchor="middle">Sponsori A · Sponsori B · Sponsori C</text></svg>');
+
+export const DEMO_POHJAT = [
+  { id: 'demo-slides', kilpailu_id: 'demo', nimi: 'Demo: Slides-lappu', lahde: 'SLIDES' },
+  { id: 'demo-kuva', kilpailu_id: 'demo', nimi: 'Demo: kuvapohja (Canva tms.)', lahde: 'KUVA' }
+];
+
+export async function demoPohja(id) {
+  if (id === 'demo-kuva') return kuvaPohja({ src: KUVAPOHJAN_TAUSTA });
+  const { pohja } = slidesPohjaksi(DEMO_SLIDES_ESITYS);
+  for (const e of pohja.elementit) if (e.lahde) { e.src = e.lahde; delete e.lahde; }
+  return pohja;
 }
