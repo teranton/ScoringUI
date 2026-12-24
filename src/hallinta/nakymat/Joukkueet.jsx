@@ -26,7 +26,11 @@ function Lomake({ alku, osallistujat, onTallenna, onPeru, kiireinen }) {
       ) : <div className="lg:col-span-2" />}
       {j.jasenet.map((m, i) => (
         <Kentta key={i} otsikko={`Ampuja ${i + 1}`}>
-          <select className={kenttaLuokka} value={m} onChange={(e) => setJ({ ...j, jasenet: j.jasenet.map((x, k) => (k === i ? e.target.value : x)) })}>
+          <select className={kenttaLuokka} value={String(m)} onChange={(e) => {
+            // Valinnan arvo on tekstiä; tallennetaan osallistujan oma id (tietokannassa luku).
+            const id = osallistujat.find((o) => String(o.id) === e.target.value)?.id ?? '';
+            setJ({ ...j, jasenet: j.jasenet.map((x, k) => (k === i ? id : x)) });
+          }}>
             <option value="">—</option>
             {osallistujat.map((o) => <option key={o.id} value={o.id}>{o.numero} {o.nimi} ({o.seura})</option>)}
           </select>
@@ -55,8 +59,8 @@ export default function Joukkueet({ varasto, kisa, setKisa }) {
 
   const tallenna = (j) => aja(async () => {
     try {
-      const uusi = await varasto.tallennaJoukkue(kisa.kilpailu.id, j);
-      setKisa((x) => ({ ...x, joukkueet: j.id ? x.joukkueet.map((y) => (y.id === uusi.id ? uusi : y)) : [...x.joukkueet, uusi] }));
+      const joukkueet = await varasto.tallennaJoukkue(kisa.kilpailu.id, j);
+      setKisa((x) => ({ ...x, joukkueet }));
       setMuokattava(null);
     } catch (e) {
       if (e instanceof RistiriitaVirhe && e.nykyinen) {
@@ -70,8 +74,8 @@ export default function Joukkueet({ varasto, kisa, setKisa }) {
   });
   const poista = (j) => aja(async () => {
     if (!window.confirm(`Poistetaanko joukkue ${j.nimi}?`)) return;
-    await varasto.poistaJoukkue(kisa.kilpailu.id, j.id);
-    setKisa((x) => ({ ...x, joukkueet: x.joukkueet.filter((y) => y.id !== j.id) }));
+    const joukkueet = await varasto.poistaJoukkue(kisa.kilpailu.id, j.id);
+    setKisa((x) => ({ ...x, joukkueet }));
   });
 
   return (

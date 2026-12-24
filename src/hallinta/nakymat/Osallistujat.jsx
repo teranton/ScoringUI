@@ -6,7 +6,7 @@ import { useMemo, useRef, useState } from 'react';
 import { Download, Plus, Search, Trash2, Wand2 } from 'lucide-react';
 import { Button } from '../../components/ui/button';
 import { sarjatAsetuksista } from '../logiikka/asetukset.js';
-import { siistiNimi, nimienMuoto } from '../logiikka/nimet.js';
+import { isoAlkukirjain } from '../logiikka/nimet.js';
 import { jasennaIlmoittautumiset } from '../logiikka/tuonti.js';
 import { aikaleima } from '../logiikka/muotoilu.js';
 import { RistiriitaVirhe } from '../data/virheet.js';
@@ -171,12 +171,9 @@ export default function Osallistujat({ varasto, kisa, setKisa }) {
   });
   const siistiValitut = () => aja(async () => {
     const lista = kisa.osallistujat.filter((o) => valitut.has(o.id));
-    const muoto = nimienMuoto(lista.map((o) => o.nimi));
     for (const o of lista) {
-      // Nimet pidetään muodossa Sukunimi Etunimi (Suomisport ja julkiset näkymät).
-      const fl = siistiNimi(o.nimi, muoto);
-      const osat = fl.split(' ');
-      const uusi = osat.length > 1 ? `${osat.at(-1)} ${osat.slice(0, -1).join(' ')}` : fl;
+      // Sanajärjestys pysyy (Sukunimi Etunimi kuten Suomisportissa); vain kirjainkoko, pilkku ja välit korjataan.
+      const uusi = isoAlkukirjain(o.nimi.replace(',', ' ').replace(/\s+/g, ' ').trim());
       if (uusi !== o.nimi) korvaa(await varasto.paivitaOsallistuja(kisa.kilpailu.id, { id: o.id, versio: o.versio, nimi: uusi }));
     }
     setValitut(new Set());
@@ -226,7 +223,7 @@ export default function Osallistujat({ varasto, kisa, setKisa }) {
                   <td className={tdLuokka}>{o.huom ? <Merkki vari={/maksu/i.test(o.huom) ? 'keltainen' : 'harmaa'}>{o.huom}</Merkki> : null}</td>
                   <td className={`${tdLuokka} whitespace-nowrap text-right no-underline`}>
                     <Button size="sm" variant="ghost" disabled={kiireinen} onClick={() => vaihdaPeruttu(o)}>{o.peruttu ? 'Palauta' : 'Peru'}</Button>
-                    {!tuloksia.has(o.id) ? <Button size="icon" variant="ghost" aria-label={`Poista ${o.nimi}`} disabled={kiireinen} onClick={() => poista(o)}><Trash2 className="h-4 w-4" /></Button> : null}
+                    {!tuloksia.has(String(o.id)) ? <Button size="icon" variant="ghost" aria-label={`Poista ${o.nimi}`} disabled={kiireinen} onClick={() => poista(o)}><Trash2 className="h-4 w-4" /></Button> : null}
                   </td>
                 </tr>
               ))}

@@ -78,14 +78,16 @@ export function luoTulosjono(kilpailuId, { varasto, tallennus = globalThis.local
             else tulos.virheet.push({ viesti: virhe.message });
             break;
           }
-          const valmiit = new Set(vastaus.tallennetut.map((t) => t.avain));
+          // Hylätty muutos (esim. yli aseman maksimin) ei tallennu uudelleenkään: se poistetaan jonosta ja näytetään.
+          const hylatyt = new Set((vastaus.virheet || []).map((v) => v.avain).filter(Boolean));
+          const valmiit = new Set([...vastaus.tallennetut.map((t) => t.avain), ...hylatyt]);
           const muutokset = new Map(era.map((m) => [m.avain, m]));
           tulos.tallennetut.push(...vastaus.tallennetut.map((t) => ({ ...muutokset.get(t.avain), versio: t.versio })));
           tulos.ristiriidat.push(...vastaus.ristiriidat);
-          tulos.virheet.push(...(vastaus.virheet || []));
+          tulos.virheet.push(...(vastaus.virheet || []).map((v) => ({ ...v, muutos: muutokset.get(v.avain) })));
           // Jonoon on voitu lisätä samaan soluun uusi arvo lähetyksen aikana: poistetaan vain lähetetty avain.
           // Saman solun jonoon jäänyt uudempi arvo saa tallennetun version pohjakseen.
-          const uudetVersiot = new Map(vastaus.tallennetut.map((t) => {
+          const uudetVersiot = new Map(vastaus.tallennetut.filter((t) => muutokset.has(t.avain)).map((t) => {
             const m = muutokset.get(t.avain);
             return [`${m.osallistujaId}:${m.asemaNro}`, t.versio];
           }));

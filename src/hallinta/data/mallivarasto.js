@@ -246,7 +246,7 @@ export function luoMallivarasto({ tallennus = selainTallennus(), viive = 0, nyt 
         const uusi = { ...joukkue, id: uusiId('j'), versio: 1 };
         k.joukkueet.push(uusi);
         kirjaa(k, 'joukkue', uusi.id, null, uusi);
-        return uusi;
+        return k.joukkueet;
       }
       const i = k.joukkueet.findIndex((j) => j.id === joukkue.id);
       const nyky = k.joukkueet[i];
@@ -254,7 +254,7 @@ export function luoMallivarasto({ tallennus = selainTallennus(), viive = 0, nyt 
       if (joukkue.versio !== nyky.versio) throw new RistiriitaVirhe(`${nyky.nimi}: joku muu muutti joukkuetta.`, nyky);
       k.joukkueet[i] = { ...nyky, ...joukkue, versio: nyky.versio + 1 };
       kirjaa(k, 'joukkue', joukkue.id, nyky, k.joukkueet[i]);
-      return k.joukkueet[i];
+      return k.joukkueet;
     }),
 
     poistaJoukkue: (id, joukkueId) => toimi(() => {
@@ -262,7 +262,7 @@ export function luoMallivarasto({ tallennus = selainTallennus(), viive = 0, nyt 
       const j = k.joukkueet.find((x) => x.id === joukkueId);
       k.joukkueet = k.joukkueet.filter((x) => x.id !== joukkueId);
       kirjaa(k, 'joukkue', joukkueId, j, null);
-      return null;
+      return k.joukkueet;
     }),
 
     tallennaAikataulu: (id, paikat) => toimi(() => {

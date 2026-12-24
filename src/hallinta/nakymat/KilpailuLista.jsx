@@ -34,20 +34,20 @@ export default function KilpailuLista({ varasto }) {
           <h2 className="text-sm font-semibold text-[hsl(var(--muted-foreground))]">{vuosi}</h2>
           <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {lista.map((k) => {
-              const tila = TILAT[k.asetukset?.KILPAILUNSTATUS] || TILAT.UPCOMING;
+              const tila = TILAT[k.asetukset?.KILPAILUNSTATUS || k.tila] || null;
               return (
                 <li key={k.id}>
                   <a href={reitti('k', k.id)} className="block rounded-xl border border-[hsl(var(--border))] bg-white p-4 shadow-sm hover:border-[hsl(var(--primary))]">
                     <div className="flex items-start justify-between gap-2">
                       <p className="font-semibold">{k.nimi}</p>
-                      <Merkki vari={tila.vari}>{tila.nimi}</Merkki>
+                      {tila ? <Merkki vari={tila.vari}>{tila.nimi}</Merkki> : null}
                     </div>
                     <p className="mt-1 text-sm text-[hsl(var(--muted-foreground))]">
                       {pvm(k.alku)}{k.loppu && k.loppu !== k.alku ? `–${pvm(k.loppu)}` : ''} · {k.paikka || 'paikka puuttuu'}
                     </p>
                     <p className="mt-2 flex flex-wrap gap-2 text-xs">
                       <Merkki>{KILPAILUTYYPIT[k.tyyppi]?.nimi || k.tyyppi}</Merkki>
-                      <Merkki>{k.osallistujia} osallistujaa</Merkki>
+                      {Number.isFinite(k.osallistujia) ? <Merkki>{k.osallistujia} osallistujaa</Merkki> : null}
                       {k.rooli ? <Merkki>{ROOLIT[k.rooli]?.nimi || k.rooli}</Merkki> : null}
                       {k.piilotettu ? <Merkki vari="keltainen">Piilotettu</Merkki> : null}
                     </p>

@@ -48,10 +48,13 @@ export default function Tulossyotto({ varasto, kisa, setKisa, lataa }) {
       });
     }
     if (t.ristiriidat.length) setRistiriidat((x) => [...x.filter((r) => !t.ristiriidat.some((u) => u.osallistujaId === r.osallistujaId && u.asemaNro === r.asemaNro)), ...t.ristiriidat]);
-    if (t.virheet.length) setVirheet(t.virheet.map((v) => v.viesti));
+    if (t.virheet.length) {
+      const nimi = new Map(kisa.osallistujat.map((o) => [String(o.id), o.nimi]));
+      setVirheet(t.virheet.map((v) => (v.muutos ? `${nimi.get(String(v.muutos.osallistujaId)) || ''}, asema ${v.muutos.asemaNro}: ${v.viesti} Tulos jäi tallentamatta.` : v.viesti)));
+    }
     setTila((x) => ({ verkkovirhe: t.verkkovirhe, viimeksi: t.verkkovirhe ? x.viimeksi : new Date() }));
     setOdottavat(jono.odottavat());
-  }, [jono, setKisa]);
+  }, [jono, setKisa, kisa.osallistujat]);
 
   // Jonossa olevat lähtevät, kun yhteys palaa, ja varmuuden vuoksi 10 s välein.
   useEffect(() => {

@@ -16,13 +16,27 @@ const TILAMERKIT = {
   peruttu: <Merkki vari="punainen">Peruttu</Merkki>
 };
 
+/** Summa tekstistä; pilkku käy desimaalierottimena (suomalainen näppäimistö). Tyhjä = null, muu kuin luku = NaN. */
+function summaLuvuksi(teksti) {
+  const t = String(teksti ?? '').trim().replace(',', '.');
+  return t === '' ? null : (/^\d+(\.\d{1,2})?$/.test(t) ? Number(t) : NaN);
+}
+
 function Kortti({ o, s, maksu, ennakko, onKirjaa, kiireinen }) {
   const [summa, setSumma] = useState('');
   const [jaettu, setJaettu] = useState(false);
   const [osa, setOsa] = useState({ tapa: 'LIIKUNTAETU', summa: '' });
+  const [summaVirhe, setSummaVirhe] = useState('');
   const kirjaa = (tapa) => {
-    const kokonais = summa === '' ? Number(maksu) || 0 : Number(summa);
-    if (jaettu && osa.summa !== '') onKirjaa({ saapunut: true, maksutapa: tapa, summa: kokonais - Number(osa.summa), maksutapa2: osa.tapa, summa2: Number(osa.summa) });
+    const annettu = summaLuvuksi(summa);
+    const osaSumma = jaettu ? summaLuvuksi(osa.summa) : null;
+    const kokonais = annettu === null ? summaLuvuksi(maksu) ?? 0 : annettu;
+    if (Number.isNaN(kokonais) || Number.isNaN(osaSumma) || (osaSumma !== null && osaSumma > kokonais)) {
+      setSummaVirhe('Tarkista summa (esim. 45 tai 12,50; osa enintään koko summa).');
+      return;
+    }
+    setSummaVirhe('');
+    if (osaSumma !== null) onKirjaa({ saapunut: true, maksutapa: tapa, summa: Math.round((kokonais - osaSumma) * 100) / 100, maksutapa2: osa.tapa, summa2: osaSumma });
     else onKirjaa({ saapunut: true, maksutapa: tapa, summa: tapa === 'ENNAKKO' ? 0 : kokonais });
   };
   const tila = saapumisenTila(s);
@@ -50,6 +64,7 @@ function Kortti({ o, s, maksu, ennakko, onKirjaa, kiireinen }) {
           </>
         ) : null}
       </div>
+      {summaVirhe ? <p className="text-sm text-rose-700" role="alert">{summaVirhe}</p> : null}
       <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
         {MAKSUTAVAT.filter((t) => t.avain !== 'ENNAKKO').map((t) => (
           <Button key={t.avain} variant="outline" disabled={kiireinen} onClick={() => kirjaa(t.avain)}>{t.nimi}</Button>

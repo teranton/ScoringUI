@@ -1,7 +1,7 @@
 // src/hallinta/nakymat/Aikataulu.jsx
 // Aikataulu (korvaa "Luo aikataulu" ja "Compak aikataulu" -valikot). Ryhmäaikataulu lasketaan asetuksista
 // kuten ScoringLibissä; Compak linjana saa yksinkertaisen kierron. Esikatselu ensin, sitten tallennus.
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { Button } from '../../components/ui/button';
 import { aikataulunPaikat, compakLinja, paivienNimet, ryhmaAikataulu } from '../logiikka/aikataulu.js';
 import { reitti } from '../reititys.js';
@@ -28,7 +28,12 @@ function laske(kisa) {
     });
     return { malli: 'GROUPS', aikataulu, paikat: aikataulunPaikat(aikataulu, layoutit) };
   }
-  const paikat = compakLinja({ ampujat: mukana, layoutit: kisa.layoutit, alkuaika: a.ALOITUS_AIKA || '09:00', ampujanAika: a.AMPUJAN_AIKA || '3:20', tauko: parseInt(a.ISTUNTOTAUKO, 10) || 15 });
+  // Kaksipäiväisessä jokainen päivä kiertää omat layouttinsa.
+  const paivat = [...new Set(kisa.layoutit.map((l) => l.paiva || 1))].sort((x, y) => x - y);
+  const paikat = paivat.flatMap((paiva) => compakLinja({
+    ampujat: mukana, layoutit: kisa.layoutit.filter((l) => (l.paiva || 1) === paiva), paiva,
+    alkuaika: a.ALOITUS_AIKA || '09:00', ampujanAika: a.AMPUJAN_AIKA || '3:20', tauko: parseInt(a.ISTUNTOTAUKO, 10) || 15
+  }));
   return { malli: 'INLINE', paikat };
 }
 
@@ -57,15 +62,18 @@ function RyhmaTaulu({ aikataulu, kisa }) {
 function LinjaTaulu({ paikat, kisa }) {
   const nimet = new Map(kisa.osallistujat.map((o) => [o.id, o]));
   const layoutNimi = new Map(kisa.layoutit.map((l) => [l.nro, l.nimi]));
-  const kierrokset = [...new Set(paikat.map((p) => p.kierros))];
-  return kierrokset.map((k) => (
-    <Paneeli key={k} otsikko={`Kierros ${k}`}>
+  const kierrokset = [...new Set(paikat.map((p) => `${p.paiva || 1}:${p.kierros}`))];
+  const paivia = new Set(paikat.map((p) => p.paiva || 1)).size;
+  return kierrokset.map((avain) => {
+    const omat = paikat.filter((p) => `${p.paiva || 1}:${p.kierros}` === avain);
+    return (
+    <Paneeli key={avain} otsikko={`${paivia > 1 ? `Päivä ${omat[0].paiva || 1}, k` : 'K'}ierros ${omat[0].kierros}`}>
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-        {[...new Set(paikat.filter((p) => p.kierros === k).map((p) => p.layoutNro))].map((l) => (
+        {[...new Set(omat.map((p) => p.layoutNro))].map((l) => (
           <div key={l}>
             <p className="mb-1 text-sm font-medium">{layoutNimi.get(l)}</p>
             <table className="w-full text-sm"><tbody>
-              {paikat.filter((p) => p.kierros === k && p.layoutNro === l).map((p) => (
+              {omat.filter((p) => p.layoutNro === l).map((p) => (
                 <tr key={p.osallistujaId} className="border-t border-[hsl(var(--border))]">
                   <td className={`${tdLuokka} tabular-nums`}>{p.aika}</td>
                   <td className={tdLuokka}>{nimet.get(p.osallistujaId)?.numero}</td>
@@ -77,7 +85,37 @@ function LinjaTaulu({ paikat, kisa }) {
         ))}
       </div>
     </Paneeli>
-  ));
+    );
+  });
+}
+
+/** Tallennettu ryhmäaikataulu riveistä: päivittäin aika × layout. */
+function TallennettuRyhmaTaulu({ paikat, kisa }) {
+  const paivat = [...new Set(paikat.map((p) => p.paiva || 1))].sort((x, y) => x - y);
+  const aikaMin = (a) => { const [h, m] = String(a).split('.'); return Number(h) * 60 + Number(m || 0); };
+  return paivat.map((paiva) => {
+    const omat = paikat.filter((p) => (p.paiva || 1) === paiva);
+    const layoutit = kisa.layoutit.filter((l) => omat.some((p) => p.layoutNro === l.nro));
+    const ajat = [...new Set(omat.map((p) => p.aika))].sort((x, y) => aikaMin(x) - aikaMin(y));
+    return (
+      <Paneeli key={paiva} otsikko={`Päivä ${paiva}`}>
+        <div className="overflow-x-auto">
+          <table className="text-sm">
+            <thead><tr><th className={thLuokka}>Aika</th>{layoutit.map((l) => <th key={l.nro} className={thLuokka}>{l.nimi}</th>)}</tr></thead>
+            <tbody>{ajat.map((aika) => (
+              <tr key={aika} className="border-t border-[hsl(var(--border))]">
+                <td className={`${tdLuokka} tabular-nums`}>{aika}</td>
+                {layoutit.map((l) => (
+                  <td key={l.nro} className={tdLuokka}>{omat.filter((p) => p.aika === aika && p.layoutNro === l.nro)
+                    .map((p) => `Ryhmä ${p.ryhma}${p.asema ? ` · asema ${p.asema}` : ''}`).join(', ')}</td>
+                ))}
+              </tr>
+            ))}</tbody>
+          </table>
+        </div>
+      </Paneeli>
+    );
+  });
 }
 
 export default function Aikataulu({ varasto, kisa, setKisa }) {
@@ -85,16 +123,10 @@ export default function Aikataulu({ varasto, kisa, setKisa }) {
   const [laskuVirhe, setLaskuVirhe] = useState('');
   const [ok, setOk] = useState('');
   const { kiireinen, virhe, aja } = useToiminto();
-  const tallennettu = useMemo(() => {
-    if (!kisa.aikataulu.length) return null;
-    // Tallennetusta näytetään sama taulu: ryhmäaikataulu lasketaan uudelleen vain näyttöä varten, jos rivit täsmäävät.
-    try {
-      const r = laske(kisa);
-      return r.paikat.length === kisa.aikataulu.length ? r : { malli: r.malli, paikat: kisa.aikataulu };
-    } catch {
-      return { malli: 'INLINE', paikat: kisa.aikataulu };
-    }
-  }, [kisa]);
+  // Tallennettu näytetään tallennetuista riveistä, ei uudelleen laskettuna (asetukset ovat voineet muuttua).
+  const tallennettu = kisa.aikataulu.length
+    ? { malli: kisa.aikataulu.some((p) => p.osallistujaId != null) ? 'INLINE' : 'GROUPS', paikat: kisa.aikataulu }
+    : null;
 
   const luo = () => {
     setOk('');
@@ -127,7 +159,8 @@ export default function Aikataulu({ varasto, kisa, setKisa }) {
       {esikatselu ? <Viesti tyyppi="varoitus">Esikatselu: tallenna, jotta aikataulu näkyy yleisölle ja laitteille.</Viesti> : null}
       {!naytettava ? <Viesti>Aikataulua ei ole vielä tehty.</Viesti>
         : naytettava.aikataulu ? <RyhmaTaulu aikataulu={naytettava.aikataulu} kisa={kisa} />
-          : <LinjaTaulu paikat={naytettava.paikat} kisa={kisa} />}
+          : naytettava.malli === 'GROUPS' ? <TallennettuRyhmaTaulu paikat={naytettava.paikat} kisa={kisa} />
+            : <LinjaTaulu paikat={naytettava.paikat} kisa={kisa} />}
     </Sivu>
   );
 }

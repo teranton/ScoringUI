@@ -58,5 +58,35 @@ test('tulokset lähtevät API:n muodossa ja uudelleenlähetys kuitataan', async 
 test('arvovirhe (400) palautetaan virheenä eikä kaada jonoa', async (t) => {
   t.mock.method(globalThis, 'fetch', async () => ({ ok: false, status: 400, json: async () => ({ error: 'Tulos 30 ei sovi' }) }));
   const r = await luoApiVarasto().tallennaTulokset('k1', [{ osallistujaId: 7, asemaNro: 1, osumat: 30, versio: 0, avain: 'x' }]);
-  assert.deepEqual(r.virheet, [{ viesti: 'Tulos 30 ei sovi' }]);
+  assert.deepEqual(r.virheet, [{ avain: 'x', viesti: 'Tulos 30 ei sovi' }]);
+});
+
+test('400 erässä: muutokset lähetetään yksitellen, ja vain virheellinen hylätään', async (t) => {
+  const erat = [];
+  t.mock.method(globalThis, 'fetch', async (url, o) => {
+    const { muutokset } = JSON.parse(o.body);
+    erat.push(muutokset.length);
+    if (muutokset.some((m) => m.osumat > 10)) return { ok: false, status: 400, json: async () => ({ error: 'yli maksimin' }) };
+    return { ok: true, status: 200, json: async () => ({ tallennetut: muutokset.map((m) => ({ avain: m.avain, versio: 1 })), ristiriidat: [], ohitetut: [] }) };
+  });
+  const r = await luoApiVarasto().tallennaTulokset('k1', [
+    { osallistujaId: 7, asemaNro: 1, osumat: 9, versio: 0, avain: 'a' },
+    { osallistujaId: 8, asemaNro: 1, osumat: 30, versio: 0, avain: 'b' }
+  ]);
+  assert.deepEqual(erat, [2, 1, 1]);
+  assert.deepEqual(r.tallennetut, [{ avain: 'a', versio: 1 }]);
+  assert.deepEqual(r.virheet, [{ avain: 'b', viesti: 'yli maksimin' }]);
+});
+
+test('numeroiden vaihto: vaihtuvat numerot tyhjennetään ensin', async (t) => {
+  const rungot = [];
+  t.mock.method(globalThis, 'fetch', async (url, o) => {
+    if (url.includes('toiminto=kisa&')) return { ok: true, status: 200, json: async () => MALLI };
+    const runko = JSON.parse(o.body);
+    rungot.push(runko.rivit);
+    return { ok: true, status: 200, json: async () => ({ osallistujat: [], ristiriidat: [] }) };
+  });
+  await luoApiVarasto().tallennaJarjestys('k1', [{ id: 7, numero: 2, ryhma: 1 }, { id: 8, numero: 1, ryhma: 1 }]);
+  assert.deepEqual(rungot[0], [{ id: 7, numero: null }, { id: 8, numero: null }]);
+  assert.deepEqual(rungot[1], [{ id: 7, numero: 2, ryhma: 1 }, { id: 8, numero: 1, ryhma: 1 }]);
 });

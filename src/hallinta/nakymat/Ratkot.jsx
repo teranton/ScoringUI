@@ -34,8 +34,12 @@ export default function Ratkot({ varasto, kisa, setKisa }) {
   const keskeneraisia = useMemo(() => tulosData(kisa).osallistujat.filter((a) => a.tila !== 'PERUTTU' && asemiaAmmuttu(a.tulokset) < kisa.asemat.length).length, [kisa]);
 
   const tallenna = (oid, ratko) => aja(async () => {
-    const r = await varasto.tallennaRatko(kisa.kilpailu.id, oid, ratko);
-    setKisa((x) => ({ ...x, ratkot: { ...x.ratkot, [oid]: r } }));
+    const { osallistuja, ...r } = await varasto.tallennaRatko(kisa.kilpailu.id, oid, ratko);
+    setKisa((x) => ({
+      ...x,
+      ratkot: { ...x.ratkot, [oid]: r },
+      osallistujat: osallistuja ? x.osallistujat.map((o) => (o.id === osallistuja.id ? { ...osallistuja, lahde: o.lahde } : o)) : x.osallistujat
+    }));
   });
 
   return (

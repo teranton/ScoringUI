@@ -11,7 +11,7 @@ function kuvaus(rivi, nimet) {
   const { taulu, kohde, vanha, uusi } = rivi;
   if (taulu === 'tulos') {
     const [oid, asema] = String(kohde).split(':');
-    return `${nimet.get(oid) || oid}, asema ${asema}: ${vanha ?? 'tyhjä'} → ${uusi ?? 'tyhjä'}`;
+    return `${nimet.get(String(oid)) || oid}, asema ${asema}: ${vanha ?? 'tyhjä'} → ${uusi ?? 'tyhjä'}`;
   }
   if (taulu === 'osallistuja') {
     if (!vanha) return `Lisätty ${uusi?.nimi}`;
@@ -20,8 +20,8 @@ function kuvaus(rivi, nimet) {
     return `${uusi.nimi}: ${muuttuneet.map((k) => `${k} ${vanha[k] ?? ''} → ${uusi[k] ?? ''}`).join(', ')}`;
   }
   if (taulu === 'jasen') return uusi ? `${kohde}: ${uusi.rooli}` : `${kohde} poistettu`;
-  if (taulu === 'saapuminen') return `${nimet.get(kohde) || kohde}: ${uusi ? (uusi.peruttu ? 'peruttu' : `saapui ${uusi.maksutapa || '(maksaa myöhemmin)'}`) : 'kirjaus kumottu'}`;
-  if (taulu === 'ratko') return `${nimet.get(kohde) || kohde}: ${[uusi?.ratko1, uusi?.ratko2].filter((v) => v !== null && v !== undefined).join(' / ')}`;
+  if (taulu === 'saapuminen') return `${nimet.get(String(kohde)) || kohde}: ${uusi ? (uusi.peruttu ? 'peruttu' : `saapui ${uusi.maksutapa || '(maksaa myöhemmin)'}`) : 'kirjaus kumottu'}`;
+  if (taulu === 'ratko') return `${nimet.get(String(kohde)) || kohde}: ${[uusi?.ratko1, uusi?.ratko2].filter((v) => v !== null && v !== undefined).join(' / ')}`;
   if (taulu === 'joukkue') return uusi ? uusi.nimi : `Poistettu ${vanha?.nimi}`;
   return '';
 }
@@ -32,7 +32,7 @@ export default function Muutosloki({ varasto, kisa }) {
   useEffect(() => {
     varasto.muutosloki(kisa.kilpailu.id).then(setLoki).catch((e) => setVirhe(e.message));
   }, [varasto, kisa.kilpailu.id]);
-  const nimet = new Map(kisa.osallistujat.map((o) => [o.id, o.nimi]));
+  const nimet = new Map(kisa.osallistujat.map((o) => [String(o.id), o.nimi]));
   return (
     <Sivu otsikko="Muutosloki" kuvaus="Viimeisimmät 200 muutosta.">
       <Viesti tyyppi="virhe">{virhe}</Viesti>

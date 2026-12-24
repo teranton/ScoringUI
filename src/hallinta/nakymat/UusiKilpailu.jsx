@@ -39,12 +39,14 @@ export default function UusiKilpailu({ varasto }) {
     if (t.tyyppi === 'COMPAK' && t.ryhmittain) {
       Object.assign(asetukset, { AIKATAULU_MALLI: 'GROUPS', AIKATAULURYHMAKOKO: '6', RYHMAVALI: '25', ISTUNTOTAUKO: '15' });
     }
-    const { id } = await varasto.luoKilpailu({
+    const { id, rakenneVirhe } = await varasto.luoKilpailu({
       kilpailu: { nimi: t.nimi.trim(), tyyppi: t.tyyppi, alku: t.alku, loppu: t.loppu || t.alku, paikka: t.paikka.trim(), joukkuekisa: t.joukkuekisa, piilotettu: t.piilotettu, asetukset },
       layoutit: r.layoutit.map((l) => ({ ...l, ohjelma: t.tyyppi === 'COMPAK' ? 'SSSD' : '' })),
       asemat: r.asemat.map((a) => ({ ...a, toinenParas: r.toinenParas }))
     });
-    siirry('k', id, 'yleiskatsaus');
+    // Jos radat eivät tallentuneet, kilpailu on silti luotu: Radat-sivulla ne voi lisätä (ei toista kilpailua).
+    if (rakenneVirhe) window.alert(`Kilpailu luotiin, mutta ratoja ei saatu tallennettua: ${rakenneVirhe}\nLisää radat Radat ja asemat -sivulla.`);
+    siirry('k', id, rakenneVirhe ? 'radat' : 'yleiskatsaus');
   });
 
   return (
