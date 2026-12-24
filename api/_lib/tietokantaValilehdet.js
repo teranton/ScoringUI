@@ -104,15 +104,19 @@ function ryhmaAikataulu(kisa) {
     const radat = [...new Set(rivit.map((r) => r.layout_nro))].sort((a, b) => a - b);
     const ajat = [...new Set(rivit.map((r) => r.aika))].sort();
     const layoutNimi = new Map(kisa.layoutit.map((l) => [l.nro, l.nimi]));
-    const solu = (aika, nro) => {
-      const r = rivit.find((x) => x.aika === aika && x.layout_nro === nro);
-      if (!r) return '';
-      return r.aloitusasema ? `Ryhmä ${r.ryhma} · asema ${r.aloitusasema}` : `Ryhmä ${r.ryhma}`;
-    };
+    const ryhmaTeksti = (r) => (r.aloitusasema ? `Ryhmä ${r.ryhma} · asema ${r.aloitusasema}` : `Ryhmä ${r.ryhma}`);
+    // Samaan aikaan samalla layoutilla voi alkaa useampi ryhmä (ALOITUSTAPA = ASEMILTA): rivi per ryhmä, sama aika.
+    const aikaRivit = ajat.flatMap((aika) => {
+      const sarakkeet = radat.map((nro) => rivit
+        .filter((x) => x.aika === aika && x.layout_nro === nro)
+        .sort((a, b) => a.jarjestys - b.jarjestys));
+      const korkeus = Math.max(1, ...sarakkeet.map((s) => s.length));
+      return Array.from({ length: korkeus }, (_, k) => [aikaTeksti(aika), ...sarakkeet.map((s) => (s[k] ? ryhmaTeksti(s[k]) : ''))]);
+    });
     return [
       ['', paivanNimi(kisa.kilpailu.alku, paiva)],
       ['Start', ...radat.map((nro) => layoutNimi.get(nro) || `Layout ${nro}`)],
-      ...ajat.map((aika) => [aikaTeksti(aika), ...radat.map((nro) => solu(aika, nro))])
+      ...aikaRivit
     ];
   });
   const korkeus = Math.max(0, ...lohkot.map((l) => l.length));
@@ -143,6 +147,16 @@ function aikataulut(kisa) {
   return tulos;
 }
 
+// Pääsivulle siirtämättömät ilmoittautumiset (ScoringUI:n lomake, Suomisport) ILMOITTAUTUMISET-välilehden muodossa:
+// vain nimi, sarja, seura ja varasijan numero jonossa.
+function ilmoittautumiset(kisa) {
+  const rivit = (kisa.julkisetIlmoittautumiset || []).filter((r) => !r.siirretty);
+  if (!rivit.length) return null;
+  let jono = 0;
+  return csv([['NIMI', 'SARJA', 'SEURA', 'SIIRRETTY', 'VARASIJA'],
+    ...rivit.map((r) => [r.nimi, r.sarja || '', r.seura || '', '', r.varasija ? (jono += 1) : ''])]);
+}
+
 function finaali(kisa) {
   if (!kisa.finaali.length) return null;
   const rivit = [['SARJA', 'KIERROS', 'SIJA A', 'AMPUJA A', 'TULOS A', 'SIJA B', 'AMPUJA B', 'TULOS B', 'VOITTAJA']];
@@ -160,6 +174,7 @@ export function kisanValilehdet(kisa, nimet) {
     'Tulokset Y': () => tuloksetY(laskettu),
     NEW_Joukkue: () => (kisa.joukkueet.length ? joukkueet(laskettu) : null),
     Ilmoittautuneet: () => ilmoittautuneet(kisa),
+    ILMOITTAUTUMISET: () => ilmoittautumiset(kisa),
     FINAALI: () => finaali(kisa)
   };
   const aikataulu = aikataulut(kisa);
