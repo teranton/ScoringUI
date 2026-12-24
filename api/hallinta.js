@@ -7,7 +7,7 @@ import dotenv from 'dotenv';
 dotenv.config();
 
 import { randomBytes } from 'node:crypto';
-import { kysy, onkoTietokanta, transaktio } from './_lib/tietokanta.js';
+import { asiakkaanKysyja, kysy, onkoTietokanta, transaktio } from './_lib/tietokanta.js';
 import { etsiKisanId, lueKisa } from './_lib/kisaMalli.js';
 import {
   LAITTEET, RYHMAT, aikaTeksti, asetaPaperi, kirjausKoodit, kirjausKortit, kirjausTila, kirjaustapa, onNollattava, uusiTabId
@@ -222,7 +222,7 @@ const kirjoitusToiminnot = {
     const numero = kokonais(runko.numero, 'numero');
     if (!(numero >= 1 && numero <= 200)) throw new Virhe(400, 'numero: radan tai ryhmän numero');
     return kisanTransaktio(kilpailuId, async (db) => {
-      const kysyja = (sql, p) => db.query(sql, p).then((r) => r.rows);
+      const kysyja = asiakkaanKysyja(db);
       const kisa = await lueKisa(kysyja, kilpailuId);
       const tyyppi = kirjaustapa(kisa) === 'ryhma' ? 'ryhma' : 'rata';
       const tab = tyyppi === 'ryhma' ? RYHMAT : LAITTEET;
@@ -240,7 +240,7 @@ const kirjoitusToiminnot = {
     const { kilpailuId } = await vaadiRooli(kayttaja, runko.id, 'toimisto');
     const numero = kokonais(runko.numero, 'numero');
     return kisanTransaktio(kilpailuId, async (db) => {
-      const kysyja = (sql, p) => db.query(sql, p).then((r) => r.rows);
+      const kysyja = asiakkaanKysyja(db);
       const tab = kirjaustapa(await lueKisa(kysyja, kilpailuId)) === 'ryhma' ? RYHMAT : LAITTEET;
       const rivit = (await laitevalilehdet(kysyja, kilpailuId, { lukitse: true }))[tab];
       if (!rivit?.[numero] || !Number(rivit[numero][6])) return { numero, nollattu: false };
@@ -259,7 +259,7 @@ const kirjoitusToiminnot = {
     if (virheet.length || !PoistetutKiekot.maara(syote)) throw new Virhe(400, `kiekot: muodossa tulossarake/kiekko, esim. 3/12${virheet.length ? ` (${virheet.join(', ')})` : ''}`);
     const palauta = Boolean(runko.palauta);
     return kisanTransaktio(kilpailuId, async (db) => {
-      const kysyja = (sql, p) => db.query(sql, p).then((r) => r.rows);
+      const kysyja = asiakkaanKysyja(db);
       const kisa = await lueKisa(kysyja, kilpailuId);
       const compak = String(kisa.kilpailu.tyyppi).toUpperCase() === 'COMPAK';
       const kiekot = Object.fromEntries(kisa.asemat.map((a) => [a.nro, compak ? POISTETUT_KIEKOT_CONFIG.COMPAK_KIEKKOJA : Number(a.maks) || 0]));
@@ -402,6 +402,34 @@ const kirjoitusToiminnot = {
     const rakenne = rakenteenRunko(runko);
     await kisanTransaktio(kilpailuId, (db) => kirjoitaRakenne(db, kilpailuId, rakenne, kayttaja));
     return rakenne;
+  },
+
+  // Uusinnat (ratko1, ratko2): kirjurikin saa kirjata ne kuten tulokset. Versio kuten tallennaOsallistujat.
+  async tallennaRatkot({ kayttaja, runko }) {
+    const { kilpailuId } = await vaadiRooli(kayttaja, runko.id, 'kirjuri');
+    const rivit = lista(runko.rivit, 'rivit').map((r) => ({
+      id: kokonais(r.id, 'id'), versio: r.versio == null ? null : kokonais(r.versio, 'versio'),
+      ...('ratko1' in r ? { ratko1: kokonais(r.ratko1, 'ratko1') } : {}), ...('ratko2' in r ? { ratko2: kokonais(r.ratko2, 'ratko2') } : {})
+    }));
+    return kisanTransaktio(kilpailuId, async (db) => {
+      const tallennetut = [];
+      const ristiriidat = [];
+      for (const r of rivit) {
+        const { rows: [vanha] } = await db.query('select * from osallistuja where id = $1 and kilpailu_id = $2 for update', [r.id, kilpailuId]);
+        if (!vanha) throw new Virhe(404, `Osallistujaa ${r.id} ei ole tässä kisassa`);
+        if (r.versio != null && r.versio !== vanha.versio) {
+          ristiriidat.push({ id: r.id, nykyinen: { id: vanha.id, versio: vanha.versio, ratko1: vanha.ratko1, ratko2: vanha.ratko2 } });
+          continue;
+        }
+        const sarakkeet = ['ratko1', 'ratko2'].filter((k) => k in r);
+        const asetukset = [...sarakkeet.map((k, i) => `${k} = $${i + 2}`), 'versio = versio + 1', 'muokattu = now()'];
+        const { rows: [uusi] } = await db.query(`update osallistuja set ${asetukset.join(', ')} where id = $1
+          returning id, versio, ratko1, ratko2`, [r.id, ...sarakkeet.map((k) => r[k])]);
+        await kirjaa(db, { kilpailuId, taulu: 'osallistuja', avain: { id: r.id }, vanha: { ratko1: vanha.ratko1, ratko2: vanha.ratko2 }, uusi, kayttaja: kayttaja.sahkoposti });
+        tallennetut.push(uusi);
+      }
+      return { osallistujat: tallennetut, ristiriidat };
+    });
   },
 
   // Osallistujat: lisäys (ei id:tä), muutos (id + versio) ja poisto. Versio-ristiriidat palautetaan, muut tallentuvat.
