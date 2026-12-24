@@ -169,7 +169,7 @@ export function riveiksi(malli) {
   }));
   const mobiili = (malli.mobiili || []).map((m, i) => ({
     nimi: m.nimi,
-    tab_id: i + 1,
+    tab_id: 1000 + i + 1,
     sarakkeita: Math.max(0, ...m.rivit.map((r) => (r || []).length)) || null,
     rivit: m.rivit
   }));

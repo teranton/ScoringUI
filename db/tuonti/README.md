@@ -48,7 +48,7 @@ lane's first layout, U+200B = starting referee; day from the tab name) and the s
 side by side or stacked, day from the weekday above the block, `Ryhmä N · asema S`). A shooter's row is linked to the
 participant by number. The check rebuilds the tabs from the database (`kisanValilehdet`, as the public API) and parses them
 again: every row must match. Mobile tabs (`MOBIILI Rata N`, `MOBIILI Layout N`, `MOBIILI_LAITTEET`, `MOBIILI_RYHMAT`) go to
-`kirjaus_valilehti` with their public columns only, which is what Radat live and the target view read.
+`kirjaus_valilehti` (tab ids from 1001, clear of the ids 1–5 `kirjausTietokanta.js` gives the tabs it builds) with their public columns only, which is what Radat live and the target view read.
 Each station's day comes from the sheet's day columns (LA/SU …)
 and goes to `asema.paiva` (migration 002), so day results also work for Sporting / ESP, whose stations have no layout.
 
