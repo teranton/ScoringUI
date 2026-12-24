@@ -145,7 +145,8 @@ export async function tuomarikortit(sporttiIdt, istunto, { hae = fetch, nyt = ne
       const haku = await haeJson(hae, `${istunto.pohja}/api/athletes/?search=${encodeURIComponent(sid)}&limit=10&page=1`, istunto);
       if (haku.virhe) { tulos[sid] = { tila: 'VIRHE', teksti: 'Haku epäonnistui' }; return; }
       const osumat = haku.data?.results || [];
-      const osuma = osumat.find((a) => String(a.sport_id || '').trim() === sid) || osumat[0];
+      // Vain täsmälleen sama Sportti-ID: vapaan tekstihaun ensimmäinen osuma voi olla toinen urheilija.
+      const osuma = osumat.find((a) => String(a.sport_id || '').trim() === sid);
       if (!osuma?.id) { tulos[sid] = { tila: 'EI_PROFIILIA', teksti: 'Ei Kiti-profiilia' }; return; }
       const tiedot = await haeJson(hae, `${istunto.pohja}/api/athletes/${encodeURIComponent(osuma.id)}/`, istunto);
       if (tiedot.virhe) { tulos[sid] = { tila: 'VIRHE', teksti: 'Tietojen haku epäonnistui' }; return; }
@@ -195,7 +196,8 @@ export async function lahetaTulokset(kitiKilpailu, rivit, istunto, { hae = fetch
     await Promise.all(idLista.slice(i, i + RINNAKKAIN).map(async (sid) => {
       const v = await haeJson(hae, `${istunto.pohja}/api/athletes/?search=${encodeURIComponent(sid)}&limit=10&page=1`, istunto);
       const osumat = v.data?.results || [];
-      const osuma = osumat.find((a) => String(a.sport_id || '').trim() === sid) || osumat[0];
+      // Vain täsmälleen sama Sportti-ID: vapaan tekstihaun ensimmäinen osuma voi olla toinen urheilija.
+      const osuma = osumat.find((a) => String(a.sport_id || '').trim() === sid);
       if (osuma?.id) urheilijat[sid] = osuma.id;
     }));
   }

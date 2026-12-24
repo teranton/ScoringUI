@@ -39,6 +39,19 @@ function osa(nimi, etunimi) {
   return t.split('-').map((p, i) => (!p ? '' : (i === 0 || etunimi ? p.charAt(0).toUpperCase() + p.slice(1).toLowerCase() : p))).join('-');
 }
 
+/**
+ * Ilmoittautumisen aika vertailuluvuksi: suomalainen d.m.yyyy [hh:mm[:ss]] tai ISO (yyyy-mm-dd[Thh:mm]).
+ * Date.parse lukisi 12.01.2026 joulukuuksi, joten muodot luetaan itse. Palauttaa null, jos aikaa ei tunnisteta.
+ */
+export function ilmoittautumisAika(teksti) {
+  const t = String(teksti || '').trim();
+  let m = t.match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})(?:[ T]+(\d{1,2})[:.](\d{2})(?:[:.](\d{2}))?)?$/);
+  if (m) return Date.UTC(+m[3], +m[2] - 1, +m[1], +(m[4] || 0), +(m[5] || 0), +(m[6] || 0));
+  m = t.match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?:[ T]+(\d{1,2}):(\d{2})(?::(\d{2}))?)?/);
+  if (m) return Date.UTC(+m[1], +m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0), +(m[6] || 0));
+  return null;
+}
+
 /** Tunnistaa erottimen: sarkain (Excelistä liitetty), puolipiste tai pilkku. */
 export function erotin(teksti) {
   const rivi = String(teksti || '').split(/\r?\n/)[0] || '';
@@ -73,8 +86,9 @@ export function jasennaIlmoittautumiset(teksti, { seuraLyhenteet = {}, tuodutIdt
   const arvo = (r, k) => (sarake[k] >= 0 ? String(r[sarake[k]] ?? '').trim() : '');
   let data = rivit.slice(1).filter((r) => r.some((s) => String(s).trim()));
   if (sarake.pvm >= 0) {
-    const aika = (r) => { const t = Date.parse(arvo(r, 'pvm')); return Number.isNaN(t) ? Number.MAX_SAFE_INTEGER : t; };
-    data = data.slice().sort((a, b) => aika(a) - aika(b));
+    // Vakaa lajittelu: rivit ilman luettavaa päivää jäävät tiedoston järjestykseen loppuun.
+    data = data.map((r, i) => ({ r, i, t: ilmoittautumisAika(arvo(r, 'pvm')) }))
+      .sort((a, b) => (a.t ?? Infinity) - (b.t ?? Infinity) || a.i - b.i).map((x) => x.r);
   }
   let ohitetut = 0;
   const nahdyt = new Set(tuodutIdt);

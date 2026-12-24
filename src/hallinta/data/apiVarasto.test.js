@@ -112,5 +112,26 @@ test('kisan lataus hakee seurojen lyhenteet kerran; Kiti-lähetys erissä juokse
   const r = await v.kitiLahetys('k1', 5, Array.from({ length: 85 }, () => ({ sport_id: '1' })));
   assert.equal(pyynnot.filter((p) => p === 'kitiLahetys').length, 3);
   assert.deepEqual([r.tulokset.length, r.tulokset[84].rivi], [85, 85]);
-  await assert.rejects(() => v.mobiiliTila('k1'), /Tuntematon/);
+  await assert.rejects(() => v.mobiiliTila('k1'), /ei ole vielä käytössä/);
+});
+
+test('Kiti-lähetys: keskeytynyt erä palauttaa lähetetyt ja merkitsee loput lähettämättömiksi', async (t) => {
+  let erat = 0;
+  t.mock.method(globalThis, 'fetch', async (url, o = {}) => {
+    erat++;
+    if (erat === 2) return { ok: false, status: 502, json: async () => ({ error: 'Kitiin ei saada yhteyttä' }) };
+    const { rivit } = JSON.parse(o.body);
+    return { ok: true, status: 200, json: async () => ({ osoite: 'x', tulokset: rivit.map((_, i) => ({ rivi: i + 1, ok: true })) }) };
+  });
+  const r = await luoApiVarasto().kitiLahetys('k1', 5, Array.from({ length: 90 }, () => ({ sport_id: '1' })));
+  assert.equal(r.tulokset.filter((x) => x.ok).length, 40);
+  assert.equal(r.tulokset.filter((x) => x.lahettamatta).length, 50);
+  assert.equal(r.tulokset[40].rivi, 41);
+  assert.match(r.keskeytyi, /yhteyttä/);
+});
+
+test('tulostila DSQ menee Kitiin koodina DQF', async () => {
+  const { kitiRivit } = await import('../logiikka/kiti.js');
+  const k = muunnaKisa({ ...MALLI, osallistujat: [{ ...MALLI.osallistujat[0], tulostila: 'DSQ' }] });
+  assert.equal(kitiRivit(k).rivit[0].result_code, 'DQF');
 });

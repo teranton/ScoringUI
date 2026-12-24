@@ -138,3 +138,25 @@ test('mobiili: paperitila, PIN-lista avaa lukituksen, poistetut kiekot ja nollau
   await v.mobiiliTila('esim-compak');
   await assert.rejects(() => v.nollaaMobiili('esim-compak'), OikeusVirhe);
 });
+
+test('tulosjono: kaksi välilehteä samalla tallennuksella eivät kirjoita toistensa tuloksia yli', async () => {
+  const tallennus = muistiStorage();
+  const varasto = { tallennaTulokset: async (_id, era) => ({ tallennetut: era.map((m) => ({ avain: m.avain, versio: 1 })), ristiriidat: [] }) };
+  const a = luoTulosjono('k', { varasto, tallennus });
+  const b = luoTulosjono('k', { varasto, tallennus });
+  a.lisaa({ osallistujaId: 'o1', asemaNro: 1, osumat: 9, versio: 0 });
+  b.lisaa({ osallistujaId: 'o2', asemaNro: 1, osumat: 8, versio: 0 });
+  assert.equal(a.odottavat().length, 2);
+  const r = await a.laheta();
+  assert.equal(r.tallennetut.length, 2);
+  assert.equal(b.odottavat().length, 0);
+});
+
+test('Suomisport-tuonti: suomalaiset päivät lajitellaan oikein, tunnistamattomat jäävät tiedoston järjestykseen', async () => {
+  const { jasennaIlmoittautumiset, ilmoittautumisAika } = await import('../logiikka/tuonti.js');
+  assert.equal(ilmoittautumisAika('12.01.2026 09:30'), Date.UTC(2026, 0, 12, 9, 30));
+  assert.equal(ilmoittautumisAika('2026-01-12T09:30'), Date.UTC(2026, 0, 12, 9, 30));
+  assert.equal(ilmoittautumisAika('eilen'), null);
+  const r = jasennaIlmoittautumiset('Sukunimi\tEtunimi\tSarja\tIlmoittautumispvm\nC\tC\tY\t?\nA\tA\tY\t13.01.2026 08:00\nB\tB\tY\t12.01.2026 10:00\nD\tD\tY\t\n');
+  assert.deepEqual(r.rivit.map((x) => x.nimi.split(' ')[0]), ['B', 'A', 'C', 'D']);
+});

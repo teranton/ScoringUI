@@ -31,8 +31,21 @@ async function pyynto(toiminto, { kysely = {}, runko } = {}) {
   const viesti = data?.error || data?.virhe;
   if (vastaus.status === 401 || vastaus.status === 403) throw new OikeusVirhe(viesti || 'Ei oikeutta.');
   if (vastaus.status >= 500) throw new VerkkoVirhe(viesti || `Palvelin vastasi ${vastaus.status}.`);
-  if (!vastaus.ok) throw new Error(viesti || `Pyyntö epäonnistui (${vastaus.status}).`);
+  if (!vastaus.ok) throw Object.assign(new Error(viesti || `Pyyntö epäonnistui (${vastaus.status}).`), { status: vastaus.status });
   return data;
+}
+
+// Mobiilikirjauksen toiminnot tulevat tietokantahaaraan erikseen: ennen sitä palvelin vastaa 404, ja näkymä kertoo
+// sen selvästi eikä näytä pelkkää "Tuntematon toiminto".
+async function mobiiliPyynto(toiminto, valinnat) {
+  try {
+    return await pyynto(toiminto, valinnat);
+  } catch (e) {
+    if (e.status === 404 && /tuntematon toiminto/i.test(e.message)) {
+      throw new Error('Mobiilikirjaus ei ole vielä käytössä tietokannan kisoissa. Käytä taulukon kisoissa ScoringLibin 📱 Mobiilikirjaus -valikkoa.', { cause: e });
+    }
+    throw e;
+  }
 }
 
 // --- Muunnokset API → näkymä ---
@@ -46,7 +59,7 @@ function asema(a) {
 
 function osallistuja(o, lahteet) {
   return {
-    id: o.id, numero: o.numero, nimi: o.nimi, sarja: o.sarja || '', seura: o.seura || '', ryhma: o.ryhma ?? null,
+    id: o.id, numero: o.numero, nimi: o.nimi, sarja: o.sarja || '', seura: o.seura || '', ryhma: o.ryhma ?? null, tulostila: o.tulostila || '',
     aloitusasema: o.aloitusasema ?? null, peruttu: o.tila === 'PERUTTU', tuomari: !!o.tuomari,
     huom: o.huom || '', sporttiId: o.sportti_id || '', versio: o.versio, lahde: lahteet.get(o.id) || 'KASIN'
   };
@@ -221,7 +234,15 @@ export function luoApiVarasto() {
       const tulokset = [];
       let osoite = '';
       for (let i = 0; i < rivit.length; i += 40) {
-        const d = await pyynto('kitiLahetys', { runko: { id, kitiKilpailu, rivit: rivit.slice(i, i + 40) } });
+        let d;
+        try {
+          d = await pyynto('kitiLahetys', { runko: { id, kitiKilpailu, rivit: rivit.slice(i, i + 40) } });
+        } catch (e) {
+          // Aiemmat erät ovat jo Kitissä: palautetaan ne lähetettyinä ja loput lähettämättöminä, jotta uusi yritys
+          // lähettää vain puuttuvat eikä kirjoita samoja tuloksia kahdesti.
+          for (let j = i; j < rivit.length; j++) tulokset.push({ rivi: j + 1, ok: false, status: 0, virhe: `Ei lähetetty: ${e.message}`, lahettamatta: true });
+          return { tulokset, osoite, keskeytyi: e.message };
+        }
         osoite = d.osoite;
         tulokset.push(...(d.tulokset || []).map((t) => ({ ...t, rivi: t.rivi + i })));
       }
@@ -231,28 +252,28 @@ export function luoApiVarasto() {
     // ---------- mobiilikirjaus ----------
     // Toiminnot sovittu tietokantahaaran kanssa (db/API.md): palvelin allekirjoittaa koodit ja PIN-koodit
     // salaisuudella KIRJAUS_SALAISUUS, joten selain ei näe sitä.
-    mobiiliTila: (id) => pyynto('mobiiliTila', { kysely: { id } }).then((d) => ({
+    mobiiliTila: (id) => mobiiliPyynto('mobiiliTila', { kysely: { id } }).then((d) => ({
       laitteet: Object.fromEntries((d.laitteet || []).map((l) => [l.kohde, {
         laite: l.laite || '', nimi: l.nimi || '', otettu: l.otettu || '', sukupolvi: l.sukupolvi || 0, pinVirheet: l.pin_virheet || 0,
         paperilla: l.paperilla || '', kortteja: l.kortteja || 0, valmiita: l.valmiita || 0, viimeksi: l.viimeisin_tallennus || ''
       }])),
       nollattu: d.nollattu || ''
     })),
-    mobiiliKoodit: (id, kohteet) => pyynto('mobiiliKoodit', { kysely: { id, kohteet: kohteet.join(',') } })
+    mobiiliKoodit: (id, kohteet) => mobiiliPyynto('mobiiliKoodit', { kysely: { id, kohteet: kohteet.join(',') } })
       .then((d) => (d.koodit || []).map((k) => ({ kohde: k.kohde, linkki: k.url, voimassaAsti: k.voimassa_asti || '' }))),
-    vaihtoPinit: (id) => pyynto('vaihtoPinit', { kysely: { id } })
+    vaihtoPinit: (id) => mobiiliPyynto('vaihtoPinit', { kysely: { id } })
       .then((d) => (d.pinit || []).map((p) => ({ kohde: p.kohde, pin: p.pin, avattu: !!p.avattu }))),
     async tallennaPaperitila(id, kohde, paperilla) {
-      await pyynto('tallennaPaperitila', { runko: { id, kohde, paperilla: !!paperilla } });
+      await mobiiliPyynto('tallennaPaperitila', { runko: { id, kohde, paperilla: !!paperilla } });
       return (await this.mobiiliTila(id)).laitteet;
     },
     async tallennaPoistetutKiekot(id, arvo) {
-      const d = await pyynto('tallennaPoistetutKiekot', { runko: { id, arvo } });
+      const d = await mobiiliPyynto('tallennaPoistetutKiekot', { runko: { id, arvo } });
       const malli = await lataa(id);
       return { kilpailu: malli.kilpailu, muutetutKortit: d.muutetut_kortit || 0 };
     },
     async nollaaMobiili(id) {
-      await pyynto('nollaaMobiili', { runko: { id } });
+      await mobiiliPyynto('nollaaMobiili', { runko: { id } });
       const malli = await lataa(id);
       return { kilpailu: malli.kilpailu, mobiili: await this.mobiiliTila(id) };
     },
@@ -304,7 +325,14 @@ export function luoApiVarasto() {
       const nyky = new Map(malli.osallistujat.map((o) => [String(o.id), o.numero]));
       const vaihtuvat = jarjestys.filter((j) => nyky.get(String(j.id)) !== j.numero);
       if (vaihtuvat.length) await tallennaOsallistujat(id, vaihtuvat.map((j) => ({ id: j.id, numero: null })));
-      await tallennaOsallistujat(id, jarjestys.map(({ id: oid, numero, ryhma }) => ({ id: oid, numero, ryhma })));
+      try {
+        await tallennaOsallistujat(id, jarjestys.map(({ id: oid, numero, ryhma }) => ({ id: oid, numero, ryhma })));
+      } catch (e) {
+        // Toinen vaihe epäonnistui: palautetaan vanhat numerot, ettei kukaan jää ilman numeroa.
+        if (vaihtuvat.length) await tallennaOsallistujat(id, vaihtuvat.map((j) => ({ id: j.id, numero: nyky.get(String(j.id)) ?? null }))).catch(() => {});
+        await lataa(id).catch(() => {});
+        throw e;
+      }
       return (await lataa(id)).osallistujat;
     },
 

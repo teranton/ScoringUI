@@ -17,22 +17,34 @@ export function luoTulosjono(kilpailuId, { varasto, tallennus = globalThis.local
       return [];
     }
   };
+  let vainMuistissa = false;
   const kirjoita = (lista) => {
     try {
       tallennus?.setItem(avain, JSON.stringify(lista));
+      vainMuistissa = false;
     } catch {
       // ei tilaa: jono pysyy muistissa (jonossa-muuttuja)
+      vainMuistissa = true;
     }
   };
   let jonossa = lue();
+  // Sama kisa voi olla auki kahdessa välilehdessä: jono luetaan tallennuksesta ennen jokaista muutosta, jotta
+  // välilehti ei kirjoita toisen lisäämiä tuloksia yli. Uudelleenlähetys on turvallinen avainten ansiosta.
+  const synkkaa = () => {
+    if (tallennus && !vainMuistissa) jonossa = lue();
+  };
   let lahettaa = false;
   let laskuri = 0;
 
   return {
-    odottavat: () => jonossa.slice(),
+    odottavat: () => {
+      synkkaa();
+      return jonossa.slice();
+    },
 
     /** Lisää muutoksen. Saman solun aiempi lähettämätön muutos korvataan (viimeisin arvo voittaa). */
     lisaa({ osallistujaId, asemaNro, osumat, versio }) {
+      synkkaa();
       const solu = `${osallistujaId}:${asemaNro}`;
       const aiempi = jonossa.find((m) => `${m.osallistujaId}:${m.asemaNro}` === solu);
       jonossa = jonossa.filter((m) => m !== aiempi);
@@ -47,12 +59,14 @@ export function luoTulosjono(kilpailuId, { varasto, tallennus = globalThis.local
 
     /** Poistaa solun muutoksen jonosta (ristiriidan ratkaisu: hyväksytään toisen arvo). */
     poista(osallistujaId, asemaNro) {
+      synkkaa();
       jonossa = jonossa.filter((m) => !(m.osallistujaId === osallistujaId && m.asemaNro === asemaNro));
       kirjoita(jonossa);
     },
 
     /** Kirjoittaa ristiriitaisen solun uudelleen tietokannan nykyisen version päälle (oma arvo voittaa). */
     paivitaVersio(osallistujaId, asemaNro, versio) {
+      synkkaa();
       jonossa = jonossa.map((m) => (m.osallistujaId === osallistujaId && m.asemaNro === asemaNro ? { ...m, versio } : m));
       kirjoita(jonossa);
     },
@@ -62,6 +76,7 @@ export function luoTulosjono(kilpailuId, { varasto, tallennus = globalThis.local
      * Ristiriitaiset ja virheelliset jäävät jonoon, kunnes näkymä ratkaisee ne.
      */
     async laheta() {
+      if (!lahettaa) synkkaa();
       if (lahettaa || !jonossa.length) return { tallennetut: [], ristiriidat: [], virheet: [], verkkovirhe: false };
       lahettaa = true;
       const tulos = { tallennetut: [], ristiriidat: [], virheet: [], verkkovirhe: false };
@@ -91,6 +106,7 @@ export function luoTulosjono(kilpailuId, { varasto, tallennus = globalThis.local
             const m = muutokset.get(t.avain);
             return [`${m.osallistujaId}:${m.asemaNro}`, t.versio];
           }));
+          synkkaa();
           jonossa = jonossa.filter((m) => !valmiit.has(m.avain)).map((m) => {
             const v = uudetVersiot.get(`${m.osallistujaId}:${m.asemaNro}`);
             return v === undefined ? m : { ...m, versio: v };

@@ -13,6 +13,8 @@ export const KITI_OTSIKOT = [
   'result', 'tb-1', 'tb-2', 'result_code'
 ];
 const TULOSKOODIT = ['DNS', 'DNF', 'DQF'];
+// Tietokannan tulostila → Kitin tuloskoodi (tietokanta käyttää DSQ, Kiti DQF).
+const KITIN_KOODI = { DSQ: 'DQF', DQ: 'DQF' };
 const MAKS_OSIA = 8;
 
 function tyhjaRivi() {
@@ -49,7 +51,8 @@ export function kitiRivit(kisa) {
     rivi.category = sarja;
     rivi.organization = r.seura;
     rivi.result = r.tulos;
-    const koodi = String(r.tulostila || '').toUpperCase();
+    const tila = String(r.tulostila || '').trim().toUpperCase();
+    const koodi = KITIN_KOODI[tila] || tila;
     if (TULOSKOODIT.includes(koodi)) rivi.result_code = koodi;
     else if (ratkot) {
       rivi['tb-1'] = r.ratko1Arvo ?? '';
@@ -95,4 +98,9 @@ export function kitiCsv(rivit) {
 /** Tuomarikortin tila osallistujalle: onko voimassa oleva haulikon tuomarikortti. */
 export function tuomariOk(tila) {
   return tila?.tila === 'VOIMASSA';
+}
+
+/** Tarkistettu eikä korttia (vanhentunut, ei korttia, ei profiilia). Haun virhe ei ole tieto kortista. */
+export function eiKorttia(tila) {
+  return ['VANHENTUNUT', 'EI_KORTTIA', 'EI_PROFIILIA'].includes(tila?.tila);
 }

@@ -52,10 +52,24 @@ export default function Ryhmat({ varasto, kisa, setKisa }) {
     const lista = nykyinen.slice();
     const i = lista.findIndex((x) => x.id === valittu);
     const j = lista.findIndex((x) => x.id === o.id);
-    [lista[i], lista[j]] = [lista[j], lista[i]];
     setValittu(null);
-    if (esikatselu) setEsikatselu(lista);
-    else tallennaJarjestys(lista);
+    if (esikatselu) {
+      [lista[i], lista[j]] = [lista[j], lista[i]];
+      setEsikatselu(lista);
+      return undefined;
+    }
+    // Tallennetuissa ryhmissä vaihdetaan vain näiden kahden numerot ja ryhmät: muiden numerot ja ryhmät pysyvät
+    // (perutut tai aukot eivät siirrä ketään).
+    const a = lista[i];
+    const b = lista[j];
+    aja(async () => {
+      const osallistujat = await varasto.tallennaJarjestys(kisa.kilpailu.id, [
+        { id: a.id, numero: b.numero, ryhma: b.ryhma ?? null },
+        { id: b.id, numero: a.numero, ryhma: a.ryhma ?? null }
+      ]);
+      setKisa((x) => ({ ...x, osallistujat }));
+      setOk(`${a.nimi} ja ${b.nimi} vaihtoivat paikkaa.`);
+    });
     return undefined;
   };
 

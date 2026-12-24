@@ -4,7 +4,7 @@
 import { useMemo, useState } from 'react';
 import { BadgeCheck, Download, Send, ShieldAlert } from 'lucide-react';
 import { Button } from '../../components/ui/button';
-import { KITI_OTSIKOT, kitiCsv, kitiRivit, tuomariOk } from '../logiikka/kiti.js';
+import { KITI_OTSIKOT, eiKorttia, kitiCsv, kitiRivit, tuomariOk } from '../logiikka/kiti.js';
 import { Kentta, Merkki, Paneeli, Sivu, Viesti } from '../komponentit/Yhteiset.jsx';
 import { pieniKentta, thLuokka, tdLuokka, useToiminto } from '../komponentit/apu.js';
 
@@ -33,13 +33,18 @@ function Tuomarikortit({ varasto, kisa, setKisa }) {
     setIlmoitus('');
   });
   // Bib-tuomaroinnissa (Numerolaput ja tuomarointi) tuomaroiva ilman voimassa olevaa korttia merkitään ei-tuomaroivaksi.
-  const ilmanKorttia = tilat ? mukana.filter((o) => o.tuomari && !tuomariOk(tilat[String(o.sporttiId)])) : [];
+  // Vain tarkistetut: haun virhe tai puuttuva Sportti-ID ei tarkoita, ettei korttia ole.
+  const ilmanKorttia = tilat ? mukana.filter((o) => o.tuomari && o.sporttiId && eiKorttia(tilat[String(o.sporttiId)])) : [];
   const merkitse = () => aja(async () => {
     if (!window.confirm(`Merkitäänkö ${ilmanKorttia.length} ampujaa ei-tuomaroiviksi (ei voimassa olevaa haulikon tuomarikorttia)?`)) return;
-    const uudet = new Map();
-    for (const o of ilmanKorttia) uudet.set(o.id, await varasto.paivitaOsallistuja(kisa.kilpailu.id, { id: o.id, versio: o.versio, tuomari: false }));
-    setKisa((x) => ({ ...x, osallistujat: x.osallistujat.map((o) => uudet.get(o.id) || o) }));
-    setIlmoitus(`${uudet.size} ampujaa merkitty ei-tuomaroiviksi.`);
+    let n = 0;
+    for (const o of ilmanKorttia) {
+      const uusi = await varasto.paivitaOsallistuja(kisa.kilpailu.id, { id: o.id, versio: o.versio, tuomari: false });
+      // Jokainen tallennus heti näkymään: jos seuraava epäonnistuu, jo tallennetut eivät jää vanhalle versiolle.
+      setKisa((x) => ({ ...x, osallistujat: x.osallistujat.map((y) => (y.id === uusi.id ? uusi : y)) }));
+      n++;
+      setIlmoitus(`${n} ampujaa merkitty ei-tuomaroiviksi.`);
+    }
   });
 
   const naytettavat = mukana.filter((o) => {
@@ -98,11 +103,21 @@ function TuloksetKitiin({ varasto, kisa }) {
   const { kiireinen, virhe, aja } = useToiminto();
   const henkiloita = rivit.filter((r) => !r.team_name).length;
 
+  // Uusi yritys lähettää vain rivit, joita ei vielä lähetetty tai jotka Kiti hylkäsi; onnistuneita ei lähetetä toiste.
+  const uusinta = tulos && tulos.kilpailu === Number(kitiKilpailu) ? tulos.tulokset.filter((t) => !t.ok).map((t) => t.rivi) : null;
   const laheta = () => aja(async () => {
     const n = Number(kitiKilpailu);
     if (!Number.isInteger(n) || n <= 0) throw new Error('Anna Kitin kilpailun numero (positiivinen kokonaisluku).');
+    if (uusinta) {
+      if (!uusinta.length) throw new Error('Kaikki rivit on jo lähetetty tähän kilpailuun.');
+      if (!window.confirm(`Lähetetäänkö uudelleen ${uusinta.length} lähettämätöntä tai hylättyä riviä Kitin kilpailuun ${n}? Onnistuneita rivejä ei lähetetä toiste.`)) return;
+      const v = await varasto.kitiLahetys(kisa.kilpailu.id, n, uusinta.map((r) => rivit[r - 1]));
+      const uudet = new Map(v.tulokset.map((t) => [uusinta[t.rivi - 1], { ...t, rivi: uusinta[t.rivi - 1] }]));
+      setTulos({ ...tulos, osoite: v.osoite || tulos.osoite, keskeytyi: v.keskeytyi, tulokset: tulos.tulokset.map((t) => uudet.get(t.rivi) || t) });
+      return;
+    }
     if (!window.confirm(`Lähetetäänkö ${rivit.length} tulosriviä Kitin kilpailuun ${n}? Palvelin lähettää oletuksena Kitin testipalveluun, ellei tuotantoa ole otettu käyttöön. Tulokset jäävät Kitissä hyväksymättä ja piiloon, kunnes ne hyväksytään siellä.`)) return;
-    setTulos(await varasto.kitiLahetys(kisa.kilpailu.id, n, rivit));
+    setTulos({ ...(await varasto.kitiLahetys(kisa.kilpailu.id, n, rivit)), kilpailu: n });
   });
   const epaonnistuneet = tulos?.tulokset.filter((t) => !t.ok) || [];
   const rivinNimi = (nro) => {
@@ -131,12 +146,13 @@ function TuloksetKitiin({ varasto, kisa }) {
         <Kentta otsikko="Kitin kilpailun numero" ohje="Kilpailu luodaan ensin Kitissä.">
           <input className={`${pieniKentta} w-32`} inputMode="numeric" value={kitiKilpailu} onChange={(e) => setKitiKilpailu(e.target.value.replace(/\D/g, ''))} required />
         </Kentta>
-        <Button type="submit" disabled={kiireinen || !rivit.length}><Send className="h-4 w-4" aria-hidden /> {kiireinen ? 'Lähetetään…' : 'Lähetä Kitiin'}</Button>
+        <Button type="submit" disabled={kiireinen || !rivit.length}><Send className="h-4 w-4" aria-hidden /> {kiireinen ? 'Lähetetään…' : uusinta ? `Lähetä ${uusinta.length} puuttuvaa` : 'Lähetä Kitiin'}</Button>
       </form>
       {tulos ? (
         <div className="mt-3 space-y-2">
           <Viesti tyyppi={epaonnistuneet.length ? 'varoitus' : 'ok'}>
             {tulos.tulokset.length - epaonnistuneet.length} riviä lähetetty, {epaonnistuneet.length} epäonnistui{tulos.osoite ? ` (${tulos.osoite})` : ''}.
+            {tulos.keskeytyi ? ` Lähetys keskeytyi: ${tulos.keskeytyi}.` : ''}
           </Viesti>
           {epaonnistuneet.length ? (
             <ul className="max-h-60 overflow-auto text-xs">{epaonnistuneet.map((t) => <li key={t.rivi} className="border-t border-[hsl(var(--border))] py-1"><strong>{rivinNimi(t.rivi)}:</strong> {t.virhe}</li>)}</ul>

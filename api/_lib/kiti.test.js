@@ -21,7 +21,7 @@ function valekiti({ kirjautuu = true } = {}) {
     if (u.pathname === '/auth/login/') return vastaus(302, {}, kirjautuu ? ['sessionid=s1; HttpOnly', 'csrftoken=def'] : []);
     if (u.pathname === '/api/athletes/') {
       const sid = u.searchParams.get('search');
-      return vastaus(200, { results: sid === '999' ? [] : [{ id: Number(sid) + 1, sport_id: sid }] });
+      return vastaus(200, { results: sid === '999' ? [] : sid === '888' ? [{ id: 5, sport_id: '8881' }] : [{ id: Number(sid) + 1, sport_id: sid }] });
     }
     if (u.pathname.startsWith('/api/athletes/')) {
       const id = Number(u.pathname.split('/')[3]);
@@ -64,8 +64,8 @@ test('kiti: tuomarikortit ScoringLibin säännöillä', async () => {
   assert.equal(tuomarikortti([{ type: 'merit', value: 'Kivääri I-luokan tuomari' }]).tila, 'EI_KORTTIA');
   const k = valekiti();
   const istunto = await kirjaudu({ pohja: KITI_TUOTANTO, kayttaja: 'u', salasana: 'p' }, { hae: k.hae });
-  const t = await tuomarikortit(['100', '200', '300', '999', 'x'], istunto, { hae: k.hae, nyt: new Date('2027-01-01') });
-  assert.deepEqual(Object.fromEntries(Object.entries(t).map(([s, v]) => [s, v.tila])), { 100: 'VOIMASSA', 200: 'VANHENTUNUT', 300: 'EI_KORTTIA', 999: 'EI_PROFIILIA' });
+  const t = await tuomarikortit(['100', '200', '300', '999', '888', 'x'], istunto, { hae: k.hae, nyt: new Date('2027-01-01') });
+  assert.deepEqual(Object.fromEntries(Object.entries(t).map(([s, v]) => [s, v.tila])), { 100: 'VOIMASSA', 200: 'VANHENTUNUT', 300: 'EI_KORTTIA', 999: 'EI_PROFIILIA', 888: 'EI_PROFIILIA' });
   assert.equal(t[100].teksti, 'Tuomari: I (Haulikko)');
 });
 
