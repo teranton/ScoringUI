@@ -1,7 +1,7 @@
 // Keksityt rivit vanhojen taulukoiden muodoista (ei oikeita henkilötietoja).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { jasennaKilpailu, parsiAmpujat, parsiJoukkueet, paatteleLaji } from './jasenna.js';
+import { jasennaKilpailu, parsiAmpujat, parsiJoukkueet, paatteleLaji, paatteleAsemienPaivat } from './jasenna.js';
 import { tarkistaMalli, vertaaTietokantaan } from './tarkista.js';
 import { parsiRekisteri, valitseTuotavat, onTuotavaValilehti, haeTilannekuva, rajaaSarakkeet } from './lue.js';
 
@@ -79,7 +79,7 @@ test('kilpailu: asetukset uudesta ja vanhasta KISANSPEKSIT-mallista, asemat ja l
   assert.equal(uusi.kilpailu.asetukset.KILPAILUNSTATUS, 'FINISHED');
   assert.deepEqual(uusi.layoutit.map((l) => l.nimi), ['Pohjoinen', 'Etelä']);
   assert.deepEqual(uusi.asemat, [
-    { nro: 1, maks: 25, toiseksiParas: false }, { nro: 2, maks: 25, toiseksiParas: false }, { nro: 3, maks: 25, toiseksiParas: false }
+    { nro: 1, maks: 25, toiseksiParas: false, paiva: 1 }, { nro: 2, maks: 25, toiseksiParas: false, paiva: 1 }, { nro: 3, maks: 25, toiseksiParas: false, paiva: 1 }
   ]);
   assert.deepEqual(uusi.materiaalit, [{ tyyppi: 'OHJE', nimi: 'Kartta', osoite: 'https://example.invalid/kartta' }]);
   assert.equal(uusi.lahde.paavalilehti, 'OSALLISTUJAT+TULOKSET');
@@ -204,4 +204,17 @@ test('Suomisport Importista jää vain nimi ja Sportti-ID, ja ID liitetään osa
   const m = jasennaKilpailu(kuva({ 'OSALLISTUJAT+TULOKSET': paa, 'Suomisport Import': rajattu }));
   assert.equal(m.osallistujat[0].sporttiId, '111');
   assert.equal(m.osallistujat[1].sporttiId, undefined);
+});
+
+test('päivien rajat päätellään LA/SU-sarakkeista', () => {
+  const rivit = [
+    ['NRO', 'NIMI', 'SARJA', 'TULOS', 'La', 'Su', '1', '2', '3', '4', 'TULOS YHT.'],
+    ['1', 'A A', 'Y', '90', '47', '43', '23', '24', '20', '23', '90'],
+    ['2', 'B B', 'Y', '80', '40', '40', '20', '20', '20', '20', '80']
+  ];
+  const { ampujat } = parsiAmpujat(rivit);
+  assert.deepEqual(ampujat[0].paivat, { 1: 47, 2: 43 });
+  assert.deepEqual(paatteleAsemienPaivat(ampujat, 4), { 1: 1, 2: 1, 3: 2, 4: 2 });
+  ampujat[1].paivat[1] = 41;
+  assert.equal(paatteleAsemienPaivat(ampujat, 4), null);
 });

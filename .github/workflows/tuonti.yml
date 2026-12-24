@@ -69,7 +69,7 @@ jobs:
         run: |
           if [ -z "$DATABASE_URL" ]; then echo "::error::Salaisuus NEON_DATABASE_URL puuttuu"; exit 1; fi
           KISAT="${{ steps.valinnat.outputs.kisat }}"
-          if [ -f db/migroi.js ]; then node db/migroi.js; fi
+          node scripts/db/migroi.mjs
           node db/tuonti/aja.js kaikki ${KISAT:+--kisa "$KISAT"} --raportti raportti.md
       - name: Raportti
         if: always()

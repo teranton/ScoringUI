@@ -10,7 +10,7 @@
 //   tuonti/tarkista.js vertaa mallia siihen.
 // - Asetukset, asemat ja layoutit: KISANSPEKSIT. Joukkueet: NEW_Joukkue. Finaali: FINAALI. Aikataulu: Aikataulu*-välilehdet
 //   sellaisinaan (rivit), koska niiden muotoja on monta ja ScoringUI:n jäsentimet lukevat ne jo.
-import { parseAsemaSpeksitRows, puraRatkoArvo } from '../../src/utils/henkiloTulokset.js';
+import { parseAsemaSpeksitRows, puraRatkoArvo, tunnistaPaivaSarakkeet } from '../../src/utils/henkiloTulokset.js';
 import { avainOsumat } from '../../src/utils/kisaAsetukset.js';
 import { parsiFinaalit } from '../../src/utils/finaali.js';
 import { lueMobiiliKortit } from '../../src/utils/mobiiliKiekot.js';
@@ -140,6 +140,7 @@ export function parsiAmpujat(rivit, { lahde = '' } = {}) {
     .map((o, i) => (/^RATKO\d?$/.test(o) && asemienJalkeen(i) ? i : -1))
     .filter((i) => i !== -1);
   const finaali = normalisoitu.findIndex((o, i) => o === 'FINAALI' && asemienJalkeen(i));
+  const paivaSarakkeet = tunnistaPaivaSarakkeet(normalisoitu).filter(({ indeksi }) => ennenAsemia(indeksi));
 
   const ampujat = [];
   const varoitukset = [];
@@ -170,6 +171,10 @@ export function parsiAmpujat(rivit, { lahde = '' } = {}) {
     if (s.tuomari !== -1) ampuja.tuomarikortti = onTotta(rivi[s.tuomari]);
     if (raakaNimi.includes('\u200B')) ampuja.aloitustuomari = true;
     if (finaali !== -1) ampuja.finaali = asemaArvo(rivi[finaali]);
+    if (paivaSarakkeet.length) {
+      ampuja.paivat = {};
+      for (const { indeksi, numero } of paivaSarakkeet) ampuja.paivat[numero] = kokonaisluku(rivi[indeksi]);
+    }
     ampujat.push(ampuja);
   }
   return { ampujat, asemia: asemat.length, otsikkorivi: otsikko.indeksi + 1, varoitukset };
@@ -206,6 +211,33 @@ export function sporttiIdt(rivit) {
     idt.set(avain, idt.has(avain) && idt.get(avain) !== id ? null : id);
   }
   return idt;
+}
+
+// Päivien rajat asemina: pienin k, jolla jokaisen ampujan asemien 1..k summa on hänen päivän 1 tuloksensa (ja niin
+// edelleen). Palauttaa asemanumero → päivä tai null, jos päivätuloksia ei ole tai mikään jako ei täsmää kaikille.
+export function paatteleAsemienPaivat(ampujat, asemia) {
+  const mukana = ampujat.filter((a) => a.paivat && Object.values(a.paivat).some((x) => Number.isInteger(x) && x > 0));
+  if (!mukana.length || !asemia) return null;
+  const paivat = [...new Set(mukana.flatMap((a) => Object.keys(a.paivat).map(Number)))].sort((a, b) => a - b);
+  const osumat = (a, nro) => a.tulokset[nro]?.osumat ?? 0;
+  const paivaAsemalle = {};
+  let alku = 1;
+  for (const [j, paiva] of paivat.entries()) {
+    const viimeinen = j === paivat.length - 1;
+    let loppu = null;
+    for (let k = viimeinen ? asemia : alku; k <= asemia; k++) {
+      const sopii = mukana.every((a) => {
+        let summa = 0;
+        for (let n = alku; n <= k; n++) summa += osumat(a, n);
+        return summa === (a.paivat[paiva] ?? 0);
+      });
+      if (sopii) { loppu = k; break; }
+    }
+    if (loppu === null) return null;
+    for (let n = alku; n <= loppu; n++) paivaAsemalle[n] = paiva;
+    alku = loppu + 1;
+  }
+  return paivaAsemalle;
 }
 
 const onTuloksia = (ampujat) => ampujat.some((a) => Object.keys(a.tulokset).length > 0 || (a.tulos?.osumat ?? 0) > 0);
@@ -286,10 +318,15 @@ export function jasennaKilpailu(kuva) {
 
   // Asemat: tulossarakkeiden määrä, maksimit KISANSPEKSIT-taulukosta (ilman taulukkoa maksimi jää tyhjäksi).
   const asemia = osallistujaLahde?.asemia || 0;
+  const asemienPaivat = paatteleAsemienPaivat(osallistujaLahde?.ampujat || [], asemia);
+  if (osallistujaLahde?.ampujat.some((a) => a.paivat) && !asemienPaivat) {
+    varoitukset.push('Päivätulokset eivät jakaudu asemiin samalla tavalla kaikilla ampujilla: asemat merkitään päivälle 1');
+  }
   const asemat = Array.from({ length: asemia }, (_, i) => ({
     nro: i + 1,
     maks: asemaMaksimit[String(i + 1)] ?? null,
-    toiseksiParas: Boolean(asemaToiseksiParasKaytossa[String(i + 1)])
+    toiseksiParas: Boolean(asemaToiseksiParasKaytossa[String(i + 1)]),
+    paiva: asemienPaivat?.[i + 1] ?? 1
   }));
 
   const laji = paatteleLaji({ asetusArvot, rekisteri, nimet: [rekisteri.nimi, kuva.taulukko?.nimi] });

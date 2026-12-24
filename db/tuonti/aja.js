@@ -75,6 +75,7 @@ async function lataa(v, tulokset) {
     for (const t of tulokset) {
       try {
         t.lataus = await lataaKilpailu(yhteys, t.malli);
+        t.tarkistus.huomiot.push(...t.lataus.varoitukset);
         t.kanta = vertaaTietokantaan(t.malli, await lueTulokset(yhteys, t.lataus.kilpailuId));
       } catch (virhe) {
         t.lataus = { virhe: String(virhe.message || virhe) };

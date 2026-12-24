@@ -101,6 +101,13 @@ export function vertaaTietokantaan(malli, kannasta) {
   const kanta = new Map();
   for (const k of kannasta) kanta.set(avain(k), [...(kanta.get(avain(k)) || []), k]);
   let tasmaa = 0;
+  // Taulukon oma sija (Tulokset Y) vastaan ScoringUI:n laskenta (laskeTulokset): sama nimi ja sarja, yksiselitteinen.
+  const viiteSija = new Map();
+  for (const v of malli.viite || []) {
+    if (!Number.isInteger(v.sija)) continue;
+    viiteSija.set(avain(v), viiteSija.has(avain(v)) ? null : v.sija);
+  }
+  let sijatTasmaa = 0;
   for (const a of malli.osallistujat.filter(onTulos)) {
     const ehdokkaat = kanta.get(avain(a)) || [];
     const k = ehdokkaat.find((x) => x.numero === a.numero) || ehdokkaat[0];
@@ -112,10 +119,15 @@ export function vertaaTietokantaan(malli, kannasta) {
     }
     const summa = asemaSumma(a);
     if (summa !== null && k.tulos !== summa) eroavat.push(`tulos ${k.tulos} ≠ ${summa}`);
+    const sija = viiteSija.get(avain(a));
+    if (Number.isInteger(sija) && Number.isInteger(k.sija)) {
+      if (k.sija !== sija) eroavat.push(`sija ${k.sija} ≠ taulukon ${sija}`);
+      else sijatTasmaa++;
+    }
     if (eroavat.length) virheet.push({ tyyppi: 'kanta-ero', rivi: a.rivi, kuvaus: eroavat.join(', ') });
     else tasmaa++;
   }
-  return { ok: virheet.length === 0, tasmaa, virheet };
+  return { ok: virheet.length === 0, tasmaa, sijatTasmaa, virheet };
 }
 
 export { asemaSumma };

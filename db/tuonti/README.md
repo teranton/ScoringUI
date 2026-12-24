@@ -22,8 +22,22 @@ rows (matched by the sheet id), so a sheet fixed later can be imported again.
 - `tarkista` parses each snapshot (`jasenna.js`) into `<id>.malli.json` and compares it with the results tab
   (`tarkista.js`): each shooter's station sum against the total, scores against the station maximum, and every shooter of
   `Tulokset Y` against the main tab (name, class, total, each station).
-- `lataa` writes each model into the database in one transaction per competition and reads the results back for the same
-  comparison (`vertaaTietokantaan`).
+- `lataa` writes each model into the database in one transaction per competition (`lataa.js`: the old rows of the
+  same id or sheet id are deleted first) and reads it back with `lueKisa` + `laskeTulokset`, the code that builds the
+  public `Tulokset Y` from the database. Every shooter's stations and total, and the rank (`sija`) against the sheet's
+  own `Tulokset Y`, must match (`vertaaTietokantaan`).
+
+Mapping (`riveiksi` in `lataa.js`, schema in `db/migraatiot/001_perusrakenne.sql`): registry A → `kilpailu.id`, E →
+`sheet_id`, KISANSPEKSIT keys → `asetukset`; `RATAn_NIMI` → `layout` (Compak / FITASC also get a layout per result
+column, its day from the sheet's day columns); stations → `asema`; main-tab rows → `osallistuja` (`TUOMARIKORTTI` →
+`tuomari`, a `DNS` / `DNF` cell → `tulostila`, a repeated shooter number is left empty); scores → `tulos`; Sportti-ID →
+`henkilo` (shared across competitions); `NEW_Joukkue` → `joukkue` + `joukkue_jasen` (members by name); `FINAALI` →
+`finaali_ottelu`; `LOGO:` / `OHJE:` → `materiaali`.
+
+Not loaded yet: timetables (kept in the model as raw rows; old competitions' timetables matter little after the day)
+and mobile targets (`kiekot` in the model, for `kirjauskortti`). Day results of Sporting / ESP: the schema gives a station
+its day only through a layout, and the sheets don't say which stations belong to which layout, so their day 2 shows as day 1
+(reported per competition).
 
 The report (`raportti.js`) has registry ids, tab names, counts and sheet row numbers only, never names, because it goes
 to the Actions log and to a PR comment. The process exits with 1 when any competition has a difference.
