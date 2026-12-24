@@ -74,7 +74,7 @@ export async function lueKisa(kysy, tunnus, { yksityinen = false } = {}) {
             from ilmoittautuminen where kilpailu_id = $1 order by luotu, id`, [id]),
       kysy(`select s.osallistuja_id, s.saapunut, s.maksutapa, s.summa, s.maksutapa2, s.summa2, s.ennen, s.muokattu
             from saapuminen s join osallistuja o on o.id = s.osallistuja_id where o.kilpailu_id = $1`, [id]),
-      kysy(`select k.sahkoposti, k.nimi, j.rooli from kilpailu_jasen j join kayttaja k on k.id = j.kayttaja_id
+      kysy(`select k.sahkoposti, k.nimi, j.rooli, (k.kirjautunut is not null) as kirjautunut from kilpailu_jasen j join kayttaja k on k.id = j.kayttaja_id
             where j.kilpailu_id = $1 order by j.rooli, k.sahkoposti`, [id])
     ]);
     const sportti = new Map(henkilot.map((h) => [h.id, h.sportti_id]));

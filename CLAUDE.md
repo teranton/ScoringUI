@@ -117,6 +117,9 @@ timetables for competitions run on Google Sheets. Deployed on Vercel.
   ajettua ei muuteta; ajo Neoniin pushista, `.github/workflows/neon-migraatiot.yml`).
 - `api/hallinta.js` (järjestäjien API, `?toiminto=`), kirjautuminen Googlen ID-tokenilla → allekirjoitettu eväste
   (`api/_lib/hallintaIstunto.js`), roolit omistaja / toimisto / kirjuri + pääkäyttäjät.
+  Pääkäyttäjä hyväksyy järjestäjiä (`kayttaja.luontioikeus`, Järjestäjät-sivu), jotka luovat omia kisoja ja ovat niiden
+  omistajia ilman oikeuksia muihin kisoihin. Omistajan kutsulinkki (`src/hallinta/logiikka/kutsu.js`) ei anna oikeuksia:
+  jäsenyys on sähköpostilla, joten edelleen lähetetty linkki ei avaa kisaa muille.
 - Tulokset lasketaan koodissa (`src/tietokanta/tuloslaskenta.js`, master-pohjan kaavojen säännöt).
 - Julkinen puoli: `NEON_LUKU=1` → `api/rekisteri.js` ja `api/kisa.js` lukevat tietokannan kisat ja muodostavat välilehdet
   taulukon muodossa (`api/_lib/tietokantaValilehdet.js`), joten näkymät eivät muutu.

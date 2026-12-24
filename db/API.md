@@ -43,7 +43,7 @@ Skeema: `db/migraatiot/001_perusrakenne.sql` (kommentit taulujen kohdalla). Muut
   ilmoittautumiset: [{ id, lahde, nimi, sarja, seura, sportti_id, sahkoposti, puhelin, lisatiedot, tuomarikortti,
                        maksu_tarkistettava, varasija, siirretty, osallistuja_id, luotu }],
   saapumiset: [{ osallistuja_id, saapunut, maksutapa, summa, maksutapa2, summa2, ennen, muokattu }],
-  jasenet: [{ sahkoposti, nimi, rooli }]
+  jasenet: [{ sahkoposti, nimi, rooli, kirjautunut }]                // kirjautunut: true, kun tili on kirjautunut kerran (006)
 }
 ```
 
@@ -63,8 +63,9 @@ Säännöt ovat tiedoston alussa. Sama funktio muodostaa julkisen `Tulokset Y`:n
 ## Kirjautuminen
 
 1. Selain hakee Googlen ID-tokenin (Google Identity Services, `VITE_GOOGLE_CLIENT_ID`).
-2. `POST /api/hallinta?toiminto=kirjaudu` `{ idToken }` → `{ kayttaja: { sahkoposti, nimi, paakayttaja } }` ja eväste
-   `tt_hallinta` (HttpOnly, 12 h, polku `/api/hallinta`). Vain pääkäyttäjä tai jonkin kisan jäsen pääsee sisään (403).
+2. `POST /api/hallinta?toiminto=kirjaudu` `{ idToken }` → `{ kayttaja: { sahkoposti, nimi, paakayttaja, saaLuoda } }` ja eväste
+   `tt_hallinta` (HttpOnly, 12 h, polku `/api/hallinta`). Vain pääkäyttäjä, hyväksytty järjestäjä (`kayttaja.luontioikeus`)
+   tai jonkin kisan jäsen pääsee sisään (403). Kirjautuminen kirjaa ajan `kayttaja.kirjautunut`.
 3. `GET ?toiminto=istunto` → `{ kayttaja | null }`; `POST ?toiminto=kirjauduUlos`.
 
 Kaikki POST-pyynnöt: `Content-Type: application/json` ja otsake `X-Hallinta: 1` (muuten 403).
@@ -76,7 +77,12 @@ Kaikki POST-pyynnöt: `Content-Type: application/json` ja otsake `X-Hallinta: 1`
 | kirjuri | lukea kisan (ilman yksityisiä tietoja), `tallennaTulokset`, `tallennaRatkot` |
 | toimisto | kaiken kisan tiedoissa |
 | omistaja | lisäksi `tallennaJasenet` |
-| pääkäyttäjä | kaikki kisat, `luoKisa`, `tallennaSeurat` |
+| hyväksytty järjestäjä | `luoKisa` (luoja = omistaja). Ei mitään oikeutta muihin kisoihin; perutun luvan jälkeen omat kisat jäävät |
+| pääkäyttäjä | kaikki kisat, `luoKisa`, `tallennaSeurat`, `jarjestajat`, `tallennaJarjestaja` |
+
+Kutsu: Käyttöoikeudet-sivun linkki `hallinta.html#/kutsu/<kisa>/<sähköposti>` vain ohjaa kirjautumaan (Googlen
+`login_hint`) ja kertoo väärästä tilistä. Se ei anna oikeuksia: jäsenyys on `tallennaJasenet`-sähköpostilla, joten
+edelleen lähetetty linkki ei avaa kisaa muille. Erillistä kutsutaulua tai -tokenia ei ole.
 
 ## Toiminnot
 
@@ -90,7 +96,9 @@ Vastaus on aina JSON. Virhe: `{ error }` ja status 400 (arvo), 401 (ei kirjautun
 | `kisa` | GET | `id` | malli yllä |
 | `seurat` | GET | | `{ seurat: [{ id, nimi, lyhenne }] }` |
 | `loki` | GET | `id`, `ennen` (sivutus) | `{ loki: [{ id, taulu, avain, vanha, uusi, kayttaja, luotu }] }` (200 uusinta) |
-| `luoKisa` | POST | `{ nimi, tyyppi, alku, loppu, paikka, jarjestaja, piilotettu (oletus true), joukkuekisa, testi, asetukset, layoutit?, asemat? }` | `{ id }` (luoja = omistaja); rakenne samassa tapahtumassa kuin `tallennaRakenne` |
+| `jarjestajat` | GET | (pääkäyttäjä) | `{ jarjestajat: [{ sahkoposti, nimi, paakayttaja, luontioikeus, kirjautunut, omistaja }] }`: hyväksytyt järjestäjät ja pääkäyttäjät, `omistaja` = omistettujen kisojen määrä |
+| `tallennaJarjestaja` | POST | `{ sahkoposti, luontioikeus }` (pääkäyttäjä) | `{ jarjestaja }`: antaa tai perii luvan luoda kisoja; luo käyttäjärivin tarvittaessa |
+| `luoKisa` | POST | `{ nimi, tyyppi, alku, loppu, paikka, jarjestaja, piilotettu (oletus true), joukkuekisa, testi, asetukset, layoutit?, asemat? }` | `{ id }` (pääkäyttäjä tai hyväksytty järjestäjä; luoja = omistaja); rakenne samassa tapahtumassa kuin `tallennaRakenne` |
 | `tallennaKisa` | POST | `{ id, muutokset: { nimi?, tyyppi?, alku?, loppu?, paikka?, jarjestaja?, piilotettu?, joukkuekisa?, testi?, asetukset? } }` | `{ kilpailu }`; asetukset yhdistetään, `null` poistaa avaimen |
 | `tallennaRakenne` | POST | `{ id, layoutit: [...], asemat: [...] }` | korvaa kaikki; tulokset säilyvät sarakkeen numerolla |
 | `tallennaOsallistujat` | POST | `{ id, rivit: [{ id?, versio?, numero, nimi, sarja, seura, ryhma, aloitusasema, tila, tulostila, tuomari, ratko1, ratko2, huom, sportti_id }], poista: [id] }` | `{ osallistujat, ristiriidat: [{ id, nykyinen }], poistetut }`. Ilman id:tä = uusi. Annetut kentät muuttuvat, muut eivät. Väärä `versio` → ristiriita, rivi jää tallentamatta. Numero on yksilöllinen vasta tapahtuman lopussa, joten numeroiden vaihto tai arvonta yhdessä erässä toimii; `poista` ajetaan ennen muutoksia. Ampujaa, jolla on tuloksia, ei poisteta (409, `tuloksellisia`) ilman `pakota: true`. Palautetuissa riveissä on `sportti_id` |

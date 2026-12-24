@@ -99,10 +99,19 @@ async function kirjaa(db, { kilpailuId, taulu, avain, vanha = null, uusi = null,
 // ---------- käyttäjä ja oikeudet ----------
 
 async function kayttajaSahkopostilla(sahkoposti) {
-  const [rivi] = await kysy('select id, sahkoposti, nimi, paakayttaja from kayttaja where sahkoposti = $1', [sahkoposti]);
+  const [rivi] = await kysy('select id, sahkoposti, nimi, paakayttaja, luontioikeus from kayttaja where sahkoposti = $1', [sahkoposti]);
   if (!rivi) return null;
-  return { ...rivi, paakayttaja: rivi.paakayttaja || paakayttajatYmparistosta().has(rivi.sahkoposti) };
+  const paakayttaja = rivi.paakayttaja || paakayttajatYmparistosta().has(rivi.sahkoposti);
+  // Luontioikeus (006): pääkäyttäjän hyväksymä järjestäjä luo omia kisoja. Se ei anna mitään oikeutta muihin kisoihin.
+  return { ...rivi, paakayttaja, saaLuoda: paakayttaja || rivi.luontioikeus };
 }
+
+const istunnonTiedot = (k) => ({ sahkoposti: k.sahkoposti, nimi: k.nimi, paakayttaja: k.paakayttaja, saaLuoda: k.saaLuoda });
+const sahkopostiArvo = (arvo) => {
+  const s = String(arvo || '').trim().toLowerCase();
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(s) || s.length > 200) throw new Virhe(400, `sähköposti: ${arvo}`);
+  return s;
+};
 
 async function istunnonKayttaja(req) {
   const sahkoposti = tarkistaIstunto(lueEvaste(req));
@@ -207,7 +216,24 @@ async function kisanSporttiIdt(kilpailuId) {
 
 const lukuToiminnot = {
   async istunto({ kayttaja }) {
-    return { kayttaja: kayttaja && { sahkoposti: kayttaja.sahkoposti, nimi: kayttaja.nimi, paakayttaja: kayttaja.paakayttaja } };
+    return { kayttaja: kayttaja && istunnonTiedot(kayttaja) };
+  },
+
+  // Hyväksytyt järjestäjät (luontioikeus) ja pääkäyttäjät: vain pääkäyttäjä.
+  async jarjestajat({ kayttaja }) {
+    if (!kayttaja.paakayttaja) throw new Virhe(403, 'Vain pääkäyttäjä näkee järjestäjät');
+    const ymparisto = [...paakayttajatYmparistosta()];
+    const rivit = await kysy(`select k.sahkoposti, k.nimi, k.paakayttaja, k.luontioikeus, k.kirjautunut,
+        (select count(*)::int from kilpailu_jasen j where j.kayttaja_id = k.id and j.rooli = 'omistaja') as omistaja
+      from kayttaja k where k.luontioikeus or k.paakayttaja or k.sahkoposti = any($1::text[]) order by k.sahkoposti`, [ymparisto]);
+    const loydetyt = new Set(rivit.map((r) => r.sahkoposti));
+    const puuttuvat = ymparisto.filter((s) => !loydetyt.has(s))
+      .map((s) => ({ sahkoposti: s, nimi: null, paakayttaja: true, luontioikeus: false, kirjautunut: null, omistaja: 0 }));
+    return {
+      jarjestajat: [...rivit, ...puuttuvat]
+        .map((r) => ({ ...r, paakayttaja: r.paakayttaja || ymparisto.includes(r.sahkoposti) }))
+        .sort((a, b) => a.sahkoposti.localeCompare(b.sahkoposti))
+    };
   },
 
   async kisat({ kayttaja }) {
@@ -403,8 +429,9 @@ const kirjoitusToiminnot = {
     return { ok: true };
   },
 
+  // Pääkäyttäjä tai hyväksytty järjestäjä (luontioikeus); luoja on uuden kisan omistaja.
   async luoKisa({ kayttaja, runko }) {
-    if (!kayttaja.paakayttaja) throw new Virhe(403, 'Vain pääkäyttäjä luo kisoja');
+    if (!kayttaja.saaLuoda) throw new Virhe(403, 'Kisan luonti vaatii pääkäyttäjän hyväksynnän');
     const tyyppi = String(runko.tyyppi || '').toUpperCase();
     if (!TYYPIT.includes(tyyppi)) throw new Virhe(400, `tyyppi: ${TYYPIT.join(', ')}`);
     const nimi = teksti(runko.nimi, 200);
@@ -759,8 +786,7 @@ const kirjoitusToiminnot = {
   async tallennaJasenet({ kayttaja, runko }) {
     const { kilpailuId } = await vaadiRooli(kayttaja, runko.id, 'omistaja');
     const jasenet = lista(runko.jasenet, 'jasenet').map((j) => {
-      const sahkoposti = String(j.sahkoposti || '').trim().toLowerCase();
-      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(sahkoposti)) throw new Virhe(400, `sähköposti: ${j.sahkoposti}`);
+      const sahkoposti = sahkopostiArvo(j.sahkoposti);
       if (!ROOLIEN_TASO[j.rooli]) throw new Virhe(400, 'rooli: omistaja, toimisto tai kirjuri');
       return { sahkoposti, rooli: j.rooli };
     });
@@ -871,6 +897,24 @@ const kirjoitusToiminnot = {
       if (e instanceof KitiVirhe) throw new Virhe(e.status, e.message);
       throw e;
     }
+  },
+
+  // Pääkäyttäjä hyväksyy järjestäjän luomaan omia kisoja tai perii luvan. Perutun luvan jälkeen jo luodut kisat
+  // jäävät hänelle (omistajuus on kisan jäsenyys), mutta uusia hän ei luo.
+  async tallennaJarjestaja({ kayttaja, runko }) {
+    if (!kayttaja.paakayttaja) throw new Virhe(403, 'Vain pääkäyttäjä hyväksyy järjestäjiä');
+    const sahkoposti = sahkopostiArvo(runko.sahkoposti);
+    const luontioikeus = totuus(runko.luontioikeus);
+    const jarjestaja = await transaktio(async (db) => {
+      const { rows: [vanha] } = await db.query('select luontioikeus from kayttaja where sahkoposti = $1 for update', [sahkoposti]);
+      const { rows: [rivi] } = await db.query(`insert into kayttaja (sahkoposti, luontioikeus) values ($1, $2)
+        on conflict (sahkoposti) do update set luontioikeus = excluded.luontioikeus
+        returning sahkoposti, nimi, paakayttaja, luontioikeus, kirjautunut`, [sahkoposti, luontioikeus]);
+      await kirjaa(db, { kilpailuId: null, taulu: 'kayttaja', avain: { sahkoposti }, vanha: vanha ? { luontioikeus: vanha.luontioikeus } : null,
+        uusi: { luontioikeus }, kayttaja: kayttaja.sahkoposti });
+      return rivi;
+    });
+    return { jarjestaja: { ...jarjestaja, paakayttaja: jarjestaja.paakayttaja || paakayttajatYmparistosta().has(sahkoposti) } };
   },
 
   async tallennaSeurat({ kayttaja, runko }) {
@@ -1004,9 +1048,11 @@ export function luoKasittelija({ tarkistaToken = tarkistaGoogleToken, tuoSlides 
           on conflict (sahkoposti) do update set nimi = coalesce(excluded.nimi, kayttaja.nimi) returning id`, [tiedot.sahkoposti, tiedot.nimi]);
         const kayttaja = await kayttajaSahkopostilla(tiedot.sahkoposti);
         const [jasen] = await kysy('select 1 from kilpailu_jasen where kayttaja_id = $1 limit 1', [rivi.id]);
-        if (!kayttaja.paakayttaja && !jasen) throw new Virhe(403, `${tiedot.sahkoposti} ei ole minkään kisan järjestäjä`);
+        if (!kayttaja.saaLuoda && !jasen) throw new Virhe(403, `${tiedot.sahkoposti} ei ole minkään kisan järjestäjä`);
+        // Omistaja näkee Käyttöoikeudet-sivulla, onko kutsuttu jo kirjautunut.
+        await kysy('update kayttaja set kirjautunut = now() where id = $1', [rivi.id]);
         asetaIstuntoEvaste(req, res, luoIstunto(kayttaja.sahkoposti));
-        return lahetaJson(res, 200, { kayttaja: { sahkoposti: kayttaja.sahkoposti, nimi: kayttaja.nimi, paakayttaja: kayttaja.paakayttaja } });
+        return lahetaJson(res, 200, { kayttaja: istunnonTiedot(kayttaja) });
       }
 
       const fn = kirjoitusToiminnot[toiminto];
