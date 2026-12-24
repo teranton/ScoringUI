@@ -6,6 +6,7 @@
 // Maksut, lomakevastaukset, KITI-välilehdet, MOBIILI_LOKI ja laitteiden tunnukset), jätetään hakematta.
 import { REKISTERI_SHEET_ID } from '../../api/_lib/sheetAllowlist.js';
 import { siisti, normalisoiOtsikko } from './taulukko.js';
+import { julkisetSarakkeet } from '../../api/_lib/sheetsData.js';
 import { tulkitseRekisterinTotuusarvo, onkoRankingTyyppi, onkoTestiTyyppi } from '../../src/utils/kilpailurekisteri.js';
 
 export const TUOTAVAT_VALILEHDET = [
@@ -14,17 +15,20 @@ export const TUOTAVAT_VALILEHDET = [
   /^tulokset y$/i, /^lopputulokset$/i, /^tulokset$/i, /^tulokset y\s*\(open\)$/i, /^tulokset_y\s*\(open\)$/i,
   /^new_joukkue$/i, /^finaali$/i, /^ryhmäjako$/i,
   /^aikataulu( (la|su|sa))?$/i,
-  /^mobiili rata \d{1,3}$/i, /^mobiili layout \d{1,2}$/i
+  /^mobiili rata \d{1,3}$/i, /^mobiili layout \d{1,2}$/i, /^mobiili_laitteet$/i, /^mobiili_ryhmat$/i
 ];
 
 // Suomisport Import haetaan vain Sportti-ID:n takia (henkilo.sportti_id): tilannekuvaan jäävät vain nimi ja Sportti-ID,
 // muut sarakkeet (huomautukset, lisätiedot, tuomarikortti, yhteystiedot) poistetaan heti haun jälkeen.
 const SPORTTI_VALILEHTI = /^suomisport import$/i;
+const MOBIILI_HALTIJAT = /^mobiili_(laitteet|ryhmat)$/i;
 const SPORTTI_SARAKKEET = new Set(['SPORTTIID', 'NIMI']);
 
 export const onTuotavaValilehti = (nimi) => [...TUOTAVAT_VALILEHDET, SPORTTI_VALILEHTI].some((m) => m.test(String(nimi || '').trim()));
 
 export function rajaaSarakkeet(nimi, rivit) {
+  // Laitteiden ja ryhmien haltijat: vain julkiset sarakkeet (ei laitetunnuksia eikä luovutusmerkintöjä), kuten api/kisa.js.
+  if (MOBIILI_HALTIJAT.test(String(nimi || '').trim())) return julkisetSarakkeet(nimi, rivit || []);
   if (!SPORTTI_VALILEHTI.test(String(nimi || '').trim()) || !rivit?.length) return rivit;
   const pidettavat = (rivit[0] || []).map((o, i) => (SPORTTI_SARAKKEET.has(normalisoiOtsikko(o)) ? i : -1)).filter((i) => i !== -1);
   return rivit.map((r) => pidettavat.map((i) => r?.[i] ?? ''));

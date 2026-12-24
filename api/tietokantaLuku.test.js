@@ -1,5 +1,6 @@
 // Julkiset sivut tietokannasta: api/kisa.js ja api/rekisteri.js antavat tietokannan kisan samassa muodossa kuin
 // taulukon välilehdet, ja ScoringUI:n omat parserit lukevat ne.
+import { tunnistaRataSarakkeet } from '../src/utils/aikatauluRadat.js';
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { TESTIKANTA, alustaTestikanta } from '../db/testit/testikanta.js';
@@ -82,7 +83,9 @@ test('kisa tietokannasta: välilehdet toimivat UI:n parsereilla', { skip: ohita 
   assert.deepEqual(ilmo.slice(1).map((r) => r[3]), ['Böök Bea', 'Aalto Aki']);
 
   const aikataulu = parseCsvRows(csvByName['Aikataulu La']);
-  assert.equal(aikataulu[1][2], 'Rata A');
+  // Ratarivi kuten ScoringLib ("RATA N nimi"), jotta UI:n ruudukko tunnistaa radan.
+  assert.equal(aikataulu[1][2], 'RATA 1 Rata A');
+  assert.deepEqual(tunnistaRataSarakkeet(aikataulu).map((k) => k.label), ['1 RATA A']);
   assert.deepEqual(aikataulu[2], ['9.00', '1', 'Aalto Aki\u200B']);
 });
 

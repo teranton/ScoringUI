@@ -81,7 +81,12 @@ function compakAikataulu(kisa, paiva) {
     .sort((a, b) => a.jarjestys - b.jarjestys)
     .map((r) => [aikaTeksti(r.aika), r.tauko ? '' : tyhja(r.numero), r.tauko ? (r.teksti || 'TAUKO') : `${r.nimi || ''}${r.tuomari ? '\u200B' : ''}`]));
   const pituus = Math.max(0, ...sarakkeet.map((s) => s.length));
-  const rivit = [[`AIKATAULU | ${kisa.kilpailu.nimi}`], radat.flatMap((nro) => ['', '', layoutNimi.get(nro) || `Rata ${nro}`]), []];
+  // Ratarivi kuten ScoringLibin TimetableTauko.js ("RATA 5 Nimi"): ScoringUI tunnistaa radan numerosta (aikatauluRadat.js).
+  const otsikko = (nro) => {
+    const nimi = String(layoutNimi.get(nro) || '').trim();
+    return /^(rata|lane)\s*\d/i.test(nimi) ? nimi : `RATA ${nro}${nimi ? ` ${nimi}` : ''}`;
+  };
+  const rivit = [[`AIKATAULU | ${kisa.kilpailu.nimi}`], radat.flatMap((nro) => ['', '', otsikko(nro)]), []];
   for (let i = 0; i < pituus; i++) rivit.push(sarakkeet.flatMap((s) => s[i] || ['', '', '']));
   return csv(rivit);
 }

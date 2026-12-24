@@ -2,6 +2,8 @@
 // tietokannan tulokset vastaan malli (db/tuonti/lataa.js antaa ne samassa muodossa).
 // Raportissa on vain rivinumerot ja lukuja, ei nimiä, koska se kirjoitetaan Actionin lokiin ja PR-kommenttiin.
 import { nimiAvain } from './taulukko.js';
+import { parsiAikataulut } from './aikataulu.js';
+import { parseCsvRows } from '../../src/utils/csv.js';
 
 const osumat = (arvo) => (arvo && Number.isInteger(arvo.osumat) ? arvo.osumat : null);
 
@@ -138,3 +140,26 @@ export function vertaaTietokantaan(malli, kannasta) {
 }
 
 export { asemaSumma };
+
+// Aikataulu: taulukosta jäsennetyt rivit (malli.aikataulu) vastaan tietokannasta muodostetut välilehdet jäsennettynä
+// samalla jäsentimellä. Järjestysnumeroa ei verrata; ero raportoidaan päivänä ja layoutina ilman nimiä.
+export function vertaaAikatauluun(malli, kannasta) {
+  const avain = (r) => [r.paiva, r.layout_nro, r.aika || '', r.numero ?? '', nimiAvain(r.nimi || ''), r.ryhma ?? '',
+    r.aloitusasema ?? '', r.tauko ? r.teksti || 'TAUKO' : ''].join('|');
+  const laske = (rivit) => rivit.reduce((m, r) => m.set(avain(r), (m.get(avain(r)) || 0) + 1), new Map());
+  const taulukko = laske(malli.aikataulu || []);
+  const tabit = Object.entries(kannasta.aikataulut || {}).map(([nimi, csv]) => ({ nimi, rivit: parseCsvRows(csv) }));
+  const kanta = laske(parsiAikataulut(tabit, { alku: malli.kilpailu.alku, layoutit: malli.layoutit }).rivit);
+  const virheet = [];
+  for (const k of new Set([...taulukko.keys(), ...kanta.keys()])) {
+    const ero = (taulukko.get(k) || 0) - (kanta.get(k) || 0);
+    if (!ero) continue;
+    const [paiva, layout] = k.split('|');
+    virheet.push({ tyyppi: 'aikataulu', rivi: null, kuvaus: `päivä ${paiva}, layout ${layout}: ${ero > 0 ? 'puuttuu tietokannasta' : 'ylimääräinen tietokannassa'}` });
+  }
+  const mobiili = (malli.mobiili || []).length;
+  if (kannasta.mobiili !== mobiili) {
+    virheet.push({ tyyppi: 'mobiili', rivi: null, kuvaus: `mobiilivälilehtiä ${kannasta.mobiili}, taulukossa ${mobiili}` });
+  }
+  return { ok: virheet.length === 0, rivit: (malli.aikataulu || []).length, mobiili, virheet };
+}

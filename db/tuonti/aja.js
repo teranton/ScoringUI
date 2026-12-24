@@ -11,7 +11,7 @@ import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { haeRekisteri, haeTilannekuva, luoGooglePyynto, valitseTuotavat } from './lue.js';
 import { jasennaKilpailu } from './jasenna.js';
-import { tarkistaMalli, vertaaTietokantaan } from './tarkista.js';
+import { tarkistaMalli, vertaaTietokantaan, vertaaAikatauluun } from './tarkista.js';
 import { muodostaRaportti } from './raportti.js';
 
 function valinnat(argv) {
@@ -75,7 +75,7 @@ async function tarkista(v) {
 
 async function lataa(v, tulokset) {
   if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL puuttuu');
-  const { lataaKilpailu, lueTulokset, avaaYhteys } = await import('./lataa.js');
+  const { lataaKilpailu, lueTulokset, lueAikataulut, avaaYhteys } = await import('./lataa.js');
   const yhteys = await avaaYhteys(process.env.DATABASE_URL);
   try {
     for (const t of tulokset) {
@@ -83,6 +83,11 @@ async function lataa(v, tulokset) {
         t.lataus = await lataaKilpailu(yhteys, t.malli);
         t.tarkistus.huomiot.push(...t.lataus.varoitukset);
         t.kanta = vertaaTietokantaan(t.malli, await lueTulokset(yhteys, t.lataus.kilpailuId));
+        t.kanta.aikataulu = vertaaAikatauluun(t.malli, await lueAikataulut(yhteys, t.lataus.kilpailuId));
+        if (!t.kanta.aikataulu.ok) {
+          t.kanta.ok = false;
+          t.kanta.virheet.push(...t.kanta.aikataulu.virheet);
+        }
       } catch (virhe) {
         t.lataus = { virhe: String(virhe.message || virhe) };
       }

@@ -166,9 +166,12 @@ test('rekisteri ja valinta: ranking, testi ja tulevat jätetään pois', () => {
 });
 
 test('henkilötietovälilehtiä ei haeta', () => {
-  for (const nimi of ['Maksut', 'KITI_DATA', 'Vastauksista 1', 'MOBIILI_LOKI', 'MOBIILI_LAITTEET', 'SAAPUMISET', 'ILMOITTAUTUMISET']) {
+  for (const nimi of ['Maksut', 'KITI_DATA', 'Vastauksista 1', 'MOBIILI_LOKI', 'SAAPUMISET', 'ILMOITTAUTUMISET']) {
     assert.equal(onTuotavaValilehti(nimi), false, nimi);
   }
+  // Laitteiden haltijoista jäävät vain julkiset sarakkeet (Radat live, kiekkonäkymä).
+  assert.equal(onTuotavaValilehti('MOBIILI_LAITTEET'), true);
+  assert.deepEqual(rajaaSarakkeet('MOBIILI_LAITTEET', [['RATA', 'LAITE', 'LINJA'], ['1', 'laite-x', '1,2']]), [['RATA', 'LINJA'], ['1', '1,2']]);
   for (const nimi of ['OSALLISTUJAT+TULOKSET', 'Osallistujat+Tulokset', 'Tulokset Y', 'KISANSPEKSIT', 'Aikataulu La', 'MOBIILI Rata 2', 'LOPPUTULOKSET']) {
     assert.equal(onTuotavaValilehti(nimi), true, nimi);
   }
@@ -298,4 +301,6 @@ test('sijakaava päätellään tyhjän ratkon sijasta', async () => {
   assert.equal(sijakaava([rivi(27, 24), rivi(28, 22), rivi(27, null)]), 'COUNTIFS');
   assert.equal(sijakaava([rivi(59, 22), rivi(60, 0), rivi(60, null)]), 'RANK');
   assert.equal(sijakaava([rivi(1, null), rivi(1, null)]), null);
+  // Yleissija: pari voi olla eri sarjoista (Compak SM 2025: Y56 ratkolla, Y ilman).
+  assert.equal(sijakaava([rivi(1, null), { ...rivi(27, 24), sarja: 'Y56' }, rivi(27, null)]), 'COUNTIFS');
 });

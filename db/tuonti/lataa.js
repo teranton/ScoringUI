@@ -4,6 +4,7 @@
 import pg from 'pg';
 import { lueKisa } from '../../api/_lib/kisaMalli.js';
 import { laskeTulokset } from '../../src/tietokanta/tuloslaskenta.js';
+import { kisanValilehdet } from '../../api/_lib/tietokantaValilehdet.js';
 import { kokonaisluku, nimiAvain, siisti } from './taulukko.js';
 
 export async function avaaYhteys(url) {
@@ -150,12 +151,35 @@ export function riveiksi(malli) {
     .filter((m) => m.nimi && /^https?:\/\//i.test(m.osoite))
     .map((m, i) => ({ tyyppi: m.tyyppi, nimi: m.nimi, url: m.osoite, jarjestys: i }));
 
-  return { rivit: { kilpailu, layoutit, asemat, osallistujat, joukkueet, finaali, materiaalit }, varoitukset };
+  // Aikataulu: ampujan rivi liitetään osallistujaan numerolla (vapaa paikka ja tauko jäävät ilman).
+  const numerolla = new Map(osallistujat.map((o, i) => [o.numero, i]).filter(([n]) => n !== null));
+  const aikataulu = (malli.aikataulu || []).map((a) => ({
+    paiva: a.paiva || 1,
+    layout_nro: Number.isInteger(a.layout_nro) ? a.layout_nro : null,
+    jarjestys: a.jarjestys,
+    aika: a.aika || null,
+    numero: Number.isInteger(a.numero) ? a.numero : null,
+    nimi: a.nimi || null,
+    ryhma: Number.isInteger(a.ryhma) ? a.ryhma : null,
+    aloitusasema: Number.isInteger(a.aloitusasema) ? a.aloitusasema : null,
+    tauko: Boolean(a.tauko),
+    tuomari: Boolean(a.tuomari),
+    teksti: a.teksti || null,
+    indeksi: Number.isInteger(a.numero) && a.nimi && !/^\d+$/.test(a.nimi) && numerolla.has(a.numero) ? numerolla.get(a.numero) : null
+  }));
+  const mobiili = (malli.mobiili || []).map((m, i) => ({
+    nimi: m.nimi,
+    tab_id: i + 1,
+    sarakkeita: Math.max(0, ...m.rivit.map((r) => (r || []).length)) || null,
+    rivit: m.rivit
+  }));
+
+  return { rivit: { kilpailu, layoutit, asemat, osallistujat, joukkueet, finaali, materiaalit, aikataulu, mobiili }, varoitukset };
 }
 
 // Taulut, jotka tuonti kirjoittaa ja toistossa korvaa (osallistujan mukana poistuvat tulokset, joukkueiden jäsenet ja
 // saapumiset). kilpailu_jasen ja muutosloki jäävät.
-const TUODUT_TAULUT = ['finaali_ottelu', 'materiaali', 'aikataulu_rivi', 'joukkue', 'osallistuja', 'asema', 'layout'];
+const TUODUT_TAULUT = ['kirjaus_valilehti', 'finaali_ottelu', 'materiaali', 'aikataulu_rivi', 'joukkue', 'osallistuja', 'asema', 'layout'];
 
 async function lisaa(asiakas, taulu, rivi, palauta = null) {
   const sarakkeet = Object.keys(rivi);
@@ -242,6 +266,12 @@ export async function lataaKilpailu(asiakas, malli) {
       });
     }
     for (const m of r.materiaalit) await lisaa(asiakas, 'materiaali', { kilpailu_id: r.kilpailu.id, ...m });
+    await lisaaMonta(asiakas, 'aikataulu_rivi',
+      ['kilpailu_id', 'paiva', 'layout_nro', 'jarjestys', 'aika', 'osallistuja_id', 'numero', 'nimi', 'ryhma', 'aloitusasema', 'tauko', 'tuomari', 'teksti'],
+      r.aikataulu.map(({ indeksi, ...a }) => ({ kilpailu_id: r.kilpailu.id, ...a, osallistuja_id: indeksi === null ? null : idt[indeksi] })));
+    for (const m of r.mobiili) {
+      await lisaa(asiakas, 'kirjaus_valilehti', { kilpailu_id: r.kilpailu.id, nimi: m.nimi, tab_id: m.tab_id, sarakkeita: m.sarakkeita, rivit: JSON.stringify(m.rivit) });
+    }
     await asiakas.query('commit');
   } catch (virhe) {
     await asiakas.query('rollback').catch(() => {});
@@ -272,4 +302,18 @@ export async function lueTulokset(asiakas, kilpailuId) {
     paivat: h.paivat,
     tulokset: Object.fromEntries(sarakkeet.map((nro, i) => [nro, h.asemat[i]]).filter(([, v]) => v !== null))
   }));
+}
+
+// Tietokannasta muodostetut aikataulut (kuten julkinen API) ja tallennettujen mobiilivälilehtien määrä vertailua varten.
+export async function lueAikataulut(asiakas, kilpailuId) {
+  let jono = Promise.resolve();
+  const kysy = (sql, parametrit) => {
+    const tulos = jono.then(() => asiakas.query(sql, parametrit)).then((r) => r.rows);
+    jono = tulos.catch(() => {});
+    return tulos;
+  };
+  const malli = await lueKisa(kysy, kilpailuId);
+  const { csvByName } = kisanValilehdet(malli, ['Aikataulu', 'Aikataulu La', 'Aikataulu Su']);
+  const [{ n }] = await kysy('select count(*)::int as n from kirjaus_valilehti where kilpailu_id = $1', [kilpailuId]);
+  return { aikataulut: csvByName, mobiili: n };
 }

@@ -15,7 +15,8 @@ import { avainOsumat } from '../../src/utils/kisaAsetukset.js';
 import { parsiFinaalit } from '../../src/utils/finaali.js';
 import { extractMaterialGuidesFromRows, extractSponsorLogosFromRows } from '../../src/utils/materials.js';
 import { lueMobiiliKortit } from '../../src/utils/mobiiliKiekot.js';
-import { rivitCsvksi, kanoninenValilehti } from '../../api/_lib/sheetsData.js';
+import { rivitCsvksi, kanoninenValilehti, julkisetSarakkeet, onMobiiliValilehti } from '../../api/_lib/sheetsData.js';
+import { parsiAikataulut } from './aikataulu.js';
 import {
   siisti, kokonaisluku, etsiValilehti, etsiTulosOtsikko, sarake, asemaSarakkeet, normalisoiOtsikko, nimiAvain
 } from './taulukko.js';
@@ -256,16 +257,28 @@ export function paatteleAsemienPaivat(ampujat, asemia) {
 }
 
 // Tulosvälilehden sijakaava sijoista: vanha pohja (COUNTIFS) ei vertaa tyhjää ratkoa, nykyinen (RANK) pitää sitä nollana.
-// Ratkaisee pari samassa sarjassa ja tuloksessa, jossa toisella on ratko > 0 ja toisella tyhjä: jos tyhjä ei ole
+// Ratkaisee pari samassa tuloksessa (sarjan sisäisessä sijoituksessa samassa sarjassa), jossa toisella on ratko > 0 ja toisella tyhjä: jos tyhjä ei ole
 // huonompi, kaava on COUNTIFS. Ilman tällaista paria sijat ovat samat kummallakin kaavalla (palautetaan null).
 export function sijakaava(ampujat = []) {
   const sijoitetut = ampujat.filter((a) => Number.isInteger(a.sija) && Number.isInteger(a.tulos?.osumat));
+  // Sarjan sisäinen sija (sija 1 useassa sarjassa): verrataan vain saman sarjan ampujia.
+  const sarjoittain = new Set(sijoitetut.filter((a) => a.sija === 1).map((a) => a.sarja)).size > 1;
   for (const tyhja of sijoitetut.filter((a) => a.ratko1 == null)) {
-    const ratkolla = sijoitetut.find((b) => b !== tyhja && b.sarja === tyhja.sarja
+    const ratkolla = sijoitetut.find((b) => b !== tyhja && (!sarjoittain || b.sarja === tyhja.sarja)
       && b.tulos.osumat === tyhja.tulos.osumat && (b.ratko1?.osumat ?? 0) > 0);
     if (ratkolla) return tyhja.sija <= ratkolla.sija ? 'COUNTIFS' : 'RANK';
   }
   return null;
+}
+
+// Mobiilikirjauksen välilehdet (MOBIILI Rata N / Layout N, MOBIILI_LAITTEET, MOBIILI_RYHMAT) kirjaus_valilehti-riveiksi
+// vain julkisin sarakkein, eli juuri se, minkä ScoringUI näytti (Radat live, kiekot tuloksissa). Laitetunnukset ym. jäävät pois.
+const MOBIILI_TUOTAVAT = /^mobiili (rata|layout) \d{1,3}$|^mobiili_(laitteet|ryhmat)$/i;
+export function mobiiliValilehdet(valilehdet) {
+  return Object.entries(valilehdet || {})
+    .filter(([nimi, rivit]) => MOBIILI_TUOTAVAT.test(nimi.trim()) && onMobiiliValilehti(nimi) && rivit?.length)
+    .map(([nimi, rivit]) => ({ nimi: kanoninenValilehti(nimi), rivit: julkisetSarakkeet(nimi, rivit) }))
+    .sort((a, b) => a.nimi.localeCompare(b.nimi, 'fi', { numeric: true }));
 }
 
 const onTuloksia = (ampujat) => ampujat.some((a) => Object.keys(a.tulokset).length > 0 || (a.tulos?.osumat ?? 0) > 0);
@@ -377,6 +390,8 @@ export function jasennaKilpailu(kuva) {
   const joukkueTab = etsiValilehti(v, 'NEW_Joukkue');
   const finaaliTab = etsiValilehti(v, 'FINAALI');
   const aikataulut = Object.keys(v).filter((n) => AIKATAULU.test(n.trim())).map((n) => ({ nimi: n.trim(), rivit: v[n] }));
+  const aikataulu = parsiAikataulut(aikataulut, { alku: rekisteri.alku || null, layoutit: layoutit(asetusArvot) });
+  varoitukset.push(...aikataulu.huomiot);
 
   // Sama nimi kahdesti päävälilehdellä: tulos ei ole yksiselitteinen nimen perusteella (vertailu, joukkueet).
   // Raportissa vain rivinumerot (ei nimiä).
@@ -421,7 +436,9 @@ export function jasennaKilpailu(kuva) {
     joukkueet: joukkueTab ? parsiJoukkueet(joukkueTab.rivit) : [],
     finaali: finaaliTab ? parsiFinaalit(finaaliTab.rivit) : null,
     aikataulut,
+    aikataulu: aikataulu.rivit,
     kiekot: parsiKiekot(v),
+    mobiili: mobiiliValilehdet(v),
     materiaalit: materiaalit(speksiRivit),
     viite: viite ? viite.ampujat.map(({ rivi, sija, nimi, sarja, seura, tulos, tulokset, ratko1, ratko2 }) => ({
       rivi, sija: sija ?? null, nimi, sarja, seura, tulos, tulokset, ratko1, ratko2

@@ -18,7 +18,10 @@ export function muodostaRaportti(tulokset, { luku = null } = {}) {
     const l = tarkistus.laskurit;
     let kantaTila = '–';
     if (lataus?.virhe) kantaTila = `virhe: ${lataus.virhe}`;
-    else if (kanta) kantaTila = kanta.ok ? `ok (${kanta.tasmaa}, ${kanta.sijaKentta === 'sarjaSija' ? 'sarjasijat' : 'sijat'} ${kanta.sijatTasmaa})` : `${kanta.virheet.length} eroa`;
+    else if (kanta) {
+      const lisat = kanta.aikataulu ? `, aikataulu ${kanta.aikataulu.rivit}, mobiili ${kanta.aikataulu.mobiili}` : '';
+      kantaTila = kanta.ok ? `ok (${kanta.tasmaa}, ${kanta.sijaKentta === 'sarjaSija' ? 'sarjasijat' : 'sijat'} ${kanta.sijatTasmaa}${lisat})` : `${kanta.virheet.length} eroa`;
+    }
     rivit.push(`| ${solu(malli.kilpailu.rekisteriId)} ${solu(malli.kilpailu.nimi)} | ${solu(malli.kilpailu.laji || '?')} | ${solu(malli.lahde.paavalilehti || '–')} | ${solu(malli.lahde.tulosvalilehti || '–')} | ${l.osallistujia} | ${l.tuloksellisia} | ${l.tasmaa}/${l.viitteessa} | ${tarkistus.virheet.length} | ${solu(kantaTila)} |`);
   }
   for (const { malli, tarkistus, kanta } of tulokset) {

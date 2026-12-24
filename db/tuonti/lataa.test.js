@@ -3,8 +3,8 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { TESTIKANTA, alustaTestikanta } from '../testit/testikanta.js';
 import { jasennaKilpailu } from './jasenna.js';
-import { lataaKilpailu, lueTulokset, riveiksi } from './lataa.js';
-import { vertaaTietokantaan } from './tarkista.js';
+import { lataaKilpailu, lueAikataulut, lueTulokset, riveiksi } from './lataa.js';
+import { vertaaAikatauluun, vertaaTietokantaan } from './tarkista.js';
 
 const kuva = {
   rekisteri: { id: '2025_99', nimi: 'Testi Compak', alku: '2025-07-05', loppu: '2025-07-06', sheetId: 'taulukko_testi_1234567890', joukkuekisa: true },
@@ -36,7 +36,25 @@ const kuva = {
       ['', '', 'Testaaja Aino', 'Y', '23', '24', '20', '23', '90'],
       ['', '', 'Kokeilija Bertta', 'N', '22', '23', '22', '23', '90']
     ],
-    'Suomisport Import': [['Sportti-ID', 'NIMI'], ['999001', 'Aino Testaaja']]
+    'Suomisport Import': [['Sportti-ID', 'NIMI'], ['999001', 'Aino Testaaja']],
+    'Aikataulu La': [
+      ['AIKATAULU | 5.7.2025'],
+      ['', 'RATA 1 POHJOINEN', '', '', 'RATA 2 ETELÄ'],
+      [],
+      ['9:00', '1', 'Testaaja Aino\u200B', '9:00', '2', 'Kokeilija Bertta'],
+      ['9:03', '3', '3', '9:03', '', 'TAUKO']
+    ],
+    'Aikataulu Su': [
+      ['AIKATAULU | 6.7.2025'],
+      ['', 'RATA 3', '', '', 'RATA 4'],
+      [],
+      ['9:00', '2', 'Kokeilija Bertta', '9:00', '1', 'Testaaja Aino']
+    ],
+    'MOBIILI Rata 1': [
+      ['NRO', 'NIMI', 'MERKIT', 'TULOS', 'PÄIVITETTY', 'LAITE'],
+      ['1', 'Testaaja Aino', 'XXXXXXXXXXXXXXXXXXXXXXXOO', '23', '5.7.2025 9:10', 'laite-salainen']
+    ],
+    MOBIILI_LAITTEET: [['RATA', 'LAITE', 'HALTIJA'], ['1', 'laite-salainen', 'avain']]
   }
 };
 
@@ -92,6 +110,17 @@ test('lataus, toisto ja vertailu laskettuihin tuloksiin', { skip: ohita }, async
     assert.equal(vertailu.ok, true, JSON.stringify(vertailu.virheet));
     assert.equal(vertailu.tasmaa, 2);
     assert.equal(vertailu.sijatTasmaa, 2);
+
+    // Aikataulut ja mobiilivälilehdet: tietokannasta muodostettu välilehti vastaa taulukkoa, laitetunnukset jäävät pois.
+    const aikataulu = vertaaAikatauluun(malli, await lueAikataulut(asiakas, '2025_99'));
+    assert.equal(aikataulu.ok, true, JSON.stringify(aikataulu.virheet));
+    assert.equal(aikataulu.rivit, 6);
+    assert.equal(aikataulu.mobiili, 2);
+    const [{ osallistuja }] = (await asiakas.query(
+      "select count(osallistuja_id)::int as osallistuja from aikataulu_rivi where kilpailu_id = '2025_99'")).rows;
+    assert.equal(osallistuja, 4);
+    const tallennetut = JSON.stringify((await asiakas.query("select rivit from kirjaus_valilehti where kilpailu_id = '2025_99'")).rows);
+    assert.ok(!tallennetut.includes('laite-salainen'));
   } finally {
     asiakas.release();
   }

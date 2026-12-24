@@ -17,7 +17,8 @@ rows (matched by the sheet id), so a sheet fixed later can be imported again.
 - `lue` writes one snapshot per competition to `db/tuonti/data/<registry id>.json` (git-ignored). Only the tabs the import
   uses are fetched (`TUOTAVAT_VALILEHDET` in `lue.js`). Of `Suomisport Import` only the name and Sportti-ID columns are kept
   (cut right after the fetch, `rajaaSarakkeet`); the Sportti-ID is attached to the participant by name. `Maksut`,
-  form responses, `KITI_*`, `MOBIILI_LOKI` and `MOBIILI_LAITTEET` are never read. Without `--kisa` it takes every registry
+  form responses, `KITI_*` and `MOBIILI_LOKI` are never read; of `MOBIILI_LAITTEET` / `MOBIILI_RYHMAT` only the public
+  columns are kept (no device ids or hand-over marks). Without `--kisa` it takes every registry
   row that is not `RANKING` or `TESTI` and whose last day is before today; `--kaikki` adds upcoming ones.
 - `tarkista` parses each snapshot (`jasenna.js`) into `<id>.malli.json` and compares it with the results tab
   (`tarkista.js`): each shooter's station sum against the total, scores against the station maximum, and every shooter of
@@ -41,8 +42,14 @@ column, its day from the sheet's day columns); stations → `asema`; main-tab ro
 `henkilo` (shared across competitions); `NEW_Joukkue` → `joukkue` + `joukkue_jasen` (members by name); `FINAALI` →
 `finaali_ottelu`; `LOGO:` / `OHJE:` → `materiaali`.
 
-Not loaded yet: timetables (kept in the model as raw rows; old competitions' timetables matter little after the day)
-and mobile targets (`kiekot` in the model, for `kirjauskortti`). Each station's day comes from the sheet's day columns (LA/SU …)
+Timetables (`aikataulu.js`) → `aikataulu_rivi`, from the tabs ScoringUI shows (`Aikataulu`, `Aikataulu La`, `Aikataulu Su`):
+the Compak lane grid (`RATA N nimi`, time | number | name per lane, `TAUKO`, `RATOJEN VAIHTO` kept as a text row under the
+lane's first layout, U+200B = starting referee; day from the tab name) and the squad timetable (`Start | Layout 1 | …` blocks,
+side by side or stacked, day from the weekday above the block, `Ryhmä N · asema S`). A shooter's row is linked to the
+participant by number. The check rebuilds the tabs from the database (`kisanValilehdet`, as the public API) and parses them
+again: every row must match. Mobile tabs (`MOBIILI Rata N`, `MOBIILI Layout N`, `MOBIILI_LAITTEET`, `MOBIILI_RYHMAT`) go to
+`kirjaus_valilehti` with their public columns only, which is what Radat live and the target view read.
+Each station's day comes from the sheet's day columns (LA/SU …)
 and goes to `asema.paiva` (migration 002), so day results also work for Sporting / ESP, whose stations have no layout.
 
 The report (`raportti.js`) has registry ids, tab names, counts and sheet row numbers only, never names, because it goes
@@ -88,7 +95,7 @@ Parsing rules for all of them (`jasenna.js`):
 - Discipline: `KILPAILUTYYPPI`, else registry column J, else the name (`compak`/`comppi`, `ESP`/`English Sporting`,
   `FITASC`, `sport…` incl. Sportrap). Ruutikarkelot 2025 has none of these and is reported.
 - Teams from `NEW_Joukkue`, the knockout final from `FINAALI` (ScoringUI's `parsiFinaalit`), mobile targets from
-  `MOBIILI Rata N` / `MOBIILI Layout N` (ScoringUI's `lueMobiiliKortit`), timetable tabs as raw rows.
+  `MOBIILI Rata N` / `MOBIILI Layout N` (ScoringUI's `lueMobiiliKortit`), timetables as `aikataulu_rivi` rows.
 
 Not imported: the season ranking sheet (`2026_R`, computed from the competitions), the permanent test competition
 (`TESTI`), payment and check-in data, and every other `Suomisport Import` column.
