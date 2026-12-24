@@ -218,3 +218,25 @@ test('päivien rajat päätellään LA/SU-sarakkeista', () => {
   ampujat[1].paivat[1] = 41;
   assert.equal(paatteleAsemienPaivat(ampujat, 4), null);
 });
+
+test('ryhmä "Ryhmä N · asema S", PERUTTU tilasarakkeesta ja logot ScoringUI:n jäsentimellä', () => {
+  const rivit = [
+    ['NRO', 'Ilmoittautunut', 'NIMI', 'SARJA', '1', '2', 'Ryhmä'],
+    ['1', 'OK', 'A A', 'Y', '20', '21', 'Ryhmä 3 · asema 2'],
+    ['2', 'PERUTTU', 'B B', 'Y', '', '', '4']
+  ];
+  const { ampujat } = parsiAmpujat(rivit);
+  assert.equal(ampujat[0].ryhma, 3);
+  assert.equal(ampujat[0].aloitusasema, 2);
+  assert.equal(ampujat[0].peruttu, undefined);
+  assert.equal(ampujat[1].ryhma, 4);
+  assert.equal(ampujat[1].peruttu, true);
+  const m = jasennaKilpailu(kuva({
+    KISANSPEKSIT: [['LOGO:', 'Sponsori', 'https://example.invalid/logo.png', 'https://example.invalid'], ['OHJE:Kartta', 'https://example.invalid/kartta']],
+    'OSALLISTUJAT+TULOKSET': rivit
+  }));
+  assert.deepEqual(m.materiaalit, [
+    { tyyppi: 'LOGO', nimi: 'Sponsori', osoite: 'https://example.invalid/logo.png', linkki: 'https://example.invalid/' },
+    { tyyppi: 'OHJE', nimi: 'Kartta', osoite: 'https://example.invalid/kartta' }
+  ]);
+});

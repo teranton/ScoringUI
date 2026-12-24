@@ -98,6 +98,8 @@ export function riveiksi(malli) {
       sarja: a.sarja || null,
       seura: a.seura || null,
       ryhma: Number.isInteger(a.ryhma) ? a.ryhma : null,
+      aloitusasema: Number.isInteger(a.aloitusasema) ? a.aloitusasema : null,
+      tila: a.peruttu ? 'PERUTTU' : 'MUKANA',
       tulostila: tulostila(a),
       tuomari: Boolean(a.tuomarikortti),
       ratko1: a.ratko1?.osumat ?? null,
@@ -152,6 +154,10 @@ export function riveiksi(malli) {
   return { rivit: { kilpailu, layoutit, asemat, osallistujat, joukkueet, finaali, materiaalit }, varoitukset };
 }
 
+// Taulut, jotka tuonti kirjoittaa ja toistossa korvaa (osallistujan mukana poistuvat tulokset, joukkueiden jäsenet ja
+// saapumiset). kilpailu_jasen ja muutosloki jäävät.
+const TUODUT_TAULUT = ['finaali_ottelu', 'materiaali', 'aikataulu_rivi', 'joukkue', 'osallistuja', 'asema', 'layout'];
+
 async function lisaa(asiakas, taulu, rivi, palauta = null) {
   const sarakkeet = Object.keys(rivi);
   const arvot = sarakkeet.map((s) => rivi[s]);
@@ -184,8 +190,19 @@ export async function lataaKilpailu(asiakas, malli) {
   const r = rivit;
   await asiakas.query('begin');
   try {
-    await asiakas.query('delete from kilpailu where id = $1 or sheet_id = $2', [r.kilpailu.id, r.kilpailu.sheet_id]);
-    await lisaa(asiakas, 'kilpailu', { ...r.kilpailu, asetukset: JSON.stringify(r.kilpailu.asetukset) });
+    // Toinen kisa samalla taulukolla (sheet_id on yksilöllinen): sitä ei korvata, vaan virhe raporttiin.
+    const toinen = await asiakas.query('select id from kilpailu where sheet_id = $1 and id <> $2', [r.kilpailu.sheet_id, r.kilpailu.id]);
+    if (toinen.rows[0]) throw new Error(`taulukko on jo kisalla ${toinen.rows[0].id}`);
+    // Kilpailurivi päivitetään paikallaan, jotta hallinnassa lisätyt jäsenet ja muutosloki säilyvät ja versio kasvaa
+    // (julkisen API:n välimuisti). Tuodut tiedot korvataan kokonaan.
+    const k = { ...r.kilpailu, asetukset: JSON.stringify(r.kilpailu.asetukset) };
+    const sarakkeet = Object.keys(k);
+    await asiakas.query(
+      `insert into kilpailu (${sarakkeet.join(', ')}) values (${sarakkeet.map((_, i) => `$${i + 1}`).join(', ')})
+       on conflict (id) do update set ${sarakkeet.filter((c) => c !== 'id').map((c) => `${c} = excluded.${c}`).join(', ')}`,
+      sarakkeet.map((c) => k[c])
+    );
+    for (const taulu of TUODUT_TAULUT) await asiakas.query(`delete from ${taulu} where kilpailu_id = $1`, [r.kilpailu.id]);
     for (const l of r.layoutit) await lisaa(asiakas, 'layout', { kilpailu_id: r.kilpailu.id, ...l });
     await lisaaMonta(asiakas, 'asema', ['kilpailu_id', 'nro', 'layout_nro', 'maks', 'toiseksi_paras'],
       r.asemat.map((a) => ({ kilpailu_id: r.kilpailu.id, ...a })));
@@ -201,6 +218,8 @@ export async function lataaKilpailu(asiakas, malli) {
         sarja: o.sarja,
         seura: o.seura,
         ryhma: o.ryhma,
+        aloitusasema: o.aloitusasema,
+        tila: o.tila,
         tulostila: o.tulostila,
         tuomari: o.tuomari,
         ratko1: o.ratko1,

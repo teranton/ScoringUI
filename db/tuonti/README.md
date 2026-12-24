@@ -21,9 +21,11 @@ rows (matched by the sheet id), so a sheet fixed later can be imported again.
   row that is not `RANKING` or `TESTI` and whose last day is before today; `--kaikki` adds upcoming ones.
 - `tarkista` parses each snapshot (`jasenna.js`) into `<id>.malli.json` and compares it with the results tab
   (`tarkista.js`): each shooter's station sum against the total, scores against the station maximum, and every shooter of
-  `Tulokset Y` against the main tab (name, class, total, each station).
-- `lataa` writes each model into the database in one transaction per competition (`lataa.js`: the old rows of the
-  same id or sheet id are deleted first) and reads it back with `lueKisa` + `laskeTulokset`, the code that builds the
+  `Tulokset Y` against the main tab (name, class, total, each station). Only the competitions of the last `lue` (or `--kisa`)
+  are checked, even if the folder holds older snapshots.
+- `lataa` writes each model into the database in one transaction per competition (`lataa.js`: the `kilpailu` row is
+  upserted, so organiser roles and the change log stay and `versio` grows; the imported child rows are replaced; a sheet
+  already loaded under another registry id is refused) and reads it back with `lueKisa` + `laskeTulokset`, the code that builds the
   public `Tulokset Y` from the database. Every shooter's stations and total, and the rank (`sija`) against the sheet's
   own `Tulokset Y`, must match (`vertaaTietokantaan`).
 
@@ -73,8 +75,11 @@ Parsing rules for all of them (`jasenna.js`):
   A non-numeric cell (`DNS`, `DNF`, `HYL` …) is kept as a status, not a score.
 - Main tab: the first of `OSALLISTUJAT+TULOKSET`, `OSALLISTUJAT` with results; if neither has results, the results tab is
   the source (shooter numbers and squads are then missing).
-- `KISANSPEKSIT`: keys from the Avain column (current master) or anywhere on the tab (old sheets), the station table with
-  ScoringUI's own parser (`parseAsemaSpeksitRows`), layout names `RATAn_NIMI`, `LOGO:` / `OHJE:` rows.
+- `KISANSPEKSIT`: keys from the Avain column (current master) or anywhere on the tab (old sheets), stored with the sheet's
+  own spelling; the station table with ScoringUI's own parser (`parseAsemaSpeksitRows`), layout names `RATAn_NIMI`, and
+  logos and guides with `src/utils/materials.js` (a logo's link target has no column in the schema and is dropped).
+- Squad: the first whole number of the Ryhmä cell (`Ryhmä 3 · asema 2` also gives the starting stand). `PERUTTU` in the
+  status column (`Ilmoittautunut`, else `MAKSU`) → `tila = PERUTTU`; nothing else of that column is kept.
 - Discipline: `KILPAILUTYYPPI`, else registry column J, else the name (`compak`/`comppi`, `ESP`/`English Sporting`,
   `FITASC`, `sport…` incl. Sportrap). Ruutikarkelot 2025 has none of these and is reported.
 - Teams from `NEW_Joukkue`, the knockout final from `FINAALI` (ScoringUI's `parsiFinaalit`), mobile targets from

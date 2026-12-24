@@ -72,6 +72,18 @@ test('lataus, toisto ja vertailu laskettuihin tuloksiin', { skip: ohita }, async
     const [{ h }] = (await asiakas.query("select count(*)::int as h from henkilo where sportti_id = '999001'")).rows;
     assert.equal(h, 1);
 
+    // Toisto säilyttää hallinnan jäsenet, ja toinen kisa samalla taulukolla on virhe.
+    await asiakas.query("insert into kayttaja (sahkoposti) values ('jarjestaja@example.invalid')");
+    await asiakas.query("insert into kilpailu_jasen (kilpailu_id, kayttaja_id, rooli) select '2025_99', id, 'toimisto' from kayttaja");
+    const [{ versio: ennen }] = (await asiakas.query("select versio from kilpailu where id = '2025_99'")).rows;
+    await lataaKilpailu(asiakas, malli);
+    const [{ j }] = (await asiakas.query("select count(*)::int as j from kilpailu_jasen where kilpailu_id = '2025_99'")).rows;
+    assert.equal(j, 1);
+    const [{ versio: jalkeen }] = (await asiakas.query("select versio from kilpailu where id = '2025_99'")).rows;
+    assert.ok(jalkeen > ennen);
+    const toinen = { ...malli, kilpailu: { ...malli.kilpailu, rekisteriId: '2025_98' } };
+    await assert.rejects(lataaKilpailu(asiakas, toinen), /jo kisalla 2025_99/);
+
     const kannasta = await lueTulokset(asiakas, '2025_99');
     const aino = kannasta.find((k) => k.numero === 1);
     assert.equal(aino.sija, 1);

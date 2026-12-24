@@ -59,7 +59,13 @@ async function tilannekuvat(hakemisto) {
 
 async function tarkista(v) {
   const tulokset = [];
+  // Vain tämän ajon kisat: --kisa, muuten viimeisimmän luvun lista (hakemistossa voi olla vanhempia tilannekuvia).
+  let rajaus = v.kisat;
+  if (!rajaus) {
+    try { rajaus = JSON.parse(await readFile(path.join(v.hakemisto, 'luku.json'), 'utf8')).tuotavat; } catch { rajaus = null; }
+  }
   for (const kuva of await tilannekuvat(v.hakemisto)) {
+    if (rajaus && !rajaus.includes(kuva.rekisteri?.id) && !rajaus.includes(kuva.sheetId)) continue;
     const malli = jasennaKilpailu(kuva);
     await writeFile(tiedosto(v.hakemisto, malli.kilpailu.rekisteriId || malli.lahde.sheetId, '.malli.json'), JSON.stringify(malli));
     tulokset.push({ malli, tarkistus: tarkistaMalli(malli) });

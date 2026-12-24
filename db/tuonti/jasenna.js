@@ -13,6 +13,7 @@
 import { parseAsemaSpeksitRows, puraRatkoArvo, tunnistaPaivaSarakkeet } from '../../src/utils/henkiloTulokset.js';
 import { avainOsumat } from '../../src/utils/kisaAsetukset.js';
 import { parsiFinaalit } from '../../src/utils/finaali.js';
+import { extractMaterialGuidesFromRows, extractSponsorLogosFromRows } from '../../src/utils/materials.js';
 import { lueMobiiliKortit } from '../../src/utils/mobiiliKiekot.js';
 import { rivitCsvksi, kanoninenValilehti } from '../../api/_lib/sheetsData.js';
 import {
@@ -46,25 +47,25 @@ function asetukset(speksiRivit) {
     const n = normalisoiOtsikko(siisti(s));
     return ASETUS_AVAIMET.has(n) || RATA_NIMI.test(n) || RATA_OHJELMA.test(n);
   })) {
-    const n = normalisoiOtsikko(siisti(rivi[i]));
-    const avain = ASETUS_AVAIMET.get(n) || siisti(rivi[i]).toUpperCase();
+    // Avain taulukon omalla kirjoitusasulla (db/API.md: asetukset ovat KISANSPEKSIT-avaimet sellaisinaan).
+    const avain = siisti(rivi[i]);
     const arvo = siisti(rivi[i + 1]);
     if (arvo && !(avain in arvot)) arvot[avain] = arvo;
   }
   return arvot;
 }
 
-// LOGO: / OHJE: -rivit: [tyyppi, nimi, osoite] (ScoringUI:n src/utils/materials.js).
+// LOGO: / OHJE: -rivit ScoringUI:n omilla jäsentimillä (src/utils/materials.js), jotta tuodaan samat logot ja ohjeet,
+// jotka sivu nyt näyttää. Logon kuvaosoite puretaan logoProxy-osoitteesta; logon linkki (toinen osoite) ei mahdu skeemaan.
 function materiaalit(speksiRivit) {
-  const tulos = [];
-  for (const rivi of speksiRivit || []) {
-    const i = (rivi || []).findIndex((s) => /^(LOGO|OHJE):$/i.test(siisti(s)));
-    if (i === -1) continue;
-    const nimi = siisti(rivi[i + 1]);
-    const osoite = siisti(rivi[i + 2]);
-    if (nimi || osoite) tulos.push({ tyyppi: siisti(rivi[i]).slice(0, -1).toUpperCase(), nimi, osoite });
-  }
-  return tulos;
+  const ohjeet = extractMaterialGuidesFromRows(speksiRivit || []).map((o) => ({ tyyppi: 'OHJE', nimi: o.title, osoite: o.url }));
+  const logot = extractSponsorLogosFromRows(speksiRivit || []).map((l) => ({
+    tyyppi: 'LOGO',
+    nimi: l.alt || 'Logo',
+    osoite: decodeURIComponent(String(l.src).replace(/^\/api\/logoProxy\?url=/, '')),
+    linkki: l.href || null
+  }));
+  return [...logot, ...ohjeet];
 }
 
 function layoutit(asetusArvot) {
@@ -73,7 +74,8 @@ function layoutit(asetusArvot) {
     const nimi = normalisoiOtsikko(avain).match(RATA_NIMI);
     if (nimi) {
       const nro = Number(nimi[1]);
-      tulos.push({ nro, nimi: arvo, ohjelma: asetusArvot[`RATA${nro}_OHJELMA`] || null });
+      const ohjelma = Object.entries(asetusArvot).find(([a]) => normalisoiOtsikko(a) === `RATA${nro}OHJELMA`)?.[1];
+      tulos.push({ nro, nimi: arvo, ohjelma: ohjelma || null });
     }
   }
   return tulos.sort((a, b) => a.nro - b.nro);
@@ -81,8 +83,9 @@ function layoutit(asetusArvot) {
 
 // Laji: KISANSPEKSIT KILPAILUTYYPPI, rekisterin J-sarake, muuten nimestä. Palauttaa { laji, peruste }.
 export function paatteleLaji({ asetusArvot = {}, rekisteri = {}, nimet = [] }) {
-  const suoraan = [asetusArvot.KILPAILUTYYPPI, rekisteri.laji].map((a) => siisti(a).toUpperCase()).find((a) => LAJIT.includes(a));
-  if (suoraan) return { laji: suoraan, peruste: asetusArvot.KILPAILUTYYPPI ? 'KILPAILUTYYPPI' : 'rekisteri' };
+  const tyyppiAsetus = Object.entries(asetusArvot).find(([a]) => normalisoiOtsikko(a) === 'KILPAILUTYYPPI')?.[1];
+  const suoraan = [tyyppiAsetus, rekisteri.laji].map((a) => siisti(a).toUpperCase()).find((a) => LAJIT.includes(a));
+  if (suoraan) return { laji: suoraan, peruste: LAJIT.includes(siisti(tyyppiAsetus).toUpperCase()) ? 'KILPAILUTYYPPI' : 'rekisteri' };
   const teksti = nimet.map((n) => siisti(n).toLowerCase()).join(' ');
   if (/fitasc/.test(teksti)) return { laji: 'FITASC', peruste: 'nimi' };
   if (/\besp\b|english sporting/.test(teksti)) return { laji: 'ESP', peruste: 'nimi' };
@@ -128,7 +131,9 @@ export function parsiAmpujat(rivit, { lahde = '' } = {}) {
     seura: sarake(normalisoitu, 'SEURA', 'CLUB', (o) => o.startsWith('SEURA')),
     sija: sarake(normalisoitu, 'SIJA', 'SIJOITUS', 'RANK'),
     tuomari: sarake(normalisoitu, 'TUOMARIKORTTI', (o) => o.startsWith('TUOMARI')),
-    ryhma: sarake(normalisoitu, 'RYHMA', 'SQUAD')
+    ryhma: sarake(normalisoitu, 'RYHMA', 'SQUAD'),
+    // Ilmoittautumisen tila (ScoringLibin Saapuminen: Ilmoittautunut, muuten MAKSU). Vain PERUTTU luetaan; maksutietoa ei.
+    tila: sarake(normalisoitu, 'ILMOITTAUTUNUT', 'MAKSU')
   };
   // TULOS ennen asemia (päivätulosten kanssa) tai TULOS YHT. asemien jälkeen; kumpi tahansa käy vertailuun.
   const tulosSarakkeet = normalisoitu
@@ -167,7 +172,15 @@ export function parsiAmpujat(rivit, { lahde = '' } = {}) {
       ratko2: ratkot[1] !== undefined ? ratkoArvo(rivi[ratkot[1]]) : null
     };
     if (s.sija !== -1) ampuja.sija = kokonaisluku(rivi[s.sija]);
-    if (s.ryhma !== -1) ampuja.ryhma = kokonaisluku(rivi[s.ryhma]);
+    if (s.ryhma !== -1) {
+      // "3", tai ASEMILTA-aikataulussa "Ryhmä 3 · asema 2": ryhmä on solun ensimmäinen kokonaisluku.
+      const teksti = siisti(rivi[s.ryhma]);
+      const ryhma = teksti.match(/\d+/);
+      ampuja.ryhma = ryhma ? Number(ryhma[0]) : null;
+      const asema = teksti.match(/asema\s*(\d+)/i);
+      if (asema) ampuja.aloitusasema = Number(asema[1]);
+    }
+    if (s.tila !== -1 && /^PERUTTU$/i.test(siisti(rivi[s.tila]))) ampuja.peruttu = true;
     if (s.tuomari !== -1) ampuja.tuomarikortti = onTotta(rivi[s.tuomari]);
     if (raakaNimi.includes('\u200B')) ampuja.aloitustuomari = true;
     if (finaali !== -1) ampuja.finaali = asemaArvo(rivi[finaali]);
