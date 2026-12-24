@@ -81,7 +81,12 @@ function compakAikataulu(kisa, paiva) {
     .sort((a, b) => a.jarjestys - b.jarjestys)
     .map((r) => [aikaTeksti(r.aika), r.tauko ? '' : tyhja(r.numero), r.tauko ? (r.teksti || 'TAUKO') : `${r.nimi || ''}${r.tuomari ? '\u200B' : ''}`]));
   const pituus = Math.max(0, ...sarakkeet.map((s) => s.length));
-  const rivit = [[`AIKATAULU | ${kisa.kilpailu.nimi}`], radat.flatMap((nro) => ['', '', layoutNimi.get(nro) || `Rata ${nro}`]), []];
+  // Ratarivi kuten ScoringLibin TimetableTauko.js ("RATA 5 Nimi"): ScoringUI tunnistaa radan numerosta (aikatauluRadat.js).
+  const otsikko = (nro) => {
+    const nimi = String(layoutNimi.get(nro) || '').trim();
+    return /^(rata|lane)\s*\d/i.test(nimi) ? nimi : `RATA ${nro}${nimi ? ` ${nimi}` : ''}`;
+  };
+  const rivit = [[`AIKATAULU | ${kisa.kilpailu.nimi}`], radat.flatMap((nro) => ['', '', otsikko(nro)]), []];
   for (let i = 0; i < pituus; i++) rivit.push(sarakkeet.flatMap((s) => s[i] || ['', '', '']));
   return csv(rivit);
 }
@@ -133,9 +138,12 @@ function ryhmaAikataulu(kisa) {
 
 function aikataulut(kisa) {
   if (!kisa.aikataulu.length) return {};
-  const ryhmittain = kisa.kilpailu.tyyppi !== 'COMPAK'
-    || String(kisa.kilpailu.asetukset?.AIKATAULU_MALLI || '').toUpperCase() === 'GROUPS'
-    || kisa.aikataulu.some((r) => r.ryhma != null && r.numero == null);
+  // Ryhmäaikataulu, kun rivit ovat ryhmiä. Vanhoissa Sporting/ESP-taulukoissa (OMAS) on myös rataruudukoita
+  // ampujineen: ne näytetään ruudukkona lajista riippumatta.
+  const ampujia = kisa.aikataulu.some((r) => r.numero != null || (r.nimi && r.ryhma == null));
+  const ryhmittain = String(kisa.kilpailu.asetukset?.AIKATAULU_MALLI || '').toUpperCase() === 'GROUPS'
+    || kisa.aikataulu.some((r) => r.ryhma != null && r.numero == null)
+    || (kisa.kilpailu.tyyppi !== 'COMPAK' && !ampujia);
   if (ryhmittain) return { Aikataulu: ryhmaAikataulu(kisa) };
   // Kaksipäiväinen kisa (layoutien päivistä tai päivämääristä): päivät omille välilehdilleen kuten taulukoissa.
   const paiviaLayouteissa = Math.max(1, ...kisa.layoutit.map((l) => l.paiva || 1));

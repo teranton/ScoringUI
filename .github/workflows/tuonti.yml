@@ -1,0 +1,113 @@
+name: Tuonti
+
+# Vanhojen kilpailujen tuonti Google Sheetsistä Neoniin (db/tuonti/README.md).
+# workflow_dispatch näkyy vasta, kun tiedosto on mainissa, joten neon-haarassa ajo käynnistetään muuttamalla
+# db/tuonti/ajo.json ja pushaamalla. Taulukoita vain luetaan. Tilannekuvia (nimiä) ei tallenneta artefakteiksi:
+# raportissa on vain tunnuksia, lukuja ja rivinumeroita.
+
+on:
+  push:
+    branches: [neon, 'claude/**']
+    paths: ['db/tuonti/ajo.json']
+  workflow_dispatch:
+    inputs:
+      kisat:
+        description: Rekisterin tunnukset pilkuin (tyhjä = kaikki päättyneet)
+        required: false
+      lataa:
+        description: Kirjoita Neoniin
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: tuonti-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  tuonti:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GOOGLE_CLIENT_EMAIL: ${{ secrets.GOOGLE_CLIENT_EMAIL }}
+      GOOGLE_PRIVATE_KEY: ${{ secrets.GOOGLE_PRIVATE_KEY }}
+      NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Valinnat
+        id: valinnat
+        env:
+          TAPAHTUMA: ${{ github.event_name }}
+          SYOTE_KISAT: ${{ inputs.kisat }}
+          SYOTE_LATAA: ${{ inputs.lataa }}
+        run: |
+          if [ "$TAPAHTUMA" = "workflow_dispatch" ]; then
+            KISAT="$SYOTE_KISAT"
+            LATAA="$SYOTE_LATAA"
+          else
+            KISAT="$(node -p "require('./db/tuonti/ajo.json').kisat.join(',')")"
+            LATAA="$(node -p "Boolean(require('./db/tuonti/ajo.json').lataa)")"
+          fi
+          KORVAA="$(node -p "Boolean(require('./db/tuonti/ajo.json').korvaa)")"
+          # Tunnukset menevät komentoriville: vain kirjaimet, numerot, _ - ja pilkku.
+          if ! [[ "$KISAT" =~ ^[A-Za-z0-9_,-]*$ ]]; then
+            echo "::error::kisat: sallittuja ovat A-Z, 0-9, _, - ja pilkku"
+            exit 1
+          fi
+          echo "kisat=$KISAT" >> "$GITHUB_OUTPUT"
+          echo "lataa=$LATAA" >> "$GITHUB_OUTPUT"
+          echo "korvaa=$KORVAA" >> "$GITHUB_OUTPUT"
+          if [ -z "$GOOGLE_CLIENT_EMAIL" ] || [ -z "$GOOGLE_PRIVATE_KEY" ]; then
+            echo "::error::Repositorion salaisuudet GOOGLE_CLIENT_EMAIL ja GOOGLE_PRIVATE_KEY puuttuvat"
+            exit 1
+          fi
+      - name: Lue ja tarkista
+        if: steps.valinnat.outputs.lataa != 'true'
+        env:
+          KISAT: ${{ steps.valinnat.outputs.kisat }}
+        run: |
+          node db/tuonti/aja.js lue ${KISAT:+--kisa "$KISAT"}
+          node db/tuonti/aja.js tarkista --raportti raportti.md || echo "::warning::Tarkistuksessa on eroja, katso raportti"
+      - name: Lue, lataa Neoniin ja tarkista
+        if: steps.valinnat.outputs.lataa == 'true'
+        env:
+          DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
+          KISAT: ${{ steps.valinnat.outputs.kisat }}
+          KORVAA: ${{ steps.valinnat.outputs.korvaa }}
+        run: |
+          if [ -z "$DATABASE_URL" ]; then echo "::error::Salaisuus NEON_DATABASE_URL puuttuu"; exit 1; fi
+          # Migraatiot ajaa vain neon-haara (kuten neon-migraatiot.yml); muualta vain tarkistetaan, että kanta on ajan tasalla,
+          # jotta katselmoimaton migraatio ei päädy jaettuun kantaan.
+          if [ "$GITHUB_REF" = "refs/heads/neon" ]; then
+            node scripts/db/migroi.mjs
+          else
+            node scripts/db/migroi.mjs --tarkista || { echo "::error::Kannassa on ajamattomia migraatioita: ne ajetaan neon-haarasta"; exit 1; }
+          fi
+          # Tietokannassa muokattua kisaa ei korvata, ellei ajo.json sano "korvaa": true.
+          node db/tuonti/aja.js kaikki ${KISAT:+--kisa "$KISAT"} $([ "$KORVAA" = "true" ] && echo --korvaa) --raportti raportti.md
+      - name: Raportti
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [ -f raportti.md ] || exit 0
+          cat raportti.md >> "$GITHUB_STEP_SUMMARY"
+          # Raportti myös haaran avoimeen PR:ään (päivitetään samaa kommenttia).
+          HAARA="${GITHUB_REF_NAME}"
+          PR=$(gh api "repos/${GITHUB_REPOSITORY}/pulls?head=${GITHUB_REPOSITORY_OWNER}:${HAARA}&state=open" --jq '.[0].number // empty')
+          [ -n "$PR" ] || exit 0
+          { echo "<!-- tuonti-raportti -->"; cat raportti.md; echo; echo "Ajo: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"; } > kommentti.md
+          VANHA=$(gh api "repos/${GITHUB_REPOSITORY}/issues/${PR}/comments?per_page=100" --jq '[.[] | select(.body | startswith("<!-- tuonti-raportti -->"))][0].id // empty')
+          if [ -n "$VANHA" ]; then
+            gh api -X PATCH "repos/${GITHUB_REPOSITORY}/issues/comments/${VANHA}" -F body=@kommentti.md > /dev/null
+          else
+            gh api -X POST "repos/${GITHUB_REPOSITORY}/issues/${PR}/comments" -F body=@kommentti.md > /dev/null
+          fi
