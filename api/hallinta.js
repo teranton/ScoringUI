@@ -1,0 +1,616 @@
+// api/hallinta.js
+// Järjestäjien API kilpailutietokantaan (korvaa taulukoissa tehdyn syötön). Yksi funktio, toiminto ?toiminto=…
+// (Vercelin Hobby-tilin funktiomäärä on rajattu). Sopimus: db/API.md. Kirjautuminen: api/_lib/hallintaIstunto.js.
+// Kaikki kirjoitukset ovat POST-pyyntöjä JSON-rungolla ja otsakkeella X-Hallinta: 1 (eväste ei siis kelpaa
+// toiselta sivustolta lähetettyyn pyyntöön). Jokainen muutos kirjataan muutoslokiin.
+import dotenv from 'dotenv';
+dotenv.config();
+
+import { randomBytes } from 'node:crypto';
+import { kysy, onkoTietokanta, transaktio } from './_lib/tietokanta.js';
+import { etsiKisanId, lueKisa } from './_lib/kisaMalli.js';
+import {
+  asetaIstuntoEvaste, luoIstunto, lueEvaste, paakayttajatYmparistosta, tarkistaGoogleToken, tarkistaIstunto
+} from './_lib/hallintaIstunto.js';
+
+export class Virhe extends Error {
+  constructor(status, viesti, lisat) {
+    super(viesti);
+    this.status = status;
+    this.lisat = lisat;
+  }
+}
+
+const ROOLIEN_TASO = { kirjuri: 1, toimisto: 2, omistaja: 3 };
+const TYYPIT = ['COMPAK', 'SPORTING', 'FITASC', 'ESP', 'RANKING', 'MUU'];
+const MAKS_RIVEJA = 2000;
+
+// ---------- apurit ----------
+
+const teksti = (arvo, maks = 500) => {
+  if (arvo === null || arvo === undefined) return null;
+  const t = String(arvo).trim();
+  if (t.length > maks) throw new Virhe(400, `Liian pitkä arvo (${maks} merkkiä enintään)`);
+  return t === '' ? null : t;
+};
+const kokonais = (arvo, nimi) => {
+  if (arvo === null || arvo === undefined || arvo === '') return null;
+  const n = Number(arvo);
+  if (!Number.isInteger(n)) throw new Virhe(400, `${nimi}: kokonaisluku`);
+  return n;
+};
+const totuus = (arvo) => arvo === true || arvo === 'true' || arvo === 1 || arvo === '1';
+const pvm = (arvo, nimi) => {
+  const t = teksti(arvo, 10);
+  if (t && !/^\d{4}-\d{2}-\d{2}$/.test(t)) throw new Virhe(400, `${nimi}: muoto VVVV-KK-PP`);
+  return t;
+};
+const aika = (arvo) => {
+  const t = teksti(arvo, 8);
+  if (!t) return null;
+  const m = t.match(/^(\d{1,2})[:.](\d{2})$/);
+  if (!m || Number(m[1]) > 23 || Number(m[2]) > 59) throw new Virhe(400, `aika: muoto HH:MM (${t})`);
+  return `${m[1].padStart(2, '0')}:${m[2]}`;
+};
+const lista = (arvo, nimi) => {
+  if (arvo === undefined || arvo === null) return [];
+  if (!Array.isArray(arvo)) throw new Virhe(400, `${nimi}: lista`);
+  if (arvo.length > MAKS_RIVEJA) throw new Virhe(400, `${nimi}: enintään ${MAKS_RIVEJA} riviä`);
+  return arvo;
+};
+
+function uusiKisaId() {
+  // Vähintään 20 merkkiä, jotta ScoringUI käsittelee tunnuksen kuten taulukon id:n (normalisoiSheetId).
+  return `k${randomBytes(15).toString('base64url').replace(/[^A-Za-z0-9]/g, 'x')}`;
+}
+
+async function kirjaa(db, { kilpailuId, taulu, avain, vanha = null, uusi = null, kayttaja, idempotenssi = null }) {
+  const tulos = await db.query(
+    `insert into muutosloki (kilpailu_id, taulu, avain, vanha, uusi, kayttaja, idempotenssi)
+     values ($1, $2, $3, $4, $5, $6, $7) on conflict (idempotenssi) do nothing returning id`,
+    [kilpailuId, taulu, JSON.stringify(avain), vanha && JSON.stringify(vanha), uusi && JSON.stringify(uusi), kayttaja, idempotenssi]
+  );
+  return tulos.rowCount > 0;
+}
+
+// ---------- käyttäjä ja oikeudet ----------
+
+async function kayttajaSahkopostilla(sahkoposti) {
+  const [rivi] = await kysy('select id, sahkoposti, nimi, paakayttaja from kayttaja where sahkoposti = $1', [sahkoposti]);
+  if (!rivi) return null;
+  return { ...rivi, paakayttaja: rivi.paakayttaja || paakayttajatYmparistosta().has(rivi.sahkoposti) };
+}
+
+async function istunnonKayttaja(req) {
+  const sahkoposti = tarkistaIstunto(lueEvaste(req));
+  return sahkoposti ? kayttajaSahkopostilla(sahkoposti) : null;
+}
+
+export async function kayttajanRooli(kayttaja, kilpailuId) {
+  if (kayttaja.paakayttaja) return 'omistaja';
+  const [rivi] = await kysy('select rooli from kilpailu_jasen where kilpailu_id = $1 and kayttaja_id = $2', [kilpailuId, kayttaja.id]);
+  return rivi?.rooli || null;
+}
+
+async function vaadiRooli(kayttaja, tunnus, tarve) {
+  const kilpailuId = await etsiKisanId(kysy, tunnus);
+  if (!kilpailuId) throw new Virhe(404, 'Kisaa ei löydy');
+  const rooli = await kayttajanRooli(kayttaja, kilpailuId);
+  if (!rooli || ROOLIEN_TASO[rooli] < ROOLIEN_TASO[tarve]) throw new Virhe(403, 'Ei oikeutta tähän kisaan');
+  return { kilpailuId, rooli };
+}
+
+// ---------- toiminnot ----------
+
+const lukuToiminnot = {
+  async istunto({ kayttaja }) {
+    return { kayttaja: kayttaja && { sahkoposti: kayttaja.sahkoposti, nimi: kayttaja.nimi, paakayttaja: kayttaja.paakayttaja } };
+  },
+
+  async kisat({ kayttaja }) {
+    const rivit = kayttaja.paakayttaja
+      ? await kysy(`select id, nimi, tyyppi, alku, loppu, paikka, piilotettu, testi, sheet_id, 'omistaja' as rooli
+                    from kilpailu order by alku desc nulls last, nimi`)
+      : await kysy(`select k.id, k.nimi, k.tyyppi, k.alku, k.loppu, k.paikka, k.piilotettu, k.testi, k.sheet_id, j.rooli
+                    from kilpailu k join kilpailu_jasen j on j.kilpailu_id = k.id
+                    where j.kayttaja_id = $1 order by k.alku desc nulls last, k.nimi`, [kayttaja.id]);
+    return { kisat: rivit };
+  },
+
+  async kisa({ kayttaja, kysely }) {
+    const { kilpailuId, rooli } = await vaadiRooli(kayttaja, kysely.id, 'kirjuri');
+    const malli = await lueKisa(kysy, kilpailuId, { yksityinen: ROOLIEN_TASO[rooli] >= ROOLIEN_TASO.toimisto });
+    return { rooli, ...malli };
+  },
+
+  async seurat() {
+    return { seurat: await kysy('select id, nimi, lyhenne from seura order by nimi') };
+  },
+
+  async loki({ kayttaja, kysely }) {
+    const { kilpailuId } = await vaadiRooli(kayttaja, kysely.id, 'toimisto');
+    const ennen = kokonais(kysely.ennen, 'ennen');
+    return {
+      loki: await kysy(`select id, taulu, avain, vanha, uusi, kayttaja, luotu from muutosloki
+                        where kilpailu_id = $1 and ($2::bigint is null or id < $2) order by id desc limit 200`, [kilpailuId, ennen])
+    };
+  }
+};
+
+const kirjoitusToiminnot = {
+  async kirjauduUlos({ req, res }) {
+    asetaIstuntoEvaste(req, res, '');
+    return { ok: true };
+  },
+
+  async luoKisa({ kayttaja, runko }) {
+    if (!kayttaja.paakayttaja) throw new Virhe(403, 'Vain pääkäyttäjä luo kisoja');
+    const tyyppi = String(runko.tyyppi || '').toUpperCase();
+    if (!TYYPIT.includes(tyyppi)) throw new Virhe(400, `tyyppi: ${TYYPIT.join(', ')}`);
+    const nimi = teksti(runko.nimi, 200);
+    if (!nimi) throw new Virhe(400, 'nimi vaaditaan');
+    const id = uusiKisaId();
+    await transaktio(async (db) => {
+      await db.query(
+        `insert into kilpailu (id, nimi, tyyppi, alku, loppu, paikka, jarjestaja, piilotettu, joukkuekisa, testi, asetukset)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+        [id, nimi, tyyppi, pvm(runko.alku, 'alku'), pvm(runko.loppu, 'loppu'), teksti(runko.paikka, 200), teksti(runko.jarjestaja, 200),
+          runko.piilotettu === undefined ? true : totuus(runko.piilotettu), totuus(runko.joukkuekisa), totuus(runko.testi),
+          JSON.stringify(tarkistaAsetukset(runko.asetukset || {}))]
+      );
+      await db.query(`insert into kilpailu_jasen (kilpailu_id, kayttaja_id, rooli) values ($1, $2, 'omistaja')`, [id, kayttaja.id]);
+      await kirjaa(db, { kilpailuId: id, taulu: 'kilpailu', avain: { id }, uusi: runko, kayttaja: kayttaja.sahkoposti });
+    });
+    return { id };
+  },
+
+  async tallennaKisa({ kayttaja, runko }) {
+    const { kilpailuId } = await vaadiRooli(kayttaja, runko.id, 'toimisto');
+    const kentat = [];
+    const arvot = [];
+    const aseta = (sarake, arvo) => { arvot.push(arvo); kentat.push(`${sarake} = $${arvot.length + 1}`); };
+    const m = runko.muutokset || {};
+    if ('nimi' in m) { const n = teksti(m.nimi, 200); if (!n) throw new Virhe(400, 'nimi vaaditaan'); aseta('nimi', n); }
+    if ('tyyppi' in m) {
+      const t = String(m.tyyppi || '').toUpperCase();
+      if (!TYYPIT.includes(t)) throw new Virhe(400, `tyyppi: ${TYYPIT.join(', ')}`);
+      aseta('tyyppi', t);
+    }
+    if ('alku' in m) aseta('alku', pvm(m.alku, 'alku'));
+    if ('loppu' in m) aseta('loppu', pvm(m.loppu, 'loppu'));
+    if ('paikka' in m) aseta('paikka', teksti(m.paikka, 200));
+    if ('jarjestaja' in m) aseta('jarjestaja', teksti(m.jarjestaja, 200));
+    for (const lippu of ['piilotettu', 'joukkuekisa', 'testi']) if (lippu in m) aseta(lippu, totuus(m[lippu]));
+    return transaktio(async (db) => {
+      const [vanha] = (await db.query('select * from kilpailu where id = $1 for update', [kilpailuId])).rows;
+      if (m.asetukset) {
+        // Osittainen päivitys: null poistaa avaimen.
+        const uudet = { ...vanha.asetukset };
+        for (const [avain, arvo] of Object.entries(tarkistaAsetukset(m.asetukset, { salliNull: true }))) {
+          if (arvo === null) delete uudet[avain];
+          else uudet[avain] = arvo;
+        }
+        aseta('asetukset', JSON.stringify(uudet));
+      }
+      if (kentat.length) await db.query(`update kilpailu set ${kentat.join(', ')} where id = $1`, [kilpailuId, ...arvot]);
+      await kirjaa(db, { kilpailuId, taulu: 'kilpailu', avain: { id: kilpailuId }, vanha, uusi: m, kayttaja: kayttaja.sahkoposti });
+      const [uusi] = (await db.query('select * from kilpailu where id = $1', [kilpailuId])).rows;
+      return { kilpailu: uusi };
+    });
+  },
+
+  // Radat ja tulossarakkeet korvataan kokonaan. Tulokset säilyvät sarakkeen numeron mukaan.
+  async tallennaRakenne({ kayttaja, runko }) {
+    const { kilpailuId } = await vaadiRooli(kayttaja, runko.id, 'toimisto');
+    const layoutit = lista(runko.layoutit, 'layoutit').map((l) => ({
+      nro: kokonais(l.nro, 'layout.nro'), nimi: teksti(l.nimi, 100) || `Rata ${l.nro}`,
+      paiva: kokonais(l.paiva, 'layout.paiva') || 1, ohjelma: teksti(l.ohjelma, 200)
+    }));
+    const asemat = lista(runko.asemat, 'asemat').map((a) => ({
+      nro: kokonais(a.nro, 'asema.nro'), layout_nro: kokonais(a.layout_nro, 'asema.layout_nro'), nimi: teksti(a.nimi, 100),
+      maks: kokonais(a.maks, 'asema.maks'), toiseksi_paras: kokonais(a.toiseksi_paras, 'asema.toiseksi_paras'),
+      valiaika: kokonais(a.valiaika, 'asema.valiaika')
+    }));
+    await transaktio(async (db) => {
+      await db.query('delete from asema where kilpailu_id = $1', [kilpailuId]);
+      await db.query('delete from layout where kilpailu_id = $1', [kilpailuId]);
+      for (const l of layoutit) {
+        await db.query('insert into layout (kilpailu_id, nro, nimi, paiva, ohjelma) values ($1, $2, $3, $4, $5)',
+          [kilpailuId, l.nro, l.nimi, l.paiva, l.ohjelma]);
+      }
+      for (const a of asemat) {
+        await db.query(`insert into asema (kilpailu_id, nro, layout_nro, nimi, maks, toiseksi_paras, valiaika)
+                        values ($1, $2, $3, $4, $5, $6, $7)`, [kilpailuId, a.nro, a.layout_nro, a.nimi, a.maks, a.toiseksi_paras, a.valiaika]);
+      }
+      await kirjaa(db, { kilpailuId, taulu: 'rakenne', avain: { id: kilpailuId }, uusi: { layoutit, asemat }, kayttaja: kayttaja.sahkoposti });
+    });
+    return { layoutit, asemat };
+  },
+
+  // Osallistujat: lisäys (ei id:tä), muutos (id + versio) ja poisto. Versio-ristiriidat palautetaan, muut tallentuvat.
+  async tallennaOsallistujat({ kayttaja, runko }) {
+    const { kilpailuId } = await vaadiRooli(kayttaja, runko.id, 'toimisto');
+    const rivit = lista(runko.rivit, 'rivit');
+    const poista = lista(runko.poista, 'poista').map((id) => kokonais(id, 'poista'));
+    return transaktio(async (db) => {
+      const tallennetut = [];
+      const ristiriidat = [];
+      for (const r of rivit) {
+        const arvot = osallistujanArvot(r);
+        const sporttiId = 'sportti_id' in r ? teksti(r.sportti_id, 40) : undefined;
+        if (r.id) {
+          const [vanha] = (await db.query('select * from osallistuja where id = $1 and kilpailu_id = $2 for update', [r.id, kilpailuId])).rows;
+          if (!vanha) throw new Virhe(404, `Osallistujaa ${r.id} ei ole tässä kisassa`);
+          if (r.versio != null && Number(r.versio) !== vanha.versio) {
+            ristiriidat.push({ id: r.id, nykyinen: vanha });
+            continue;
+          }
+          const sarakkeet = Object.keys(arvot);
+          const { rows: [uusi] } = await db.query(
+            `update osallistuja set ${sarakkeet.map((s, i) => `${s} = $${i + 2}`).join(', ')}, versio = versio + 1, muokattu = now()
+             where id = $1 returning *`, [r.id, ...sarakkeet.map((s) => arvot[s])]);
+          if (sporttiId !== undefined) await asetaSporttiId(db, uusi, sporttiId);
+          await kirjaa(db, { kilpailuId, taulu: 'osallistuja', avain: { id: r.id }, vanha, uusi, kayttaja: kayttaja.sahkoposti });
+          tallennetut.push(uusi);
+        } else {
+          if (!arvot.nimi) throw new Virhe(400, 'osallistuja: nimi vaaditaan');
+          const sarakkeet = Object.keys(arvot);
+          const { rows: [uusi] } = await db.query(
+            `insert into osallistuja (kilpailu_id, ${sarakkeet.join(', ')}) values ($1, ${sarakkeet.map((_, i) => `$${i + 2}`).join(', ')})
+             returning *`, [kilpailuId, ...sarakkeet.map((s) => arvot[s])]);
+          if (sporttiId) await asetaSporttiId(db, uusi, sporttiId);
+          await kirjaa(db, { kilpailuId, taulu: 'osallistuja', avain: { id: uusi.id }, uusi, kayttaja: kayttaja.sahkoposti });
+          tallennetut.push(uusi);
+        }
+      }
+      for (const id of poista) {
+        const { rows: [vanha] } = await db.query('delete from osallistuja where id = $1 and kilpailu_id = $2 returning *', [id, kilpailuId]);
+        if (vanha) await kirjaa(db, { kilpailuId, taulu: 'osallistuja', avain: { id }, vanha, kayttaja: kayttaja.sahkoposti });
+      }
+      return { osallistujat: tallennetut, ristiriidat, poistetut: poista };
+    });
+  },
+
+  // Tulokset erissä (offline-jono lähettää uudelleen): avain = laitteen antama idempotenssiavain, versio = arvon versio,
+  // jonka laite näki (0 = ei vielä tulosta). osumat null poistaa tuloksen.
+  async tallennaTulokset({ kayttaja, runko }) {
+    const { kilpailuId } = await vaadiRooli(kayttaja, runko.id, 'kirjuri');
+    const muutokset = lista(runko.muutokset, 'muutokset');
+    const maksimit = new Map((await kysy('select nro, maks from asema where kilpailu_id = $1', [kilpailuId])).map((a) => [a.nro, a.maks]));
+    return transaktio(async (db) => {
+      const tallennetut = [];
+      const ristiriidat = [];
+      const ohitetut = [];
+      for (const m of muutokset) {
+        const osallistujaId = kokonais(m.osallistuja_id, 'osallistuja_id');
+        const asemaNro = kokonais(m.asema_nro, 'asema_nro');
+        const osumat = kokonais(m.osumat, 'osumat');
+        const avain = teksti(m.avain, 200);
+        if (!maksimit.has(asemaNro)) throw new Virhe(400, `Tulossaraketta ${asemaNro} ei ole`);
+        const maks = maksimit.get(asemaNro);
+        if (osumat != null && (osumat < 0 || (maks != null && osumat > maks))) throw new Virhe(400, `Tulos ${osumat} ei sovi sarakkeeseen ${asemaNro} (0–${maks})`);
+        const { rows: [osallistuja] } = await db.query('select id from osallistuja where id = $1 and kilpailu_id = $2', [osallistujaId, kilpailuId]);
+        if (!osallistuja) throw new Virhe(404, `Osallistujaa ${osallistujaId} ei ole tässä kisassa`);
+        if (avain) {
+          const { rows: [aiempi] } = await db.query('select id from muutosloki where idempotenssi = $1', [avain]);
+          if (aiempi) { ohitetut.push({ avain }); continue; }
+        }
+        const { rows: [vanha] } = await db.query('select * from tulos where osallistuja_id = $1 and asema_nro = $2 for update', [osallistujaId, asemaNro]);
+        const nykyinenVersio = vanha?.versio ?? 0;
+        if (m.versio != null && Number(m.versio) !== nykyinenVersio) {
+          ristiriidat.push({ osallistuja_id: osallistujaId, asema_nro: asemaNro, avain, nykyinen: vanha || null });
+          continue;
+        }
+        let uusi = null;
+        if (osumat == null) {
+          if (vanha) await db.query('delete from tulos where osallistuja_id = $1 and asema_nro = $2', [osallistujaId, asemaNro]);
+        } else if (vanha) {
+          ({ rows: [uusi] } = await db.query(`update tulos set osumat = $3, versio = versio + 1, muokattu = now(), muokkaaja = $4
+            where osallistuja_id = $1 and asema_nro = $2 returning *`, [osallistujaId, asemaNro, osumat, kayttaja.sahkoposti]));
+        } else {
+          ({ rows: [uusi] } = await db.query(`insert into tulos (osallistuja_id, asema_nro, osumat, muokkaaja)
+            values ($1, $2, $3, $4) returning *`, [osallistujaId, asemaNro, osumat, kayttaja.sahkoposti]));
+        }
+        await kirjaa(db, { kilpailuId, taulu: 'tulos', avain: { osallistuja_id: osallistujaId, asema_nro: asemaNro }, vanha, uusi,
+          kayttaja: kayttaja.sahkoposti, idempotenssi: avain });
+        tallennetut.push({ osallistuja_id: osallistujaId, asema_nro: asemaNro, osumat, versio: uusi?.versio ?? 0, avain });
+      }
+      return { tallennetut, ristiriidat, ohitetut };
+    });
+  },
+
+  async tallennaJoukkueet({ kayttaja, runko }) {
+    const { kilpailuId } = await vaadiRooli(kayttaja, runko.id, 'toimisto');
+    const joukkueet = lista(runko.joukkueet, 'joukkueet');
+    await transaktio(async (db) => {
+      await db.query('delete from joukkue where kilpailu_id = $1', [kilpailuId]);
+      for (const [i, j] of joukkueet.entries()) {
+        const nimi = teksti(j.nimi, 200);
+        if (!nimi) throw new Virhe(400, 'joukkue: nimi vaaditaan');
+        const { rows: [uusi] } = await db.query('insert into joukkue (kilpailu_id, nimi, sarja, jarjestys) values ($1, $2, $3, $4) returning id',
+          [kilpailuId, nimi, teksti(j.sarja, 50), i]);
+        for (const [k, osallistujaId] of lista(j.jasenet, 'jasenet').entries()) {
+          const { rowCount } = await db.query(`insert into joukkue_jasen (joukkue_id, osallistuja_id, jarjestys)
+            select $1, id, $3 from osallistuja where id = $2 and kilpailu_id = $4`, [uusi.id, kokonais(osallistujaId, 'jasen'), k, kilpailuId]);
+          if (!rowCount) throw new Virhe(404, `Osallistujaa ${osallistujaId} ei ole tässä kisassa`);
+        }
+      }
+      await kirjaa(db, { kilpailuId, taulu: 'joukkue', avain: { id: kilpailuId }, uusi: joukkueet, kayttaja: kayttaja.sahkoposti });
+    });
+    return { ok: true };
+  },
+
+  // Aikataulu korvataan annetuilta päiviltä (paivat), tai kokonaan, jos paivat puuttuu.
+  async tallennaAikataulu({ kayttaja, runko }) {
+    const { kilpailuId } = await vaadiRooli(kayttaja, runko.id, 'toimisto');
+    const rivit = lista(runko.rivit, 'rivit').map((r, i) => ({
+      paiva: kokonais(r.paiva, 'paiva') || 1, layout_nro: kokonais(r.layout_nro, 'layout_nro'),
+      jarjestys: kokonais(r.jarjestys, 'jarjestys') ?? i, aika: aika(r.aika), osallistuja_id: kokonais(r.osallistuja_id, 'osallistuja_id'),
+      numero: kokonais(r.numero, 'numero'), nimi: teksti(r.nimi, 200), ryhma: kokonais(r.ryhma, 'ryhma'),
+      aloitusasema: kokonais(r.aloitusasema, 'aloitusasema'), tauko: totuus(r.tauko), tuomari: totuus(r.tuomari), teksti: teksti(r.teksti, 100)
+    }));
+    const paivat = runko.paivat == null ? null : lista(runko.paivat, 'paivat').map((p) => kokonais(p, 'paivat'));
+    await transaktio(async (db) => {
+      if (paivat) await db.query('delete from aikataulu_rivi where kilpailu_id = $1 and paiva = any($2::int[])', [kilpailuId, paivat]);
+      else await db.query('delete from aikataulu_rivi where kilpailu_id = $1', [kilpailuId]);
+      for (const r of rivit) {
+        if (paivat && !paivat.includes(r.paiva)) throw new Virhe(400, `Rivin päivä ${r.paiva} ei ole päivissä ${paivat.join(', ')}`);
+        await db.query(`insert into aikataulu_rivi (kilpailu_id, paiva, layout_nro, jarjestys, aika, osallistuja_id, numero, nimi, ryhma,
+                          aloitusasema, tauko, tuomari, teksti) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+        [kilpailuId, r.paiva, r.layout_nro, r.jarjestys, r.aika, r.osallistuja_id, r.numero, r.nimi, r.ryhma, r.aloitusasema, r.tauko, r.tuomari, r.teksti]);
+      }
+      await kirjaa(db, { kilpailuId, taulu: 'aikataulu_rivi', avain: { id: kilpailuId, paivat }, uusi: { maara: rivit.length }, kayttaja: kayttaja.sahkoposti });
+    });
+    return { rivit: rivit.length };
+  },
+
+  async tallennaIlmoittautumiset({ kayttaja, runko }) {
+    const { kilpailuId } = await vaadiRooli(kayttaja, runko.id, 'toimisto');
+    const rivit = lista(runko.rivit, 'rivit');
+    const poista = lista(runko.poista, 'poista').map((id) => kokonais(id, 'poista'));
+    return transaktio(async (db) => {
+      const tallennetut = [];
+      for (const r of rivit) {
+        const arvot = {
+          lahde: String(r.lahde || 'MUU').toUpperCase(), nimi: teksti(r.nimi, 200), sarja: teksti(r.sarja, 50), seura: teksti(r.seura, 200),
+          sportti_id: teksti(r.sportti_id, 40), sahkoposti: teksti(r.sahkoposti, 200), puhelin: teksti(r.puhelin, 50),
+          lisatiedot: teksti(r.lisatiedot, 2000), tuomarikortti: teksti(r.tuomarikortti, 100),
+          maksu_tarkistettava: totuus(r.maksu_tarkistettava), varasija: totuus(r.varasija),
+          siirretty: r.siirretty ? new Date(r.siirretty).toISOString() : null, osallistuja_id: kokonais(r.osallistuja_id, 'osallistuja_id')
+        };
+        if (!arvot.nimi) throw new Virhe(400, 'ilmoittautuminen: nimi vaaditaan');
+        const sarakkeet = Object.keys(arvot);
+        const tulos = r.id
+          ? await db.query(`update ilmoittautuminen set ${sarakkeet.map((s, i) => `${s} = $${i + 3}`).join(', ')}
+                            where id = $1 and kilpailu_id = $2 returning *`, [r.id, kilpailuId, ...sarakkeet.map((s) => arvot[s])])
+          : await db.query(`insert into ilmoittautuminen (kilpailu_id, ${sarakkeet.join(', ')})
+                            values ($1, ${sarakkeet.map((_, i) => `$${i + 2}`).join(', ')}) returning *`, [kilpailuId, ...sarakkeet.map((s) => arvot[s])]);
+        if (!tulos.rows[0]) throw new Virhe(404, `Ilmoittautumista ${r.id} ei ole tässä kisassa`);
+        tallennetut.push(tulos.rows[0]);
+      }
+      if (poista.length) await db.query('delete from ilmoittautuminen where kilpailu_id = $1 and id = any($2::bigint[])', [kilpailuId, poista]);
+      await kirjaa(db, { kilpailuId, taulu: 'ilmoittautuminen', avain: { id: kilpailuId }, uusi: { tallennetut: tallennetut.length, poista }, kayttaja: kayttaja.sahkoposti });
+      return { ilmoittautumiset: tallennetut, poistetut: poista };
+    });
+  },
+
+  async tallennaSaapuminen({ kayttaja, runko }) {
+    const { kilpailuId } = await vaadiRooli(kayttaja, runko.id, 'toimisto');
+    const osallistujaId = kokonais(runko.osallistuja_id, 'osallistuja_id');
+    return transaktio(async (db) => {
+      const { rows: [o] } = await db.query('select id from osallistuja where id = $1 and kilpailu_id = $2', [osallistujaId, kilpailuId]);
+      if (!o) throw new Virhe(404, 'Osallistujaa ei ole tässä kisassa');
+      const { rows: [vanha] } = await db.query('select * from saapuminen where osallistuja_id = $1 for update', [osallistujaId]);
+      let uusi = null;
+      if (runko.poista) {
+        await db.query('delete from saapuminen where osallistuja_id = $1', [osallistujaId]);
+      } else {
+        const summa = (arvo) => (arvo === null || arvo === undefined || arvo === '' ? null : Number(arvo));
+        ({ rows: [uusi] } = await db.query(
+          `insert into saapuminen (osallistuja_id, saapunut, maksutapa, summa, maksutapa2, summa2, ennen, muokkaaja, muokattu)
+           values ($1, $2, $3, $4, $5, $6, $7, $8, now())
+           on conflict (osallistuja_id) do update set saapunut = excluded.saapunut, maksutapa = excluded.maksutapa, summa = excluded.summa,
+             maksutapa2 = excluded.maksutapa2, summa2 = excluded.summa2, ennen = excluded.ennen, muokkaaja = excluded.muokkaaja, muokattu = now()
+           returning *`,
+          [osallistujaId, runko.saapunut ? new Date(runko.saapunut).toISOString() : null, teksti(runko.maksutapa, 20), summa(runko.summa),
+            teksti(runko.maksutapa2, 20), summa(runko.summa2), teksti(runko.ennen, 100), kayttaja.sahkoposti]));
+      }
+      await kirjaa(db, { kilpailuId, taulu: 'saapuminen', avain: { osallistuja_id: osallistujaId }, vanha, uusi, kayttaja: kayttaja.sahkoposti });
+      return { saapuminen: uusi };
+    });
+  },
+
+  async tallennaFinaali({ kayttaja, runko }) {
+    const { kilpailuId } = await vaadiRooli(kayttaja, runko.id, 'toimisto');
+    const ottelut = lista(runko.ottelut, 'ottelut');
+    const sarjat = runko.sarjat == null ? null : lista(runko.sarjat, 'sarjat').map((s) => String(s));
+    await transaktio(async (db) => {
+      if (sarjat) await db.query('delete from finaali_ottelu where kilpailu_id = $1 and sarja = any($2::text[])', [kilpailuId, sarjat]);
+      else await db.query('delete from finaali_ottelu where kilpailu_id = $1', [kilpailuId]);
+      for (const [i, o] of ottelut.entries()) {
+        const voittaja = teksti(o.voittaja, 200);
+        await db.query(`insert into finaali_ottelu (kilpailu_id, sarja, kierros, ottelu_nro, siemen_a, siemen_b, osallistuja_a, osallistuja_b,
+                          nimi_a, nimi_b, tulos_a, tulos_b, voittaja) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+        [kilpailuId, teksti(o.sarja, 50) || '', teksti(o.kierros, 50) || '', kokonais(o.ottelu_nro, 'ottelu_nro') ?? i + 1,
+          kokonais(o.siemen_a, 'siemen_a'), kokonais(o.siemen_b, 'siemen_b'), kokonais(o.osallistuja_a, 'osallistuja_a'),
+          kokonais(o.osallistuja_b, 'osallistuja_b'), teksti(o.nimi_a, 200), teksti(o.nimi_b, 200), kokonais(o.tulos_a, 'tulos_a'),
+          kokonais(o.tulos_b, 'tulos_b'), voittaja]);
+      }
+      await kirjaa(db, { kilpailuId, taulu: 'finaali_ottelu', avain: { id: kilpailuId, sarjat }, uusi: ottelut, kayttaja: kayttaja.sahkoposti });
+    });
+    return { ottelut: ottelut.length };
+  },
+
+  async tallennaMateriaalit({ kayttaja, runko }) {
+    const { kilpailuId } = await vaadiRooli(kayttaja, runko.id, 'toimisto');
+    const materiaalit = lista(runko.materiaalit, 'materiaalit').map((m, i) => {
+      const url = teksti(m.url, 2000);
+      if (!url || !/^https:\/\//.test(url)) throw new Virhe(400, 'materiaali: https-osoite vaaditaan');
+      const tyyppi = String(m.tyyppi || '').toUpperCase();
+      if (!['LOGO', 'OHJE'].includes(tyyppi)) throw new Virhe(400, 'materiaali: tyyppi LOGO tai OHJE');
+      return { tyyppi, nimi: teksti(m.nimi, 200) || tyyppi, url, jarjestys: i };
+    });
+    await transaktio(async (db) => {
+      await db.query('delete from materiaali where kilpailu_id = $1', [kilpailuId]);
+      for (const m of materiaalit) {
+        await db.query('insert into materiaali (kilpailu_id, tyyppi, nimi, url, jarjestys) values ($1, $2, $3, $4, $5)',
+          [kilpailuId, m.tyyppi, m.nimi, m.url, m.jarjestys]);
+      }
+      await kirjaa(db, { kilpailuId, taulu: 'materiaali', avain: { id: kilpailuId }, uusi: materiaalit, kayttaja: kayttaja.sahkoposti });
+    });
+    return { materiaalit };
+  },
+
+  async tallennaJasenet({ kayttaja, runko }) {
+    const { kilpailuId } = await vaadiRooli(kayttaja, runko.id, 'omistaja');
+    const jasenet = lista(runko.jasenet, 'jasenet').map((j) => {
+      const sahkoposti = String(j.sahkoposti || '').trim().toLowerCase();
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(sahkoposti)) throw new Virhe(400, `sähköposti: ${j.sahkoposti}`);
+      if (!ROOLIEN_TASO[j.rooli]) throw new Virhe(400, 'rooli: omistaja, toimisto tai kirjuri');
+      return { sahkoposti, rooli: j.rooli };
+    });
+    if (!jasenet.some((j) => j.rooli === 'omistaja') && !kayttaja.paakayttaja) throw new Virhe(400, 'Kisalla on oltava omistaja');
+    await transaktio(async (db) => {
+      const { rows: vanhat } = await db.query(`select k.sahkoposti, j.rooli from kilpailu_jasen j join kayttaja k on k.id = j.kayttaja_id
+        where j.kilpailu_id = $1`, [kilpailuId]);
+      await db.query('delete from kilpailu_jasen where kilpailu_id = $1', [kilpailuId]);
+      for (const j of jasenet) {
+        const { rows: [k] } = await db.query(`insert into kayttaja (sahkoposti) values ($1)
+          on conflict (sahkoposti) do update set sahkoposti = excluded.sahkoposti returning id`, [j.sahkoposti]);
+        await db.query('insert into kilpailu_jasen (kilpailu_id, kayttaja_id, rooli) values ($1, $2, $3)', [kilpailuId, k.id, j.rooli]);
+      }
+      await kirjaa(db, { kilpailuId, taulu: 'kilpailu_jasen', avain: { id: kilpailuId }, vanha: vanhat, uusi: jasenet, kayttaja: kayttaja.sahkoposti });
+    });
+    return { jasenet };
+  },
+
+  async tallennaSeurat({ kayttaja, runko }) {
+    if (!kayttaja.paakayttaja) throw new Virhe(403, 'Vain pääkäyttäjä muokkaa seuroja');
+    const seurat = lista(runko.seurat, 'seurat');
+    await transaktio(async (db) => {
+      for (const s of seurat) {
+        const nimi = teksti(s.nimi, 200);
+        if (!nimi) throw new Virhe(400, 'seura: nimi vaaditaan');
+        await db.query(`insert into seura (nimi, lyhenne) values ($1, $2) on conflict (nimi) do update set lyhenne = excluded.lyhenne`,
+          [nimi, teksti(s.lyhenne, 50)]);
+      }
+      await kirjaa(db, { kilpailuId: null, taulu: 'seura', avain: {}, uusi: seurat, kayttaja: kayttaja.sahkoposti });
+    });
+    return { seurat: seurat.length };
+  }
+};
+
+function osallistujanArvot(r) {
+  const arvot = {};
+  const jos = (kentta, fn) => { if (kentta in r) arvot[kentta] = fn(r[kentta]); };
+  jos('numero', (v) => kokonais(v, 'numero'));
+  jos('nimi', (v) => teksti(v, 200));
+  jos('sarja', (v) => teksti(v, 50));
+  jos('seura', (v) => teksti(v, 200));
+  jos('ryhma', (v) => kokonais(v, 'ryhma'));
+  jos('aloitusasema', (v) => kokonais(v, 'aloitusasema'));
+  jos('tila', (v) => {
+    const t = String(v || 'MUKANA').toUpperCase();
+    if (!['MUKANA', 'PERUTTU'].includes(t)) throw new Virhe(400, 'tila: MUKANA tai PERUTTU');
+    return t;
+  });
+  jos('tulostila', (v) => teksti(v, 10));
+  jos('tuomari', totuus);
+  jos('ratko1', (v) => kokonais(v, 'ratko1'));
+  jos('ratko2', (v) => kokonais(v, 'ratko2'));
+  jos('huom', (v) => teksti(v, 2000));
+  if ('nimi' in arvot && !arvot.nimi) throw new Virhe(400, 'osallistuja: nimi vaaditaan');
+  return arvot;
+}
+
+async function asetaSporttiId(db, osallistuja, sporttiId) {
+  if (!sporttiId) {
+    await db.query('update osallistuja set henkilo_id = null where id = $1', [osallistuja.id]);
+    return;
+  }
+  const { rows: [h] } = await db.query(`insert into henkilo (sportti_id, nimi) values ($1, $2)
+    on conflict (sportti_id) do update set nimi = excluded.nimi returning id`, [sporttiId, osallistuja.nimi]);
+  await db.query('update osallistuja set henkilo_id = $2 where id = $1', [osallistuja.id, h.id]);
+}
+
+// Asetukset: KISANSPEKSIT-avaimet, arvot tekstiä, lukuja, totuusarvoja tai tekstilistoja.
+export function tarkistaAsetukset(asetukset, { salliNull = false } = {}) {
+  if (typeof asetukset !== 'object' || Array.isArray(asetukset)) throw new Virhe(400, 'asetukset: objekti');
+  const tulos = {};
+  for (const [avain, arvo] of Object.entries(asetukset)) {
+    if (!avain || avain.length > 60) throw new Virhe(400, `asetus: avain ${avain}`);
+    const sallittu = (salliNull && arvo === null) || ['string', 'number', 'boolean'].includes(typeof arvo)
+      || (Array.isArray(arvo) && arvo.every((x) => typeof x === 'string'));
+    if (!sallittu) throw new Virhe(400, `asetus ${avain}: teksti, luku, totuusarvo tai tekstilista`);
+    if (typeof arvo === 'string' && arvo.length > 2000) throw new Virhe(400, `asetus ${avain}: liian pitkä`);
+    tulos[avain] = arvo;
+  }
+  return tulos;
+}
+
+// ---------- käsittelijä ----------
+
+function lahetaJson(res, status, body) {
+  res.setHeader('Content-Type', 'application/json');
+  res.setHeader('Cache-Control', 'private, no-store');
+  return res.status(status).json(body);
+}
+
+async function lueRunko(req) {
+  if (req.body && typeof req.body === 'object') return req.body;
+  if (typeof req.body === 'string') return JSON.parse(req.body || '{}');
+  let data = '';
+  for await (const pala of req) data += pala;
+  return data ? JSON.parse(data) : {};
+}
+
+export function luoKasittelija({ tarkistaToken = tarkistaGoogleToken } = {}) {
+  return async function handler(req, res) {
+    if (!onkoTietokanta()) return lahetaJson(res, 503, { error: 'Tietokantaa ei ole määritetty (DATABASE_URL)' });
+    const toiminto = String(req.query?.toiminto || '');
+    try {
+      if (req.method === 'GET') {
+        const fn = lukuToiminnot[toiminto];
+        if (!fn) throw new Virhe(404, 'Tuntematon toiminto');
+        const kayttaja = await istunnonKayttaja(req);
+        if (!kayttaja && toiminto !== 'istunto') throw new Virhe(401, 'Kirjaudu sisään');
+        return lahetaJson(res, 200, await fn({ req, res, kayttaja, kysely: req.query || {} }));
+      }
+      if (req.method !== 'POST') throw new Virhe(405, 'Vain GET tai POST');
+      if (req.headers?.['x-hallinta'] !== '1') throw new Virhe(403, 'X-Hallinta-otsake puuttuu');
+      const runko = await lueRunko(req).catch(() => { throw new Virhe(400, 'Runko ei ole JSONia'); });
+
+      if (toiminto === 'kirjaudu') {
+        let tiedot;
+        try {
+          tiedot = await tarkistaToken(runko.idToken);
+        } catch (virhe) {
+          throw new Virhe(401, `Googlen kirjautuminen ei kelpaa: ${virhe.message}`);
+        }
+        const [rivi] = await kysy(`insert into kayttaja (sahkoposti, nimi) values ($1, $2)
+          on conflict (sahkoposti) do update set nimi = coalesce(excluded.nimi, kayttaja.nimi) returning id`, [tiedot.sahkoposti, tiedot.nimi]);
+        const kayttaja = await kayttajaSahkopostilla(tiedot.sahkoposti);
+        const [jasen] = await kysy('select 1 from kilpailu_jasen where kayttaja_id = $1 limit 1', [rivi.id]);
+        if (!kayttaja.paakayttaja && !jasen) throw new Virhe(403, `${tiedot.sahkoposti} ei ole minkään kisan järjestäjä`);
+        asetaIstuntoEvaste(req, res, luoIstunto(kayttaja.sahkoposti));
+        return lahetaJson(res, 200, { kayttaja: { sahkoposti: kayttaja.sahkoposti, nimi: kayttaja.nimi, paakayttaja: kayttaja.paakayttaja } });
+      }
+
+      const fn = kirjoitusToiminnot[toiminto];
+      if (!fn) throw new Virhe(404, 'Tuntematon toiminto');
+      const kayttaja = await istunnonKayttaja(req);
+      if (!kayttaja) throw new Virhe(401, 'Kirjaudu sisään');
+      return lahetaJson(res, 200, await fn({ req, res, kayttaja, runko }));
+    } catch (virhe) {
+      if (virhe instanceof Virhe) return lahetaJson(res, virhe.status, { error: virhe.message, ...virhe.lisat });
+      if (virhe?.code === '23505') return lahetaJson(res, 409, { error: 'Arvo on jo käytössä', yksityiskohta: virhe.detail });
+      if (virhe?.code === '23503' || virhe?.code === '23514' || virhe?.code === '22P02') {
+        return lahetaJson(res, 400, { error: 'Virheellinen arvo', yksityiskohta: virhe.detail || virhe.message });
+      }
+      console.error(`[HALLINTA] ${toiminto}:`, virhe);
+      return lahetaJson(res, 500, { error: 'Palvelinvirhe' });
+    }
+  };
+}
+
+export default luoKasittelija();

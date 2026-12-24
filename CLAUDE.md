@@ -100,6 +100,18 @@ timetables for competitions run on Google Sheets. Deployed on Vercel.
 - `api/saa.js` serves the weather forecast for a competition's place (registry column I) from the
   Finnish Meteorological Institute open data (WFS, edited 10-day forecast, free, no key, CC BY 4.0; place names resolved by FMI). Forecasts are kept in `api/_lib/valimuisti.js` (1 h, CDN 30 min).
 
+## Kilpailutietokanta (integraatiohaara `neon`)
+
+- Kisat siirtyvät Google Sheetsistä Neon Postgresiin. Työ tehdään haarassa `neon` (PR:t sinne); `main` ja taulukot
+  pysyvät pääversiona, kunnes haara on valmis. Sopimus: `db/API.md`; skeema: `db/migraatiot/` (uusi muutos = uusi tiedosto,
+  ajettua ei muuteta; ajo Neoniin pushista, `.github/workflows/neon-migraatiot.yml`).
+- `api/hallinta.js` (järjestäjien API, `?toiminto=`), kirjautuminen Googlen ID-tokenilla → allekirjoitettu eväste
+  (`api/_lib/hallintaIstunto.js`), roolit omistaja / toimisto / kirjuri + pääkäyttäjät.
+- Tulokset lasketaan koodissa (`src/tietokanta/tuloslaskenta.js`, master-pohjan kaavojen säännöt).
+- Julkinen puoli: `NEON_LUKU=1` → `api/rekisteri.js` ja `api/kisa.js` lukevat tietokannan kisat ja muodostavat välilehdet
+  taulukon muodossa (`api/_lib/tietokantaValilehdet.js`), joten näkymät eivät muutu.
+- Tietokantatestit tarvitsevat `TEST_DATABASE_URL`:n (CI:ssä Postgres-palvelu; paikallisesti ilman sitä ne ohitetaan).
+
 ## Commands
 
 - `npm ci`, `npm run dev` (needs `vercel dev` on port 3000 for `/api`), `npm test`, `npm run build`, `npm run lint`.
