@@ -1,6 +1,6 @@
 {
   "selite": "Muuta tätä tiedostoa ja pushaa, niin Tuonti-workflow ajaa tuonnin tästä haarasta. kisat: tyhjä = kaikki päättyneet; lataa: false = vain luku ja tarkistus.",
   "kisat": [],
-  "lataa": false,
-  "ajo": 1
+  "lataa": true,
+  "ajo": 2
 }
