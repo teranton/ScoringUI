@@ -129,7 +129,7 @@ timetables for competitions run on Google Sheets. Deployed on Vercel.
   koodit ja PIN:t allekirjoittaa palvelin), Kiti, käyttöoikeudet, muutosloki, sekä seurojen lyhenteet (`#/seurat`,
   ScoringLibin lista `data/seuraluettelo.js`). Tiedot `data/varasto.js`: `VITE_HALLINTA_DATA=api` → `data/apiVarasto.js` (`api/hallinta.js`),
   muuten `data/mallivarasto.js` (esimerkkikisat selaimen localStoragessa). ScoringLibistä siirretty logiikka on
-  `logiikka/` (kilpailuTyypit = KilpailuPohja.suunnittele, arvonta = Distributor, aikataulu = ryhmaAikataulu, tuonti =
+  `logiikka/` (kilpailuTyypit = KilpailuPohja.suunnittele, arvonta = Distributor, aikataulu = ryhmaAikataulu, compakAikataulu = TimetableTauko.js (Compak aikataulu -lomake), tuonti =
   SuomiSport, mobiili = Mobiilikirjaus, kiti = Kiti.js): pidä samat säännöt, kunnes taulukkoversio poistuu.
 - Kiti (`api/_lib/kiti.js`, `api/hallinta.js` `kitiTuomarit` / `kitiLahetys`): tunnukset `KITI_USERNAME`, `KITI_PASSWORD`
   palvelimella. Tuomarikortit luetaan tuotannosta (`KITI_TUOMARIT_URL`), tulokset lähtevät oletuksena testipalveluun

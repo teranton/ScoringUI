@@ -91,17 +91,19 @@ export function muunnaKisa(m) {
   for (const o of osallistujat) if (o.peruttu) saapumiset[o.id] = { ...(saapumiset[o.id] || {}), peruttu: true };
   const layoutPaiva = new Map((m.layoutit || []).map((l) => [l.nro, l.paiva || 1]));
   // Compak linjan kierros ei ole tietokannassa: ampujan vuorot aikajärjestyksessä ovat kierrokset 1, 2, …
+  // Rivit pysyvät layoutin järjestyksessä (tauot ja vapaat numerot mukana), jotta tallennus säilyttää jonon.
   const vuorot = new Map();
-  const aikataulu = (m.aikataulu || []).filter((r) => !r.tauko)
+  const kierrokset = new Map();
+  (m.aikataulu || []).filter((r) => !r.tauko && r.osallistuja_id != null)
     .slice().sort((a, b) => (a.paiva || 1) - (b.paiva || 1) || String(a.aika).localeCompare(String(b.aika)) || a.jarjestys - b.jarjestys)
-    .map((r) => {
-      let kierros;
-      if (r.osallistuja_id != null) {
-        kierros = (vuorot.get(r.osallistuja_id) || 0) + 1;
-        vuorot.set(r.osallistuja_id, kierros);
-      }
-      return { r, kierros };
+    .forEach((r) => {
+      const kierros = (vuorot.get(r.osallistuja_id) || 0) + 1;
+      vuorot.set(r.osallistuja_id, kierros);
+      kierrokset.set(r, kierros);
     });
+  const aikataulu = (m.aikataulu || []).slice()
+    .sort((a, b) => (a.paiva || 1) - (b.paiva || 1) || (a.layout_nro ?? 0) - (b.layout_nro ?? 0) || a.jarjestys - b.jarjestys)
+    .map((r) => ({ r, kierros: kierrokset.get(r) }));
   return {
     rooli: ROOLI[m.rooli] || m.rooli,
     kilpailu: m.kilpailu,
@@ -114,7 +116,10 @@ export function muunnaKisa(m) {
     aikataulu: aikataulu.map(({ r, kierros }) => ({
       paiva: r.paiva || layoutPaiva.get(r.layout_nro) || 1, layoutNro: r.layout_nro, aika: naytonAika(r.aika),
       ryhma: r.ryhma ?? null, asema: r.aloitusasema ? String(r.aloitusasema) : '', osallistujaId: r.osallistuja_id ?? null, jarjestys: r.jarjestys,
-      ...(kierros ? { kierros } : {})
+      ...(kierros ? { kierros } : {}),
+      ...(r.tauko ? { tauko: true, teksti: r.teksti || 'TAUKO' } : {}),
+      ...(r.tuomari ? { tuomari: true } : {}),
+      ...(r.osallistuja_id == null && r.numero != null ? { numero: r.numero } : {})
     })),
     ilmoittautumiset: ilmoittautumiset.filter((i) => i.lahde !== 'SUOMISPORT').map((i) => ({
       id: i.id, lahde: i.lahde, nimi: i.nimi, sarja: i.sarja || '', seura: i.seura || '', aika: i.luotu, siirretty: i.siirretty || '', varasija: !!i.varasija
@@ -138,17 +143,23 @@ function osallistujaApi(o) {
 
 function aikataulunRivit(paikat, osallistujat = []) {
   const henkilo = new Map(osallistujat.map((o) => [String(o.id), o]));
-  // Ryhmäaikataulu: rivi per ryhmän vuoro; Compak linja: rivi per ampujan vuoro. Järjestys juoksee layoutin sisällä.
+  // Ryhmäaikataulu: rivi per ryhmän vuoro; Compak linja: rivi per ampujan vuoro, tauko tai vapaa numero.
+  // Järjestys juoksee layoutin sisällä.
   const laskurit = new Map();
   return paikat.map((p) => {
     const avain = `${p.paiva || 1}:${p.layoutNro}`;
     const jarjestys = laskurit.get(avain) || 0;
     laskurit.set(avain, jarjestys + 1);
+    const o = p.osallistujaId != null ? henkilo.get(String(p.osallistujaId)) : null;
     return {
       paiva: p.paiva || 1, layout_nro: p.layoutNro, jarjestys, aika: apiAika(p.aika),
       ryhma: p.ryhma ?? null, aloitusasema: p.asema ? Number(p.asema) || null : null, osallistuja_id: p.osallistujaId ?? null,
-      // Julkinen Compak-aikataulu (tietokantaValilehdet) lukee numeron, nimen ja tuomarin riviltä.
-      ...(p.osallistujaId != null ? { numero: henkilo.get(String(p.osallistujaId))?.numero ?? null, nimi: henkilo.get(String(p.osallistujaId))?.nimi || '', tuomari: !!henkilo.get(String(p.osallistujaId))?.tuomari } : {})
+      // Julkinen Compak-aikataulu (tietokantaValilehdet) lukee numeron ja nimen riviltä; tuomari = aloitustuomari
+      // tällä rivillä (taulukon nimen perässä oleva U+200B), ei osallistujan tuomarikortti.
+      ...(p.osallistujaId != null ? { numero: o?.numero ?? null, nimi: o?.nimi || '' } : {}),
+      ...(p.osallistujaId == null && p.numero != null && !p.tauko ? { numero: p.numero } : {}),
+      ...(p.tauko ? { tauko: true, teksti: p.teksti || 'TAUKO' } : {}),
+      tuomari: !!p.tuomari
     };
   });
 }
