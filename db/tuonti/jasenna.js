@@ -120,7 +120,7 @@ export function parsiAmpujat(rivit, { lahde = '' } = {}) {
   const otsikko = etsiTulosOtsikko(rivit);
   if (!otsikko) return { ampujat: [], asemia: 0, varoitukset: [`${lahde}: otsikkoriviä (NIMI ja 1) ei löytynyt`] };
   const { normalisoitu, otsikot } = otsikko;
-  const asemat = asemaSarakkeet(otsikot);
+  const asemat = asemaSarakkeet(otsikot, rivit.slice(otsikko.indeksi + 1));
   const viimeinenAsema = asemat.length ? asemat[asemat.length - 1].indeksi : -1;
   const ennenAsemia = (i) => i !== -1 && (asemat.length === 0 || i < asemat[0].indeksi);
   const asemienJalkeen = (i) => i !== -1 && i > viimeinenAsema;

@@ -26,7 +26,8 @@ rows (matched by the sheet id), so a sheet fixed later can be imported again.
   are checked, even if the folder holds older snapshots.
 - `lataa` writes each model into the database in one transaction per competition (`lataa.js`: the `kilpailu` row is
   upserted, so organiser roles and the change log stay and `versio` grows; the imported child rows are replaced; a sheet
-  already loaded under another registry id is refused) and reads it back with `lueKisa` + `laskeTulokset`, the code that builds the
+  already loaded under another registry id is refused; a competition changed in the database since the import (a result
+  whose `muokkaaja` isn't `tuonti`, a mobile entry tab, change log rows) is refused unless `--korvaa` / `"korvaa": true`) and reads it back with `lueKisa` + `laskeTulokset`, the code that builds the
   public `Tulokset Y` from the database. Every shooter's stations and total, and the rank (`sija`) against the sheet's
   own `Tulokset Y`, must match (`vertaaTietokantaan`). Old templates (OMAS, JSF SuperSporting, Jahtiaitta) rank within
   each class there, so the check compares with the class rank when that matches more rows (the report says `sarjasijat`).
@@ -65,8 +66,9 @@ the `neon` branch (and `claude/**` branches) a push that changes `db/tuonti/ajo.
 { "kisat": ["2025_3"], "lataa": true, "ajo": 2 }
 ```
 
-`kisat` empty = every finished competition; `lataa: false` = read and check only. Bump `ajo` to rerun with the same
-choices. Repository secrets: `GOOGLE_CLIENT_EMAIL`, `GOOGLE_PRIVATE_KEY` (the reader account) and `NEON_DATABASE_URL`
+`kisat` empty = every finished competition; `lataa: false` = read and check only; `korvaa: true` = also replace
+competitions changed in the database. Bump `ajo` to rerun with the same choices. Migrations run only from `neon` (as in
+`neon-migraatiot.yml`); from another branch the run checks that the database is up to date and stops otherwise. Repository secrets: `GOOGLE_CLIENT_EMAIL`, `GOOGLE_PRIVATE_KEY` (the reader account) and `NEON_DATABASE_URL`
 (direct, non-pooled connection string). The report is the run summary and a comment on the branch's open PR.
 
 ## Sheet variants (inventory 2026-12-24, 34 registry rows)

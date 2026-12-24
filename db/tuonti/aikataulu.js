@@ -101,7 +101,7 @@ function layoutOtsikosta(otsikko, layoutit, paikka) {
   return nimella ? nimella.nro : paikka;
 }
 
-function ryhmaLohkot(rivit, { alku, layoutit }) {
+function ryhmaLohkot(rivit, { alku, layoutit }, muut = new Set()) {
   const tulos = [];
   const nahdyt = new Map();
   const jarjestys = new Map();
@@ -121,14 +121,18 @@ function ryhmaLohkot(rivit, { alku, layoutit }) {
         const solut = otsikot.map((_, i) => siisti(data[s + 1 + i]));
         if (!aika && solut.every((x) => !x)) break;
         solut.forEach((teksti, i) => {
-          const ryhma = teksti.match(/\d+/);
-          if (!ryhma) return;
+          // Vain "Ryhmä N", "Ryhmä N · asema S" tai pelkkä numero; muu teksti (LOUNAS 12.00) ei ole ryhmä.
+          const ryhma = teksti.match(/^(?:ryhmä|ryhma|squad|group)?\s*(\d+)(?:\s*[·,-]?\s*asema\s*\d+)?$/i);
+          if (!ryhma) {
+            if (teksti) muut.add(teksti.slice(0, 30));
+            return;
+          }
           const asema = teksti.match(/asema\s*(\d+)/i);
           const avain = `${paiva}|${layoutNrot[i]}`;
           const j = jarjestys.get(avain) || 0;
           jarjestys.set(avain, j + 1);
           tulos.push({
-            paiva, layout_nro: layoutNrot[i], jarjestys: j, aika, ryhma: Number(ryhma[0]),
+            paiva, layout_nro: layoutNrot[i], jarjestys: j, aika, ryhma: Number(ryhma[1]),
             ...(asema ? { aloitusasema: Number(asema[1]) } : {})
           });
         });
@@ -147,19 +151,25 @@ export function parsiAikataulut(aikataulut, { alku = null, loppu = null, layouti
     const paiva = m?.[1] ? (monipaivainen ? VALILEHDEN_PAIVA[m[1].toLowerCase()] : 1) : null;
     return { nimi, rivit: rivit || [], paiva };
   });
-  const rivit = [];
-  for (const v of valilehdet) {
-    const ryhmat = ryhmaLohkot(v.rivit, { alku, layoutit });
-    if (ryhmat.length) { rivit.push(...ryhmat); continue; }
+  // Ensin jokainen välilehti, sitten valinta: Aikataulu ohitetaan vain, jos jokin päivän 1 välilehti (La, tai
+  // yksipäiväisessä kisassa Su) tuotti ruudukon, jottei ohjetekstiä sisältävä päivävälilehti syrjäytä oikeaa aikataulua.
+  const jasennetyt = valilehdet.map((v) => {
+    const muut = new Set();
+    const ryhmat = ryhmaLohkot(v.rivit, { alku, layoutit }, muut);
+    if (muut.size) huomiot.push(`${v.nimi}: ohitettiin solut, jotka eivät ole ryhmiä (${[...muut].slice(0, 3).join('; ')})`);
+    if (ryhmat.length) return { v, rivit: ryhmat, ruudukko: false };
     // Rataruudukko: päivä välilehden nimestä (Aikataulu = 1, La = 1, Su = 2).
     const radat = rataruudukko(v.rivit, v.paiva ?? 1, Number(layoutejaPaivassa) || null);
-    if (radat.length) {
-      // Pohjan Aikataulu on ohjetekstiä, kun päivien välilehdet ovat mukana: samaa päivää ei tuoda kahdesti.
-      if (v.paiva === null && valilehdet.some((x) => x.paiva === 1 && x !== v)) continue;
-      rivit.push(...radat);
-      continue;
+    if (!radat.length && v.rivit.some((r) => (r || []).some((x) => siisti(x)))) {
+      huomiot.push(`${v.nimi}: aikataulua ei tunnistettu (ei Start-lohkoa eikä ratarivejä)`);
     }
-    if (v.rivit.some((r) => (r || []).some((s) => siisti(s)))) huomiot.push(`${v.nimi}: aikataulua ei tunnistettu (ei Start-lohkoa eikä ratarivejä)`);
+    return { v, rivit: radat, ruudukko: radat.length > 0 };
+  });
+  const paivanYksiRuudukko = jasennetyt.some((j) => j.ruudukko && j.v.paiva === 1);
+  const rivit = [];
+  for (const j of jasennetyt) {
+    if (j.ruudukko && j.v.paiva === null && paivanYksiRuudukko) continue;
+    rivit.push(...j.rivit);
   }
   // Järjestys juoksevaksi päivän ja layoutin sisällä (sama layout voi tulla kahdelta välilehdeltä tai lohkosta).
   const seuraava = new Map();

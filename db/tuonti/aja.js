@@ -15,7 +15,7 @@ import { tarkistaMalli, vertaaTietokantaan, vertaaAikatauluun } from './tarkista
 import { muodostaRaportti } from './raportti.js';
 
 function valinnat(argv) {
-  const tulos = { komento: argv[0], hakemisto: 'db/tuonti/data', kisat: null, kaikki: false, raportti: null };
+  const tulos = { komento: argv[0], hakemisto: 'db/tuonti/data', kisat: null, kaikki: false, raportti: null, korvaa: false };
   for (let i = 1; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--kaikki') tulos.kaikki = true;
@@ -80,7 +80,7 @@ async function lataa(v, tulokset) {
   try {
     for (const t of tulokset) {
       try {
-        t.lataus = await lataaKilpailu(yhteys, t.malli);
+        t.lataus = await lataaKilpailu(yhteys, t.malli, { korvaa: v.korvaa });
         t.tarkistus.huomiot.push(...t.lataus.varoitukset);
         t.kanta = vertaaTietokantaan(t.malli, await lueTulokset(yhteys, t.lataus.kilpailuId));
         t.kanta.aikataulu = vertaaAikatauluun(t.malli, await lueAikataulut(yhteys, t.lataus.kilpailuId));
@@ -100,7 +100,7 @@ async function lataa(v, tulokset) {
 async function main() {
   const v = valinnat(process.argv.slice(2));
   if (!['lue', 'tarkista', 'lataa', 'kaikki'].includes(v.komento)) {
-    console.error('Käyttö: node db/tuonti/aja.js lue|tarkista|lataa|kaikki [--kisa id,id] [--kaikki] [--hakemisto polku] [--raportti tiedosto]');
+    console.error('Käyttö: node db/tuonti/aja.js lue|tarkista|lataa|kaikki [--kisa id,id] [--kaikki] [--korvaa] [--hakemisto polku] [--raportti tiedosto]');
     process.exit(2);
   }
   if (v.komento === 'lue' || v.komento === 'kaikki') await lue(v);

@@ -99,6 +99,11 @@ test('lataus, toisto ja vertailu laskettuihin tuloksiin', { skip: ohita }, async
     assert.equal(j, 1);
     const [{ versio: jalkeen }] = (await asiakas.query("select versio from kilpailu where id = '2025_99'")).rows;
     assert.ok(jalkeen > ennen);
+    // Tietokannassa korjattu tulos: toisto ei korvaa sitä ilman korvaa-valintaa.
+    await asiakas.query(`update tulos set osumat = 24, muokkaaja = 'toimisto@example.invalid'
+      where osallistuja_id = (select id from osallistuja where kilpailu_id = '2025_99' and numero = 2) and asema_nro = 1`);
+    await assert.rejects(lataaKilpailu(asiakas, malli), /muokattu tietokannassa/);
+    await lataaKilpailu(asiakas, malli, { korvaa: true });
     const toinen = { ...malli, kilpailu: { ...malli.kilpailu, rekisteriId: '2025_98' } };
     await assert.rejects(lataaKilpailu(asiakas, toinen), /jo kisalla 2025_99/);
 

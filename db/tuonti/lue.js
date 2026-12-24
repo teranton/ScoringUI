@@ -8,6 +8,7 @@ import { REKISTERI_SHEET_ID } from '../../api/_lib/sheetAllowlist.js';
 import { siisti, normalisoiOtsikko } from './taulukko.js';
 import { julkisetSarakkeet } from '../../api/_lib/sheetsData.js';
 import { tulkitseRekisterinTotuusarvo, onkoRankingTyyppi, onkoTestiTyyppi } from '../../src/utils/kilpailurekisteri.js';
+import { parsiPaivamaara } from '../../src/utils/kisaStatus.js';
 
 export const TUOTAVAT_VALILEHDET = [
   /^kisanspeksit$/i,
@@ -34,6 +35,14 @@ export function rajaaSarakkeet(nimi, rivit) {
   return rivit.map((r) => pidettavat.map((i) => r?.[i] ?? ''));
 }
 
+// Rekisterin päivä ISO-muotoon (FORMATTED_VALUE voi olla 2026-7-5 tai 5.7.2026, kuten parsiPaivamaara hyväksyy).
+export function isoPaiva(arvo) {
+  const pvm = parsiPaivamaara(siisti(arvo));
+  if (!pvm) return null;
+  const kaksi = (n) => String(n).padStart(2, '0');
+  return `${pvm.getFullYear()}-${kaksi(pvm.getMonth() + 1)}-${kaksi(pvm.getDate())}`;
+}
+
 // Rekisterin rivit (A id, B nimi, C alku, D loppu, E sheet id, F joukkuekisa, G piilotettu, H tyyppi, I paikka, J laji).
 export function parsiRekisteri(rivit) {
   const kisat = [];
@@ -45,8 +54,8 @@ export function parsiRekisteri(rivit) {
       rivi: i + 1,
       id: siisti(rivi[0]),
       nimi: siisti(rivi[1]),
-      alku: siisti(rivi[2]) || null,
-      loppu: siisti(rivi[3]) || null,
+      alku: isoPaiva(rivi[2]),
+      loppu: isoPaiva(rivi[3]),
       sheetId,
       joukkuekisa: tulkitseRekisterinTotuusarvo(rivi[5]) === true,
       piilotettu: tulkitseRekisterinTotuusarvo(rivi[6]) === true,

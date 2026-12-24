@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { jasennaKilpailu, parsiAmpujat, parsiJoukkueet, paatteleLaji, paatteleAsemienPaivat } from './jasenna.js';
 import { tarkistaMalli, vertaaTietokantaan } from './tarkista.js';
-import { parsiRekisteri, valitseTuotavat, onTuotavaValilehti, haeTilannekuva, rajaaSarakkeet } from './lue.js';
+import { parsiRekisteri, valitseTuotavat, onTuotavaValilehti, haeTilannekuva, rajaaSarakkeet, isoPaiva } from './lue.js';
 
 const speksitUusi = [
   ['', '', '', '', '', 'Asema', 'Maks', 'Toiseksi paras'],
@@ -256,6 +256,9 @@ test('nimetyt layoutsarakkeet numeroiden jälkeen ja otsikoton sarjasarake', () 
   // Ratko ei ole asema, eikä nimettyjä sarakkeita oteta ilman yhteistulosta perässä.
   const ilman = parsiAmpujat([['NIMI', '1', '2', 'Ou', 'Ratko1'], ['Testaaja Aino', '20', '21', '22', '']]);
   assert.equal(ilman.asemia, 2);
+  // Päivä- ja tekstisarakkeet eivät ole asemia, eikä sarake, jossa on tekstiä lukujen sijaan.
+  assert.equal(parsiAmpujat([['NIMI', '1', '2', 'Lauantai', 'Sunnuntai', 'TULOS'], ['Testaaja Aino', '20', '21', '41', '0', '41']]).asemia, 2);
+  assert.equal(parsiAmpujat([['NIMI', '1', '2', 'Kerho', 'TULOS'], ['Testaaja Aino', '20', '21', 'SEURA1', '41']]).asemia, 2);
 });
 
 test('päävälilehdeksi valitaan se, jonka nimet ovat tulosvälilehdellä', () => {
@@ -303,4 +306,13 @@ test('sijakaava päätellään tyhjän ratkon sijasta', async () => {
   assert.equal(sijakaava([rivi(1, null), rivi(1, null)]), null);
   // Yleissija: pari voi olla eri sarjoista (Compak SM 2025: Y56 ratkolla, Y ilman).
   assert.equal(sijakaava([rivi(1, null), { ...rivi(27, 24), sarja: 'Y56' }, rivi(27, null)]), 'COUNTIFS');
+});
+
+test('rekisterin päivät ISO-muotoon', () => {
+  assert.equal(isoPaiva('5.7.2026'), '2026-07-05');
+  assert.equal(isoPaiva('2026-7-5'), '2026-07-05');
+  assert.equal(isoPaiva(''), null);
+  const [kisa] = parsiRekisteri([['2027_1', 'Tuleva', '20.1.2027', '', 'abc']]);
+  assert.equal(kisa.alku, '2027-01-20');
+  assert.deepEqual(valitseTuotavat([kisa], { tanaan: '2026-12-24' }), []);
 });

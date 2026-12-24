@@ -49,7 +49,10 @@ export function sarake(normalisoitu, ...ehdot) {
 }
 
 // Asemasarakkeet: peräkkäiset otsikot 1, 2, 3 … ensimmäisestä "1":stä alkaen. Palauttaa [{ nro, indeksi }].
-export function asemaSarakkeet(otsikot) {
+const EI_ASEMA = /^(MA|TI|KE|TO|PE|LA|SU|SA)\.?$|^(RATKO|SIJA|FINAALI|KESKIARVO|MAANANTAI|TIISTAI|KESKIVIIKKO|TORSTAI|PERJANTAI|LAUANTAI|SUNNUNTAI|PÄIVÄ|PAIVA|SEURA|SARJA|NIMI|HUOM|TUOMARI|MAKSU|RYHMÄ|RYHMA|NRO)/i;
+
+// datarivit: otsikon alla olevat rivit; nimetty sarake on asema vain, jos sen täytetyistä soluista valtaosa on lukuja.
+export function asemaSarakkeet(otsikot, datarivit = null) {
   const alku = otsikot.findIndex((o) => o === '1');
   if (alku === -1) return [];
   const sarakkeet = [];
@@ -63,11 +66,17 @@ export function asemaSarakkeet(otsikot) {
   const yht = otsikot.findIndex((o, i) => i >= loppu && /^(TULOS|YHT|TOTAL)/i.test(String(o ?? '').trim()));
   const nimetyt = yht === -1 ? [] : otsikot.slice(loppu, yht);
   if (nimetyt.length && nimetyt.length <= 24
-    && nimetyt.every((o) => /^[\p{L}][\p{L}\d .-]{0,15}$/u.test(String(o ?? '').trim())
-      && !/^(RATKO|SIJA|FINAALI|KESKIARVO|LA|SU|SA|PE)\b/i.test(String(o).trim()))) {
+    && nimetyt.every((o, k) => /^[\p{L}][\p{L}\d .-]{0,15}$/u.test(String(o ?? '').trim())
+      && !EI_ASEMA.test(String(o).trim()) && lukuja(datarivit, loppu + k))) {
     nimetyt.forEach((_, k) => sarakkeet.push({ nro: sarakkeet.length + 1, indeksi: loppu + k }));
   }
   return sarakkeet;
+}
+
+function lukuja(datarivit, i) {
+  if (!datarivit) return true;
+  const taytetyt = datarivit.map((r) => String(r?.[i] ?? '').trim()).filter(Boolean);
+  return taytetyt.length > 0 && taytetyt.filter((t) => /^\d+$/.test(t)).length >= taytetyt.length * 0.8;
 }
 
 // Nimiavain vertailuun: pienet kirjaimet, välit yhdeksi, sanajärjestys ohitetaan (Sukunimi Etunimi = Etunimi Sukunimi),

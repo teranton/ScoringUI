@@ -207,7 +207,23 @@ async function henkiloId(asiakas, o) {
 }
 
 // Kirjoittaa yhden kisan. Palauttaa { kilpailuId, osallistujia, tuloksia, varoitukset }.
-export async function lataaKilpailu(asiakas, malli) {
+// Tietokannassa tehdyt muutokset tuonnin jälkeen: tulos, jonka muokkaaja ei ole tuonti, kirjauksen omat välilehdet
+// (tab_id alle 1000, api/_lib/kirjausTietokanta.js) tai muutosloki. Palauttaa kuvauksen tai null.
+async function tietokannanMuutokset(asiakas, kilpailuId) {
+  const { rows: [m] } = await asiakas.query(`select
+      (select count(*)::int from tulos t join osallistuja o on o.id = t.osallistuja_id
+        where o.kilpailu_id = $1 and t.muokkaaja is distinct from 'tuonti') as tulokset,
+      (select count(*)::int from kirjaus_valilehti where kilpailu_id = $1 and tab_id < 1000) as kirjaus,
+      (select count(*)::int from muutosloki where kilpailu_id = $1) as loki`, [kilpailuId]);
+  const osat = [];
+  if (m.tulokset) osat.push(`${m.tulokset} tulosta muokattu`);
+  if (m.kirjaus) osat.push(`${m.kirjaus} mobiilikirjauksen välilehteä`);
+  if (m.loki) osat.push(`${m.loki} muutoslokin riviä`);
+  return osat.length ? osat.join(', ') : null;
+}
+
+// korvaa: true ajaa tietokannassa tehtyjen muutosten yli (ajo.json "korvaa"); muuten kisa ohitetaan virheenä.
+export async function lataaKilpailu(asiakas, malli, { korvaa = false } = {}) {
   if (!malli.kilpailu.rekisteriId) throw new Error('Rekisterin id puuttuu');
   const { rivit, varoitukset } = riveiksi(malli);
   const r = rivit;
@@ -216,6 +232,8 @@ export async function lataaKilpailu(asiakas, malli) {
     // Toinen kisa samalla taulukolla (sheet_id on yksilöllinen): sitä ei korvata, vaan virhe raporttiin.
     const toinen = await asiakas.query('select id from kilpailu where sheet_id = $1 and id <> $2', [r.kilpailu.sheet_id, r.kilpailu.id]);
     if (toinen.rows[0]) throw new Error(`taulukko on jo kisalla ${toinen.rows[0].id}`);
+    const muutokset = korvaa ? null : await tietokannanMuutokset(asiakas, r.kilpailu.id);
+    if (muutokset) throw new Error(`muokattu tietokannassa tuonnin jälkeen (${muutokset}): ei korvata ilman korvaa-valintaa`);
     // Kilpailurivi päivitetään paikallaan, jotta hallinnassa lisätyt jäsenet ja muutosloki säilyvät ja versio kasvaa
     // (julkisen API:n välimuisti). Tuodut tiedot korvataan kokonaan.
     const k = { ...r.kilpailu, asetukset: JSON.stringify(r.kilpailu.asetukset) };

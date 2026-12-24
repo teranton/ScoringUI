@@ -84,3 +84,23 @@ test('vanha OMAS-ruudukko ilman numeroita: aika ja nimi riittävät', () => {
   const { rivit: tulos } = parsiAikataulut([{ nimi: 'Aikataulu', rivit }]);
   assert.deepEqual(tulos.map((r) => [r.layout_nro, r.aika, r.numero, r.nimi]), [[1, '17:00', null, 'Testaaja Aino'], [2, '17:00', null, 'Kokeilija Bertta']]);
 });
+
+test('ryhmäsolu: vain Ryhmä N, asema tai pelkkä numero; muu teksti raportoidaan', () => {
+  const rivit = [
+    ['', 'Start', 'Layout 1', 'Layout 2'],
+    ['', '10.00', 'Ryhmä 1', '3'],
+    ['', '12.00', 'LOUNAS 12.00', 'Ryhmä 4 · asema 2']
+  ];
+  const { rivit: tulos, huomiot } = parsiAikataulut([{ nimi: 'Aikataulu', rivit }]);
+  assert.deepEqual(tulos.map((r) => [r.ryhma, r.aloitusasema ?? null]), [[1, null], [3, null], [4, 2]]);
+  assert.ok(huomiot.some((h) => h.includes('LOUNAS')));
+});
+
+test('ohjeteksti päivävälilehdellä ei syrjäytä Aikataulu-välilehden ruudukkoa', () => {
+  const ruudukko = [['', 'RATA 1', '', '', 'RATA 2'], ['09:00', '1', 'Testaaja Aino', '09:00', '2', 'Kokeilija Bertta']];
+  const { rivit } = parsiAikataulut([
+    { nimi: 'Aikataulu', rivit: ruudukko },
+    { nimi: 'Aikataulu Su', rivit: [['Aikataulu luodaan myöhemmin.']] }
+  ], { alku: '2026-09-26' });
+  assert.equal(rivit.length, 2);
+});
