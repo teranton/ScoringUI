@@ -9,7 +9,7 @@
 import { lueKisa } from './kisaMalli.js';
 import { MuistiTaulukko, googleVirhe } from './muistiTaulukko.js';
 import { kisanValilehdet } from './tietokantaValilehdet.js';
-import { kysy as oletusKysy, transaktio } from './tietokanta.js';
+import { asiakkaanKysyja, kysy as oletusKysy, transaktio } from './tietokanta.js';
 import { parseCsvRows } from '../../src/utils/csv.js';
 import { PAA_VALILEHTI } from './kirjausRyhma.js';
 import { AIKATAULU_VALILEHDET } from './kirjausData.js';
@@ -18,7 +18,6 @@ import { AIKATAULU_VALILEHDET } from './kirjausData.js';
 const MALLIN_VALILEHDET = { [PAA_VALILEHTI]: 1, KISANSPEKSIT: 2, Aikataulu: 3, 'Aikataulu La': 4, 'Aikataulu Su': 5 };
 export const MOBIILI_MUOKKAAJA = 'mobiili';
 
-const rivitKysyjasta = (db) => (sql, p) => db.query(sql, p).then((r) => r.rows);
 
 // Pääsivu kuten mallipohjassa: otsikkorivi (NRO, NIMI, SARJA, SEURA, RYHMÄ, Ilmoittautunut, tulossarakkeet 1..N) ja
 // rivi per ampuja. Vapaat paikat (numero nimenä) mukana kuten taulukossa.
@@ -100,7 +99,7 @@ async function kirjoitaTulokset(db, kisa, ennen, jalkeen, kayttaja) {
 
 async function batchUpdate(kilpailuId, tunnus, data) {
   return transaktio(async (db) => {
-    const kysy = rivitKysyjasta(db);
+    const kysy = asiakkaanKysyja(db);
     const [lukko] = await kysy('select id from kilpailu where id = $1 for update', [kilpailuId]);
     if (!lukko) throw googleVirhe(404, 'Requested entity was not found.');
     const kisa = await lueKisa(kysy, kilpailuId);

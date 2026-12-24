@@ -7,7 +7,7 @@ import dotenv from 'dotenv';
 dotenv.config();
 
 import { randomBytes } from 'node:crypto';
-import { kysy, onkoTietokanta, transaktio } from './_lib/tietokanta.js';
+import { asiakkaanKysyja, kysy, onkoTietokanta, transaktio } from './_lib/tietokanta.js';
 import { etsiKisanId, lueKisa } from './_lib/kisaMalli.js';
 import {
   LAITTEET, RYHMAT, aikaTeksti, asetaPaperi, kirjausKoodit, kirjausKortit, kirjausTila, kirjaustapa, onNollattava, uusiTabId
@@ -25,6 +25,7 @@ async function laitevalilehdet(kysyja, kilpailuId, { lukitse = false } = {}) {
 import {
   asetaIstuntoEvaste, luoIstunto, lueEvaste, paakayttajatYmparistosta, tarkistaGoogleToken, tarkistaIstunto
 } from './_lib/hallintaIstunto.js';
+import { KitiVirhe, MAKS_TARKISTETTAVIA, kirjaudu as kitiKirjaudu, kitiAsetukset, lahetaTulokset, tarkistaRivit, tuomarikortit } from './_lib/kiti.js';
 
 export class Virhe extends Error {
   constructor(status, viesti, lisat) {
@@ -198,6 +199,12 @@ async function tallennaPohjaRivi(kayttaja, { vanha, kilpailuId, nimi, lahde, lah
 
 // ---------- toiminnot ----------
 
+async function kisanSporttiIdt(kilpailuId) {
+  const rivit = await kysy(`select h.sportti_id from henkilo h join osallistuja o on o.henkilo_id = h.id
+    where o.kilpailu_id = $1 and h.sportti_id is not null`, [kilpailuId]);
+  return new Set(rivit.map((r) => String(r.sportti_id).trim()));
+}
+
 const lukuToiminnot = {
   async istunto({ kayttaja }) {
     return { kayttaja: kayttaja && { sahkoposti: kayttaja.sahkoposti, nimi: kayttaja.nimi, paakayttaja: kayttaja.paakayttaja } };
@@ -281,7 +288,7 @@ const kirjoitusToiminnot = {
     const numero = kokonais(runko.numero, 'numero');
     if (!(numero >= 1 && numero <= 200)) throw new Virhe(400, 'numero: radan tai ryhmän numero');
     return kisanTransaktio(kilpailuId, async (db) => {
-      const kysyja = (sql, p) => db.query(sql, p).then((r) => r.rows);
+      const kysyja = asiakkaanKysyja(db);
       const kisa = await lueKisa(kysyja, kilpailuId);
       const tyyppi = kirjaustapa(kisa) === 'ryhma' ? 'ryhma' : 'rata';
       const tab = tyyppi === 'ryhma' ? RYHMAT : LAITTEET;
@@ -299,7 +306,7 @@ const kirjoitusToiminnot = {
     const { kilpailuId } = await vaadiRooli(kayttaja, runko.id, 'toimisto');
     const numero = kokonais(runko.numero, 'numero');
     return kisanTransaktio(kilpailuId, async (db) => {
-      const kysyja = (sql, p) => db.query(sql, p).then((r) => r.rows);
+      const kysyja = asiakkaanKysyja(db);
       const tab = kirjaustapa(await lueKisa(kysyja, kilpailuId)) === 'ryhma' ? RYHMAT : LAITTEET;
       const rivit = (await laitevalilehdet(kysyja, kilpailuId, { lukitse: true }))[tab];
       if (!rivit?.[numero] || !Number(rivit[numero][6])) return { numero, nollattu: false };
@@ -318,7 +325,7 @@ const kirjoitusToiminnot = {
     if (virheet.length || !PoistetutKiekot.maara(syote)) throw new Virhe(400, `kiekot: muodossa tulossarake/kiekko, esim. 3/12${virheet.length ? ` (${virheet.join(', ')})` : ''}`);
     const palauta = Boolean(runko.palauta);
     return kisanTransaktio(kilpailuId, async (db) => {
-      const kysyja = (sql, p) => db.query(sql, p).then((r) => r.rows);
+      const kysyja = asiakkaanKysyja(db);
       const kisa = await lueKisa(kysyja, kilpailuId);
       const compak = String(kisa.kilpailu.tyyppi).toUpperCase() === 'COMPAK';
       const kiekot = Object.fromEntries(kisa.asemat.map((a) => [a.nro, compak ? POISTETUT_KIEKOT_CONFIG.COMPAK_KIEKKOJA : Number(a.maks) || 0]));
@@ -461,6 +468,34 @@ const kirjoitusToiminnot = {
     const rakenne = rakenteenRunko(runko);
     await kisanTransaktio(kilpailuId, (db) => kirjoitaRakenne(db, kilpailuId, rakenne, kayttaja));
     return rakenne;
+  },
+
+  // Uusinnat (ratko1, ratko2): kirjurikin saa kirjata ne kuten tulokset. Versio kuten tallennaOsallistujat.
+  async tallennaRatkot({ kayttaja, runko }) {
+    const { kilpailuId } = await vaadiRooli(kayttaja, runko.id, 'kirjuri');
+    const rivit = lista(runko.rivit, 'rivit').map((r) => ({
+      id: kokonais(r.id, 'id'), versio: r.versio == null ? null : kokonais(r.versio, 'versio'),
+      ...('ratko1' in r ? { ratko1: kokonais(r.ratko1, 'ratko1') } : {}), ...('ratko2' in r ? { ratko2: kokonais(r.ratko2, 'ratko2') } : {})
+    }));
+    return kisanTransaktio(kilpailuId, async (db) => {
+      const tallennetut = [];
+      const ristiriidat = [];
+      for (const r of rivit) {
+        const { rows: [vanha] } = await db.query('select * from osallistuja where id = $1 and kilpailu_id = $2 for update', [r.id, kilpailuId]);
+        if (!vanha) throw new Virhe(404, `Osallistujaa ${r.id} ei ole tässä kisassa`);
+        if (r.versio != null && r.versio !== vanha.versio) {
+          ristiriidat.push({ id: r.id, nykyinen: { id: vanha.id, versio: vanha.versio, ratko1: vanha.ratko1, ratko2: vanha.ratko2 } });
+          continue;
+        }
+        const sarakkeet = ['ratko1', 'ratko2'].filter((k) => k in r);
+        const asetukset = [...sarakkeet.map((k, i) => `${k} = $${i + 2}`), 'versio = versio + 1', 'muokattu = now()'];
+        const { rows: [uusi] } = await db.query(`update osallistuja set ${asetukset.join(', ')} where id = $1
+          returning id, versio, ratko1, ratko2`, [r.id, ...sarakkeet.map((k) => r[k])]);
+        await kirjaa(db, { kilpailuId, taulu: 'osallistuja', avain: { id: r.id }, vanha: { ratko1: vanha.ratko1, ratko2: vanha.ratko2 }, uusi, kayttaja: kayttaja.sahkoposti });
+        tallennetut.push(uusi);
+      }
+      return { osallistujat: tallennetut, ristiriidat };
+    });
   },
 
   // Osallistujat: lisäys (ei id:tä), muutos (id + versio) ja poisto. Versio-ristiriidat palautetaan, muut tallentuvat.
@@ -783,6 +818,59 @@ const kirjoitusToiminnot = {
       await kirjaa(db, { kilpailuId: rivi.kilpailu_id, taulu: 'tulostepohja', avain: { id: rivi.id }, vanha: { nimi: rivi.nimi, lahde: rivi.lahde }, kayttaja: kayttaja.sahkoposti });
     });
     return { poistettu: rivi.id };
+  },
+
+  // Kiti (api/_lib/kiti.js): tunnukset ovat palvelimella. Tuomarikortit luetaan liiton tuotannosta, tulokset
+  // lähetetään oletuksena testipalveluun (KITI_TULOKSET_URL).
+  async kitiTuomarit({ kayttaja, runko }) {
+    const { kilpailuId } = await vaadiRooli(kayttaja, runko.id, 'toimisto');
+    const pyydetyt = lista(runko.sporttiIdt, 'sporttiIdt');
+    if (pyydetyt.length > MAKS_TARKISTETTAVIA) throw new Virhe(400, `Enintään ${MAKS_TARKISTETTAVIA} Sportti-ID:tä kerralla`);
+    // Vain tämän kisan osallistujat: liiton tunnuksilla ei haeta muiden tietoja.
+    const omat = await kisanSporttiIdt(kilpailuId);
+    const idt = pyydetyt.map((x) => String(x ?? '').trim()).filter((x) => omat.has(x));
+    try {
+      const a = kitiAsetukset();
+      const istunto = await kitiKirjaudu({ pohja: a.tuomaritUrl, kayttaja: a.kayttaja, salasana: a.salasana });
+      return { tilat: await tuomarikortit(idt, istunto), osoite: a.tuomaritUrl };
+    } catch (e) {
+      if (e instanceof KitiVirhe) throw new Virhe(e.status, e.message);
+      throw e;
+    }
+  },
+
+  // Vain omistaja lähettää, ja kisa sidotaan yhteen Kitin kilpailuun (KITI_KILPAILU asetuksissa, ensimmäinen lähetys
+  // tallentaa sen); toisen numeron voi antaa vain pääkäyttäjä. Rivien Sportti-ID:t ovat tämän kisan osallistujia.
+  async kitiLahetys({ kayttaja, runko }) {
+    const { kilpailuId } = await vaadiRooli(kayttaja, runko.id, 'omistaja');
+    const kitiKilpailu = kokonais(runko.kitiKilpailu, 'kitiKilpailu');
+    if (!(kitiKilpailu > 0)) throw new Virhe(400, 'kitiKilpailu: Kitin kilpailun numero vaaditaan');
+    const [k] = await kysy(`select asetukset->>'KITI_KILPAILU' as kiti from kilpailu where id = $1`, [kilpailuId]);
+    if (k?.kiti && String(k.kiti) !== String(kitiKilpailu) && !kayttaja.paakayttaja) {
+      throw new Virhe(403, `Kisa on sidottu Kitin kilpailuun ${k.kiti}. Vain pääkäyttäjä voi vaihtaa sen.`);
+    }
+    try {
+      const rivit = tarkistaRivit(runko.rivit);
+      const omat = await kisanSporttiIdt(kilpailuId);
+      const vieras = rivit.flatMap((r) => [r.sport_id, ...String(r.team_members).split(',')]).map((x) => x.trim()).find((x) => x && !omat.has(x));
+      if (vieras) throw new Virhe(400, `Sportti-ID ${vieras} ei ole tämän kisan osallistuja`);
+      const a = kitiAsetukset();
+      const istunto = await kitiKirjaudu({ pohja: a.tuloksetUrl, kayttaja: a.kayttaja, salasana: a.salasana });
+      if (!k?.kiti || String(k.kiti) !== String(kitiKilpailu)) {
+        await kysy(`update kilpailu set asetukset = coalesce(asetukset, '{}'::jsonb) || jsonb_build_object('KITI_KILPAILU', $2::text) where id = $1`, [kilpailuId, String(kitiKilpailu)]);
+      }
+      const tulokset = await lahetaTulokset(kitiKilpailu, rivit, istunto);
+      // Loki ei saa kaataa vastausta: rivit ovat jo Kitissä, ja näkymän pitää tietää mitkä.
+      try {
+        await transaktio((db) => kirjaa(db, { kilpailuId, taulu: 'kiti', avain: { kitiKilpailu }, uusi: { osoite: a.tuloksetUrl, lahetetty: tulokset.filter((t) => t.ok).length, virheita: tulokset.filter((t) => !t.ok).length }, kayttaja: kayttaja.sahkoposti }));
+      } catch (e) {
+        console.error('[HALLINTA] kiti-loki:', e);
+      }
+      return { tulokset, osoite: a.tuloksetUrl };
+    } catch (e) {
+      if (e instanceof KitiVirhe) throw new Virhe(e.status, e.message);
+      throw e;
+    }
   },
 
   async tallennaSeurat({ kayttaja, runko }) {

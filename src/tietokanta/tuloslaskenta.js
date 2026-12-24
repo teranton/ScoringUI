@@ -3,7 +3,8 @@
 //
 // Henkilöt (Tulokset Y):
 // - TULOS = kaikkien tulossarakkeiden summa; päivätulokset = sarakkeet, joiden layoutin päivä on 1 / 2.
-// - Sija = 1 + parempien määrä, kun verrataan TULOS, sitten Ratko1, sitten Ratko2 (COUNTIFS-kaava).
+// - Sija = 1 + parempien määrä, kun verrataan TULOS, sitten Ratko1, sitten Ratko2 (pohjan RANK(TULOS + Ratko1/1000 +
+//   Ratko2/10⁶), tyhjä ratko = 0). Asetuksella SIJAKAAVA = COUNTIFS vanhan pohjan kaava: tyhjää ratkoa ei verrata.
 //   Countback ei vaikuta sijaan: tasan olevat jakavat sijan.
 // - Järjestys: TULOS, Ratko1, Ratko2 laskevasti, sitten viimeiset 7 tulossaraketta lopusta alkaen (countback),
 //   sitten ampujanumero nousevasti. Pohjan SORT-kaava lajittelee sarakkeet p+7, p+8, p+9, p+6 … p, missä
@@ -52,15 +53,21 @@ function paivaSarakkeittain(asemat, layoutit) {
 
 // Sija COUNTIFS-tapaan: 1 + niiden määrä, jotka ovat parempia tuloksessa, tai samassa tuloksessa parempia
 // ratkossa 1, tai samoissa paremmat ratkossa 2.
-function laskeSijat(rivit, kentta, ryhmittely = () => '') {
+function laskeSijat(rivit, kentta, ryhmittely = () => '', countifs = false) {
+  // Nykyinen pohja (RANK): tyhjä ratko = 0. Vanha pohja (COUNTIFS): tyhjää ratkoa ei verrata lainkaan, koska
+  // COUNTIFS(ratko; ">"&"") ei laske mitään; tyhjä ratko jakaa sijan tuloksen mukaan.
+  const ratkoParempi = (m, r) => (countifs ? r !== null && (m ?? -Infinity) > r : (m ?? 0) > (r ?? 0));
+  const ratkoSama = (m, r) => (countifs ? m === r : (m ?? 0) === (r ?? 0));
   for (const r of rivit) {
     let parempia = 0;
     const ryhma = ryhmittely(r);
     for (const m of rivit) {
       if (m === r || ryhmittely(m) !== ryhma) continue;
       if (m.tulos > r.tulos
-        || (m.tulos === r.tulos && m.ratko1 > r.ratko1)
-        || (m.tulos === r.tulos && m.ratko1 === r.ratko1 && m.ratko2 > r.ratko2)) parempia += 1;
+        || (m.tulos === r.tulos && ratkoParempi(m.ratko1Arvo, r.ratko1Arvo))
+        || (m.tulos === r.tulos && ratkoSama(m.ratko1Arvo, r.ratko1Arvo) && ratkoParempi(m.ratko2Arvo, r.ratko2Arvo))) {
+        parempia += 1;
+      }
     }
     r[kentta] = parempia + 1;
   }
@@ -105,8 +112,10 @@ export function laskeTulokset(data) {
   });
 
   const henkilot = kaikki.filter((r) => !onVapaaPaikka(r.nimi) && r.osallistuja.tila !== 'PERUTTU');
-  laskeSijat(henkilot, 'sija');
-  laskeSijat(henkilot, 'sarjaSija', (r) => r.sarja);
+  // Kilpailun asetus SIJAKAAVA = COUNTIFS: vanhan pohjan sijakaava (tuonti päättelee sen taulukon sijoista).
+  const countifs = String(data?.kilpailu?.asetukset?.SIJAKAAVA ?? '').trim().toUpperCase() === 'COUNTIFS';
+  laskeSijat(henkilot, 'sija', () => '', countifs);
+  laskeSijat(henkilot, 'sarjaSija', (r) => r.sarja, countifs);
 
   const arvo = (r, nro) => r.asemat[sarakkeet.indexOf(nro)] ?? 0;
   const vertaaHenkilot = (a, b) => vertaaLaskevasti(a.tulos, b.tulos)
