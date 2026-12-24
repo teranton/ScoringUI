@@ -5,6 +5,17 @@
 import { kysy } from './tietokanta.js';
 import { lueKisa } from './kisaMalli.js';
 import { kisanValilehdet } from './tietokantaValilehdet.js';
+import { julkisetSarakkeet, kanoninenValilehti, onMobiiliValilehti, rivitCsvksi } from './sheetsData.js';
+
+// Mobiilikirjauksen välilehdet (Radat live, kiekot tuloksissa) kirjaus_valilehti-riveistä vain julkisin sarakkein,
+// kuten taulukon luku (sheetsData.julkisetSarakkeet). Solut muotoiltuina kuten Sheetsin FORMATTED_VALUE.
+async function mobiiliValilehdet(id, nimet) {
+  const pyydetyt = nimet.filter(onMobiiliValilehti).map((n) => kanoninenValilehti(n) || n);
+  if (!pyydetyt.length) return {};
+  const rivit = await kysy('select nimi, rivit from kirjaus_valilehti where kilpailu_id = $1 and nimi = any($2::text[])', [id, pyydetyt]);
+  const muotoile = (v) => (v === true ? 'TRUE' : v === false ? 'FALSE' : v ?? '');
+  return Object.fromEntries(rivit.map((r) => [r.nimi, rivitCsvksi(julkisetSarakkeet(r.nimi, r.rivit.map((rivi) => (rivi || []).map(muotoile))))]));
+}
 
 const TUNNUKSET_TTL_MS = 60 * 1000;
 const MAKS_VALIMUISTISSA = 50;
@@ -31,6 +42,15 @@ async function tietokannanTunnukset(nyt) {
   return tunnusHaku;
 }
 
+// Tietokannan kisan id koodin tai osoitteen tunnuksesta (id tai sheet_id), tai null. Tuntematon tunnus tarkistetaan
+// tietokannasta uudelleen, kun edellisestä hausta on yli 5 s (juuri luotu kisa).
+export async function tietokannanKisaId(tunnus, { nyt = Date.now() } = {}) {
+  const id = (await tietokannanTunnukset(nyt)).get(tunnus);
+  if (id || nyt - tunnuksetHaettu < 5000) return id || null;
+  tunnuksetHaettu = 0;
+  return (await tietokannanTunnukset(nyt)).get(tunnus) || null;
+}
+
 // Palauttaa { kilpailu, csvByName, notFound, lahde } tai null, jos kisa ei ole tietokannassa.
 export async function tietokannanValilehdet(tunnus, nimet, { nyt = Date.now() } = {}) {
   const id = (await tietokannanTunnukset(nyt)).get(tunnus);
@@ -44,7 +64,14 @@ export async function tietokannanValilehdet(tunnus, nimet, { nyt = Date.now() } 
   }
   const kisa = await lueKisa(kysy, id);
   if (!kisa) return null;
-  const tulos = { kilpailu: kisa.kilpailu, ...kisanValilehdet(kisa, nimet) };
+  const { csvByName, notFound } = kisanValilehdet(kisa, nimet);
+  const mobiili = await mobiiliValilehdet(id, notFound);
+  const tulos = {
+    kilpailu: kisa.kilpailu,
+    csvByName: { ...csvByName, ...Object.fromEntries(notFound.filter((n) => mobiili[kanoninenValilehti(n) || n] !== undefined)
+      .map((n) => [n, mobiili[kanoninenValilehti(n) || n]])) },
+    notFound: notFound.filter((n) => mobiili[kanoninenValilehti(n) || n] === undefined)
+  };
   valimuisti.delete(avain);
   valimuisti.set(avain, tulos);
   if (valimuisti.size > MAKS_VALIMUISTISSA) valimuisti.delete(valimuisti.keys().next().value);
