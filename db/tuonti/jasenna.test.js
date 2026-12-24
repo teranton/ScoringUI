@@ -240,3 +240,54 @@ test('ryhmä "Ryhmä N · asema S", PERUTTU tilasarakkeesta ja logot ScoringUI:n
     { tyyppi: 'OHJE', nimi: 'Kartta', osoite: 'https://example.invalid/kartta' }
   ]);
 });
+
+test('nimetyt layoutsarakkeet numeroiden jälkeen ja otsikoton sarjasarake', () => {
+  const rivit = [
+    ['NRO', 'NIMI', '', 'SEURA', '1', '2', 'Ou', 'Li', 'TULOS YHT.', 'Ratko1'],
+    ['1', 'Testaaja Aino', 'Y', 'SEURA1', '20', '21', '22', '23', '86', '']
+  ];
+  const { ampujat, asemia } = parsiAmpujat(rivit);
+  assert.equal(asemia, 4);
+  assert.equal(ampujat[0].sarja, 'Y');
+  assert.deepEqual(Object.keys(ampujat[0].tulokset), ['1', '2', '3', '4']);
+  // Ratko ei ole asema, eikä nimettyjä sarakkeita oteta ilman yhteistulosta perässä.
+  const ilman = parsiAmpujat([['NIMI', '1', '2', 'Ou', 'Ratko1'], ['Testaaja Aino', '20', '21', '22', '']]);
+  assert.equal(ilman.asemia, 2);
+});
+
+test('päävälilehdeksi valitaan se, jonka nimet ovat tulosvälilehdellä', () => {
+  const vanhaKopio = [
+    ['NRO', 'NIMI', 'SARJA', 'SEURA', '1', '2', '3', 'TULOS YHT.'],
+    ['1', 'Toinen Kisa', 'Y', 'S', '25', '25', '25', '75'],
+    ['2', 'Vanha Rivi', 'Y', 'S', '24', '24', '24', '72']
+  ];
+  const oikea = [
+    ['NRO', 'NIMI', 'SARJA', 'SEURA', '1', '2', '3', 'TULOS YHT.'],
+    ['1', 'Testaaja Aino', 'Y', 'SEURA1', '23', '24', '23', '70'],
+    ['2', 'Kokeilija Bertta', 'N', 'SEURA2', '24', '23', '23', '70']
+  ];
+  const malli = jasennaKilpailu(kuva({
+    'OSALLISTUJAT+TULOKSET': vanhaKopio, OSALLISTUJAT: oikea, 'Tulokset Y': tuloksetY, KISANSPEKSIT: speksitUusi
+  }));
+  assert.equal(malli.lahde.paavalilehti, 'OSALLISTUJAT');
+  assert.deepEqual(malli.osallistujat.map((o) => o.nimi), ['Testaaja Aino', 'Kokeilija Bertta']);
+  assert.ok(malli.varoitukset.some((v) => v.includes('valittiin OSALLISTUJAT')));
+  assert.equal(malli.viite[0].rivi, 4);
+});
+
+test('tarkistus: sarjan sisäinen sija verrataan sarjasijaan', () => {
+  const malli = jasennaKilpailu(kuva({ 'OSALLISTUJAT+TULOKSET': paa, 'Tulokset Y': [
+    [],
+    ['', 'SIJA', 'NIMI', 'SARJA', 'SEURA', 'TULOS', '1', '2', '3', 'TULOS '],
+    ['', '1', 'Testaaja Aino', 'Y', 'SEURA1', '70', '23', '24', '23', '70'],
+    ['', '1', 'Kokeilija Bertta', 'N', 'SEURA2', '70', '24', '23', '23', '70']
+  ], KISANSPEKSIT: speksitUusi }));
+  const kanta = malli.osallistujat.filter((o) => o.tulos?.osumat).map((o, i) => ({
+    numero: o.numero, nimi: o.nimi, sarja: o.sarja, tulos: 70, sija: i + 1, sarjaSija: 1,
+    tulokset: Object.fromEntries(Object.entries(o.tulokset).map(([k, v]) => [k, v.osumat]))
+  }));
+  const tulos = vertaaTietokantaan(malli, kanta);
+  assert.equal(tulos.sijaKentta, 'sarjaSija');
+  assert.equal(tulos.sijatTasmaa, 2);
+  assert.ok(tulos.ok);
+});

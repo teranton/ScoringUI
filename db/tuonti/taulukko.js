@@ -57,6 +57,16 @@ export function asemaSarakkeet(otsikot) {
     if (otsikot[i] !== String(sarakkeet.length + 1)) break;
     sarakkeet.push({ nro: sarakkeet.length + 1, indeksi: i });
   }
+  // Kevät Comppi 2025: numeroiden jälkeen layoutit on nimetty (1 2 3 4 Ou Li Lu Ra TULOS YHT.). Nimetyt sarakkeet ovat
+  // asemia vain, jos niitä seuraa heti yhteistulos ja yksikään ei ole tyhjä tai tunnettu muu sarake.
+  const loppu = sarakkeet.length ? sarakkeet[sarakkeet.length - 1].indeksi + 1 : alku;
+  const yht = otsikot.findIndex((o, i) => i >= loppu && /^(TULOS|YHT|TOTAL)/i.test(String(o ?? '').trim()));
+  const nimetyt = yht === -1 ? [] : otsikot.slice(loppu, yht);
+  if (nimetyt.length && nimetyt.length <= 24
+    && nimetyt.every((o) => /^[\p{L}][\p{L}\d .-]{0,15}$/u.test(String(o ?? '').trim())
+      && !/^(RATKO|SIJA|FINAALI|KESKIARVO|LA|SU|SA|PE)\b/i.test(String(o).trim()))) {
+    nimetyt.forEach((_, k) => sarakkeet.push({ nro: sarakkeet.length + 1, indeksi: loppu + k }));
+  }
   return sarakkeet;
 }
 

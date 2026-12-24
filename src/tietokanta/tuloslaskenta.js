@@ -3,7 +3,8 @@
 //
 // Henkilöt (Tulokset Y):
 // - TULOS = kaikkien tulossarakkeiden summa; päivätulokset = sarakkeet, joiden layoutin päivä on 1 / 2.
-// - Sija = 1 + parempien määrä, kun verrataan TULOS, sitten Ratko1, sitten Ratko2 (COUNTIFS-kaava).
+// - Sija = 1 + parempien määrä, kun verrataan TULOS, sitten Ratko1, sitten Ratko2 (COUNTIFS-kaava). Tyhjää ratkoa
+//   ei verrata: COUNTIFS(ratko; ">"&"") ei laske yhtään, joten tyhjä ratko jakaa sijan tuloksen mukaan.
 //   Countback ei vaikuta sijaan: tasan olevat jakavat sijan.
 // - Järjestys: TULOS, Ratko1, Ratko2 laskevasti, sitten viimeiset 7 tulossaraketta lopusta alkaen (countback),
 //   sitten ampujanumero nousevasti. Pohjan SORT-kaava lajittelee sarakkeet p+7, p+8, p+9, p+6 … p, missä
@@ -58,9 +59,11 @@ function laskeSijat(rivit, kentta, ryhmittely = () => '') {
     const ryhma = ryhmittely(r);
     for (const m of rivit) {
       if (m === r || ryhmittely(m) !== ryhma) continue;
+      // Tyhjä ratko ei häviä eikä voita (COUNTIFS(ratko; ">"&"") ei laske mitään): vain täytettyjä verrataan.
       if (m.tulos > r.tulos
-        || (m.tulos === r.tulos && m.ratko1 > r.ratko1)
-        || (m.tulos === r.tulos && m.ratko1 === r.ratko1 && m.ratko2 > r.ratko2)) parempia += 1;
+        || (m.tulos === r.tulos && r.ratko1Arvo !== null && (m.ratko1Arvo ?? -Infinity) > r.ratko1Arvo)
+        || (m.tulos === r.tulos && m.ratko1Arvo === r.ratko1Arvo && r.ratko2Arvo !== null
+          && (m.ratko2Arvo ?? -Infinity) > r.ratko2Arvo)) parempia += 1;
     }
     r[kentta] = parempia + 1;
   }

@@ -135,6 +135,8 @@ export function parsiAmpujat(rivit, { lahde = '' } = {}) {
     // Ilmoittautumisen tila (ScoringLibin Saapuminen: Ilmoittautunut, muuten MAKSU). Vain PERUTTU luetaan; maksutietoa ei.
     tila: sarake(normalisoitu, 'ILMOITTAUTUNUT', 'MAKSU')
   };
+  // Compak AM 2025: SARJA-otsikko puuttuu, sarja on otsikottomassa sarakkeessa NIMI- ja SEURA-sarakkeiden välissä.
+  if (s.sarja === -1 && s.nimi !== -1 && s.seura === s.nimi + 2 && normalisoitu[s.nimi + 1] === '') s.sarja = s.nimi + 1;
   // TULOS ennen asemia (päivätulosten kanssa) tai TULOS YHT. asemien jälkeen; kumpi tahansa käy vertailuun.
   const tulosSarakkeet = normalisoitu
     .map((o, i) => (/^(TULOS|TULOSYHT|YHT|YHTEENSA|TOTAL)$/.test(o) ? i : -1))
@@ -300,15 +302,6 @@ export function jasennaKilpailu(kuva) {
   const asetusArvot = asetukset(speksiRivit);
   const { asemaMaksimit, asemaToiseksiParasKaytossa } = parseAsemaSpeksitRows(speksiRivit);
 
-  // Päävälilehti: ensimmäinen, jolla on tuloksia (OMAS 2025: OSALLISTUJAT+TULOKSET tyhjä, OSALLISTUJAT täytetty).
-  const paaEhdokkaat = PAAVALILEHDET.map((p) => etsiValilehti(v, p)).filter(Boolean);
-  let paa = null;
-  for (const ehdokas of paaEhdokkaat) {
-    const jasennetty = parsiAmpujat(ehdokas.rivit, { lahde: ehdokas.nimi });
-    if (onTuloksia(jasennetty.ampujat)) { paa = { ...jasennetty, nimi: ehdokas.nimi }; break; }
-    if (!paa && jasennetty.ampujat.length) paa = { ...jasennetty, nimi: ehdokas.nimi };
-  }
-
   let viite = null;
   for (const malli of TULOSVALILEHDET) {
     const t = etsiValilehti(v, malli);
@@ -317,6 +310,28 @@ export function jasennaKilpailu(kuva) {
     if (onTuloksia(jasennetty.ampujat)) { viite = { ...jasennetty, nimi: t.nimi }; break; }
   }
   if (!viite) varoitukset.push('Tulosvälilehteä (Tulokset Y, LOPPUTULOKSET, TULOKSET) ei löytynyt tai siinä ei ole tuloksia');
+
+  // Päävälilehti: tuloksellisista ehdokkaista se, jonka nimistä useimmat ovat tulosvälilehdellä; tasan ensimmäinen.
+  // OMAS 2025: OSALLISTUJAT+TULOKSET on tyhjä tai jäänyt edellisen kisan kopioksi, oikeat tiedot ovat OSALLISTUJAT-välilehdellä.
+  const viiteNimet = new Set((viite?.ampujat || []).map((a) => nimiAvain(a.nimi)));
+  const paaEhdokkaat = PAAVALILEHDET.map((p) => etsiValilehti(v, p)).filter(Boolean);
+  let paa = null;
+  let paaOsuvat = -1;
+  for (const ehdokas of paaEhdokkaat) {
+    const jasennetty = parsiAmpujat(ehdokas.rivit, { lahde: ehdokas.nimi });
+    if (onTuloksia(jasennetty.ampujat)) {
+      const osuvat = jasennetty.ampujat.filter((a) => viiteNimet.has(nimiAvain(a.nimi))).length;
+      if (!paa || !onTuloksia(paa.ampujat) || osuvat > paaOsuvat) {
+        if (paa && onTuloksia(paa.ampujat)) {
+          varoitukset.push(`Välilehden ${paa.nimi} nimet eivät vastaa tulosvälilehteä: päävälilehdeksi valittiin ${ehdokas.nimi}`);
+        }
+        paa = { ...jasennetty, nimi: ehdokas.nimi };
+        paaOsuvat = osuvat;
+      }
+    } else if (!paa && jasennetty.ampujat.length) {
+      paa = { ...jasennetty, nimi: ehdokas.nimi };
+    }
+  }
 
   let osallistujaLahde = paa;
   if (!paa || !onTuloksia(paa.ampujat)) {
@@ -395,8 +410,8 @@ export function jasennaKilpailu(kuva) {
     aikataulut,
     kiekot: parsiKiekot(v),
     materiaalit: materiaalit(speksiRivit),
-    viite: viite ? viite.ampujat.map(({ sija, nimi, sarja, seura, tulos, tulokset, ratko1, ratko2 }) => ({
-      sija: sija ?? null, nimi, sarja, seura, tulos, tulokset, ratko1, ratko2
+    viite: viite ? viite.ampujat.map(({ rivi, sija, nimi, sarja, seura, tulos, tulokset, ratko1, ratko2 }) => ({
+      rivi, sija: sija ?? null, nimi, sarja, seura, tulos, tulokset, ratko1, ratko2
     })) : [],
     varoitukset
   };

@@ -107,27 +107,34 @@ export function vertaaTietokantaan(malli, kannasta) {
     if (!Number.isInteger(v.sija)) continue;
     viiteSija.set(avain(v), viiteSija.has(avain(v)) ? null : v.sija);
   }
-  let sijatTasmaa = 0;
+  // Vanhoissa pohjissa (OMAS, JSF SuperSporting, Jahtiaitta) Tulokset Y:n sija on sarjan sisäinen: verrataan siihen
+  // laskentaan (yleissija tai sarjasija), joka osuu useammin.
+  const parit = [];
   for (const a of malli.osallistujat.filter(onTulos)) {
     const ehdokkaat = kanta.get(avain(a)) || [];
     const k = ehdokkaat.find((x) => x.numero === a.numero) || ehdokkaat[0];
     if (!k) { virheet.push({ tyyppi: 'kanta-puuttuu', rivi: a.rivi, kuvaus: 'ei tietokannassa' }); continue; }
     kanta.set(avain(a), ehdokkaat.filter((x) => x !== k));
+    parit.push({ a, k, sija: viiteSija.get(avain(a)) });
+  }
+  const osuu = (kentta) => parit.filter(({ k, sija }) => Number.isInteger(sija) && k[kentta] === sija).length;
+  const sijaKentta = osuu('sarjaSija') > osuu('sija') ? 'sarjaSija' : 'sija';
+  let sijatTasmaa = 0;
+  for (const { a, k, sija } of parit) {
     const eroavat = [];
     for (const [nro, arvo] of Object.entries(a.tulokset)) {
       if (Number.isInteger(arvo.osumat) && k.tulokset?.[nro] !== arvo.osumat) eroavat.push(`asema ${nro}`);
     }
     const summa = asemaSumma(a);
     if (summa !== null && k.tulos !== summa) eroavat.push(`tulos ${k.tulos} ≠ ${summa}`);
-    const sija = viiteSija.get(avain(a));
-    if (Number.isInteger(sija) && Number.isInteger(k.sija)) {
-      if (k.sija !== sija) eroavat.push(`sija ${k.sija} ≠ taulukon ${sija}`);
+    if (Number.isInteger(sija) && Number.isInteger(k[sijaKentta])) {
+      if (k[sijaKentta] !== sija) eroavat.push(`${sijaKentta === 'sija' ? 'sija' : 'sarjasija'} ${k[sijaKentta]} ≠ taulukon ${sija}`);
       else sijatTasmaa++;
     }
     if (eroavat.length) virheet.push({ tyyppi: 'kanta-ero', rivi: a.rivi, kuvaus: eroavat.join(', ') });
     else tasmaa++;
   }
-  return { ok: virheet.length === 0, tasmaa, sijatTasmaa, virheet };
+  return { ok: virheet.length === 0, tasmaa, sijatTasmaa, sijaKentta, virheet };
 }
 
 export { asemaSumma };

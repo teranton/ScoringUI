@@ -92,7 +92,8 @@ export async function haeTilannekuva(pyynto, kisa, { nyt = () => new Date() } = 
   };
 }
 
-// Palvelutilin pyyntöfunktio. 429:n jälkeen odotetaan (Googlen kiintiö 60 lukua minuutissa per tili).
+// Palvelutilin pyyntöfunktio. 429:n jälkeen odotetaan (Googlen kiintiö 60 lukua minuutissa per tili), ohimenevä
+// 500/502/503 yritetään uudelleen lyhyemmällä tauolla.
 export async function luoGooglePyynto() {
   const { haeGoogleAsiakas } = await import('../../api/_lib/googleAuth.js');
   const asiakas = await haeGoogleAsiakas();
@@ -105,6 +106,10 @@ export async function luoGooglePyynto() {
         const tila = virhe?.response?.status;
         if (tila === 429 && yritys < 4) {
           await new Promise((r) => setTimeout(r, 15000 * (yritys + 1)));
+          continue;
+        }
+        if ([500, 502, 503].includes(tila) && yritys < 3) {
+          await new Promise((r) => setTimeout(r, 5000 * (yritys + 1)));
           continue;
         }
         throw new Error(`Sheets API ${tila || ''}: ${virhe?.message || virhe}`, { cause: virhe });
