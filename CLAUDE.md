@@ -110,6 +110,11 @@ timetables for competitions run on Google Sheets. Deployed on Vercel.
 - Tulokset lasketaan koodissa (`src/tietokanta/tuloslaskenta.js`, master-pohjan kaavojen säännöt).
 - Julkinen puoli: `NEON_LUKU=1` → `api/rekisteri.js` ja `api/kisa.js` lukevat tietokannan kisat ja muodostavat välilehdet
   taulukon muodossa (`api/_lib/tietokantaValilehdet.js`), joten näkymät eivät muutu.
+- Mobiilikirjaus ja ilmoittautumislomake tietokantakisoissa: `api/kirjaus.js` käyttää Sheets-kutsujen sijaan
+  `api/_lib/kirjausTietokanta.js`:ää (laitteiden välilehdet taulussa `kirjaus_valilehti`, muistitaulukko
+  `api/_lib/muistiTaulukko.js` sama kuin simulaattorissa), ja `api/ilmoittaudu.js` kirjoittaa `ilmoittautuminen`-tauluun.
+  Toimiston koodit, PINit, paperitila, kiekon poisto (`api/_lib/poistetutKiekot.js`, ScoringLibin PoistetutKiekot.js:n
+  apufunktiot: pidä samoina) ja nollaus ovat `api/hallinta.js`:n `kirjaus*`-toimintoja.
 - Tietokantatestit tarvitsevat `TEST_DATABASE_URL`:n (CI:ssä Postgres-palvelu; paikallisesti ilman sitä ne ohitetaan).
 
 ## Commands

@@ -151,6 +151,24 @@ test('hallinta: kisan luonti, rakenne, osallistujat, tulokset, oikeudet', { skip
   assert.equal(varasija.body.ilmoittautumiset[0].puhelin, '040');
   assert.equal(varasija.body.ilmoittautumiset[0].varasija, true);
 
+  // Tuloksellista ampujaa ei poisteta ilman pakota-lippua; palautetuissa riveissä on Sportti-ID.
+  const poistoTuloksin = await kutsu('tallennaOsallistujat', { evaste: tero, runko: { id, poista: [bea.id] } });
+  assert.equal(poistoTuloksin.statusCode, 409, JSON.stringify(poistoTuloksin.body));
+  assert.equal(vaihto.body.osallistujat.find((o) => o.id === bea.id).sportti_id, '456');
+  const lista = await kutsu('kisat', { evaste: tero });
+  const listalla = lista.body.kisat.find((k) => k.id === id);
+  assert.equal(listalla.kilpailunstatus, 'UPCOMING');
+  assert.equal(listalla.osallistujia, 2);
+
+  // Luonti rakenteineen yhdessä tapahtumassa: virheellinen rakenne ei jätä kisaa.
+  const ennen = (await kanta.kysy('select count(*)::int as n from kilpailu'))[0].n;
+  const huono = await kutsu('luoKisa', { evaste: tero, runko: { nimi: 'Rikki', tyyppi: 'ESP', layoutit: [{ nro: 1 }], asemat: [{ nro: 1, layout_nro: 9 }] } });
+  assert.equal(huono.statusCode, 400, JSON.stringify(huono.body));
+  assert.equal((await kanta.kysy('select count(*)::int as n from kilpailu'))[0].n, ennen);
+  const hyva = await kutsu('luoKisa', { evaste: tero, runko: { nimi: 'Ehjä', tyyppi: 'ESP', layoutit: [{ nro: 1 }], asemat: [{ nro: 1, layout_nro: 1, maks: 8 }] } });
+  assert.equal(hyva.statusCode, 200, JSON.stringify(hyva.body));
+  assert.equal((await kanta.kysy('select count(*)::int as n from asema where kilpailu_id = $1', [hyva.body.id]))[0].n, 1);
+
   const loki = await kutsu('loki', { evaste: tero, kysely: { id } });
   assert.ok(loki.body.loki.some((r) => r.taulu === 'tulos'));
   const versio = (await kanta.kysy('select versio from kilpailu where id = $1', [id]))[0].versio;
