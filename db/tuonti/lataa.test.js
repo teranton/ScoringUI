@@ -96,3 +96,20 @@ test('lataus, toisto ja vertailu laskettuihin tuloksiin', { skip: ohita }, async
     asiakas.release();
   }
 });
+
+test('ESP: asemien päivät asema.paiva-sarakkeeseen ja päivätulokset laskennasta', { skip: ohita }, async () => {
+  const esp = structuredClone(kuva);
+  esp.rekisteri = { ...esp.rekisteri, id: '2025_97', nimi: 'Testi ESP', sheetId: 'taulukko_esp_1234567890' };
+  const malli = jasennaKilpailu(esp);
+  assert.equal(malli.kilpailu.laji, 'ESP');
+  const asiakas = await kanta.allas.connect();
+  try {
+    await lataaKilpailu(asiakas, malli);
+    const paivat = (await asiakas.query("select nro, layout_nro, paiva from asema where kilpailu_id = '2025_97' order by nro")).rows;
+    assert.deepEqual(paivat.map((a) => [a.nro, a.layout_nro, a.paiva]), [[1, null, 1], [2, null, 1], [3, null, 2], [4, null, 2]]);
+    const aino = (await lueTulokset(asiakas, '2025_97')).find((k) => k.numero === 1);
+    assert.deepEqual(aino.paivat, { 1: 47, 2: 43 });
+  } finally {
+    asiakas.release();
+  }
+});

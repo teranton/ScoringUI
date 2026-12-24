@@ -72,11 +72,10 @@ export function riveiksi(malli) {
     nro: a.nro,
     layout_nro: SARAKE_ON_LAYOUT.has(laji) && layoutNrot.has(a.nro) ? a.nro : null,
     maks: a.maks,
-    toiseksi_paras: a.toiseksiParas ? 1 : null
+    toiseksi_paras: a.toiseksiParas ? 1 : null,
+    // Päivä taulukon LA/SU-sarakkeista (002: asema.paiva menee layoutin päivän edelle).
+    paiva: a.paiva || 1
   }));
-  if (!SARAKE_ON_LAYOUT.has(laji) && malli.asemat.some((a) => (a.paiva || 1) !== 1)) {
-    varoitukset.push('Päivätulokset: asemien päivä ei mahdu skeemaan (asema ilman layoutia), päivä 2 näkyy päivänä 1');
-  }
 
   // Osallistujat. Numero on yksilöllinen kisassa: toistuva numero jätetään tyhjäksi.
   const numerot = new Set();
@@ -204,7 +203,7 @@ export async function lataaKilpailu(asiakas, malli) {
     );
     for (const taulu of TUODUT_TAULUT) await asiakas.query(`delete from ${taulu} where kilpailu_id = $1`, [r.kilpailu.id]);
     for (const l of r.layoutit) await lisaa(asiakas, 'layout', { kilpailu_id: r.kilpailu.id, ...l });
-    await lisaaMonta(asiakas, 'asema', ['kilpailu_id', 'nro', 'layout_nro', 'maks', 'toiseksi_paras'],
+    await lisaaMonta(asiakas, 'asema', ['kilpailu_id', 'nro', 'layout_nro', 'maks', 'toiseksi_paras', 'paiva'],
       r.asemat.map((a) => ({ kilpailu_id: r.kilpailu.id, ...a })));
 
     const idt = [];

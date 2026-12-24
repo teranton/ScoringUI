@@ -37,9 +37,8 @@ column, its day from the sheet's day columns); stations → `asema`; main-tab ro
 `finaali_ottelu`; `LOGO:` / `OHJE:` → `materiaali`.
 
 Not loaded yet: timetables (kept in the model as raw rows; old competitions' timetables matter little after the day)
-and mobile targets (`kiekot` in the model, for `kirjauskortti`). Day results of Sporting / ESP: the schema gives a station
-its day only through a layout, and the sheets don't say which stations belong to which layout, so their day 2 shows as day 1
-(reported per competition).
+and mobile targets (`kiekot` in the model, for `kirjauskortti`). Each station's day comes from the sheet's day columns (LA/SU …)
+and goes to `asema.paiva` (migration 002), so day results also work for Sporting / ESP, whose stations have no layout.
 
 The report (`raportti.js`) has registry ids, tab names, counts and sheet row numbers only, never names, because it goes
 to the Actions log and to a PR comment. The process exits with 1 when any competition has a difference.
