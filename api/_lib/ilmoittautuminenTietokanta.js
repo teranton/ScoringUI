@@ -2,7 +2,7 @@
 // (lomakkeenTila, tarkistaLomake, kaksoiskappaleet, ILMOITTAUTUMISEN_MAKSIMI / _VARASIJAT), mutta ilmoittautuminen on
 // ilmoittautuminen-taulun rivi (lahde LOMAKE). Kisan rivin lukko sarjallistaa lähetykset, joten raja ei ylity, vaikka
 // kaksi ilmoittautumista tulisi yhtä aikaa.
-import { transaktio } from './tietokanta.js';
+import { asiakkaanKysyja, transaktio } from './tietokanta.js';
 import { lueKisa } from './kisaMalli.js';
 import { kisanValilehdet } from './tietokantaValilehdet.js';
 import { parseCsvRows } from '../../src/utils/csv.js';
@@ -12,7 +12,7 @@ import {
 
 export async function ilmoittauduTietokantaan({ kilpailuId, runko, nyt = new Date() }) {
   return transaktio(async (db) => {
-    const kysy = (sql, p) => db.query(sql, p).then((r) => r.rows);
+    const kysy = asiakkaanKysyja(db);
     await kysy('select id from kilpailu where id = $1 for update', [kilpailuId]);
     const kisa = await lueKisa(kysy, kilpailuId);
     if (!kisa) return { status: 404, body: { error: 'Kisaa ei löydy' } };

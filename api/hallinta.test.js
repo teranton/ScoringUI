@@ -100,6 +100,9 @@ test('hallinta: kisan luonti, rakenne, osallistujat, tulokset, oikeudet', { skip
   const kirjurinTulos = await kutsu('tallennaTulokset', { evaste: kirjuri, runko: { id, muutokset: [{ osallistuja_id: aki.id, asema_nro: 2, osumat: 25, versio: 0 }] } });
   assert.equal(kirjurinTulos.statusCode, 200, JSON.stringify(kirjurinTulos.body));
   assert.equal((await kutsu('tallennaOsallistujat', { evaste: kirjuri, runko: { id, rivit: [{ nimi: 'Uusi' }] } })).statusCode, 403);
+  const ratko = await kutsu('tallennaRatkot', { evaste: kirjuri, runko: { id, rivit: [{ id: bea.id, ratko1: 7 }] } });
+  assert.equal(ratko.statusCode, 200, JSON.stringify(ratko.body));
+  assert.equal(ratko.body.osallistujat[0].ratko1, 7);
   const kirjurinKisa = await kutsu('kisa', { evaste: kirjuri, kysely: { id } });
   assert.equal(kirjurinKisa.body.rooli, 'kirjuri');
   assert.equal(kirjurinKisa.body.osallistujat[0].huom, undefined);
