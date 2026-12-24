@@ -85,6 +85,13 @@ export default function PohjaPaneeli({ kisaId, pohjat, oletus, valittu, pohja, s
   const [tila, setTila] = useState('');
   const [virhe, setVirhe] = useState('');
   const [kaynnissa, setKaynnissa] = useState(false);
+  // Nimi ja yhteisyys koskevat valittua pohjaa: toisen pohjan valinta tyhjentää ne, jotta tallennus ei nimeä
+  // pohjaa uudelleen edellisen kuvan tai tuonnin nimellä. Uusi kuvapohja ('uusi') pitää tiedostosta otetun nimen.
+  const [nimenPohja, setNimenPohja] = useState(valittu);
+  if (valittu !== nimenPohja) {
+    setNimenPohja(valittu);
+    if (valittu !== 'uusi') { setNimi(''); setYhteinen(false); }
+  }
   const rivi = pohjat.find((p) => String(p.id) === String(valittu));
   const demo = !kisaId;
 
@@ -114,7 +121,7 @@ export default function PohjaPaneeli({ kisaId, pohjat, oletus, valittu, pohja, s
 
   const tallenna = (uutena) => aja(async () => {
     const v = await lahetaPohjatoiminto('tallennaTulostepohja', {
-      id: kisaId, pohjaId: uutena ? undefined : rivi?.id, nimi: nimi || rivi?.nimi || 'Kuvapohja', yhteinen, pohja
+      id: kisaId, pohjaId: uutena ? undefined : rivi?.id, nimi: nimi || (uutena ? `${rivi?.nimi || 'Kuvapohja'}${rivi ? ' (kopio)' : ''}` : undefined), yhteinen, pohja
     });
     setTila('Pohja tallennettu.');
     onTallennettu(v.pohja);

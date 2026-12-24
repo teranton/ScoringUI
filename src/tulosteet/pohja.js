@@ -5,7 +5,7 @@
 //   muoto: { tyyppi: 'muoto', x, y, w, h, kierto, muoto, tayte, reuna, rooli, teksti }
 //          muoto: suorakulmio | pyorea | ellipsi | ei (vain teksti); rooli 'punainenPalkki' = Slidesin RED_BAR
 //          teksti: { pystyTasaus: ylos|keski|alas, sisennys: { v, o, y, a } (mm), kappaleet: [{ tasaus, rivivali,
-//                    ennenPt, jalkeenPt, osat: [{ teksti, fontti, paksuus, kokoPt, lihava, kursiivi, alleviivattu, vari }] }] }
+//                    ennenPt, jalkeenPt, tyhjaPt (tyhjän rivin koko), osat: [{ teksti, fontti, paksuus, kokoPt, lihava, kursiivi, alleviivattu, vari }] }] }
 //   viiva: { tyyppi: 'viiva', x1, y1, x2, y2, vari, leveysMm }
 // Mitat millimetreinä sivun vasemmasta yläkulmasta, kierto asteina keskipisteen ympäri.
 // Lähteet: Google Slides (slidesPohjaksi: ScoringLibin BibModule-pohja, paikkamerkit {{X}}, {{Etunimi}} {{Sukunimi}},
@@ -77,6 +77,7 @@ function tarkistaTeksti(t) {
     rivivali: luku(k.rivivali ?? 100, 'rivivali', 10, 1000),
     ennenPt: luku(k.ennenPt ?? 0, 'ennenPt', 0, 500),
     jalkeenPt: luku(k.jalkeenPt ?? 0, 'jalkeenPt', 0, 500),
+    ...(k.tyhjaPt !== undefined && k.tyhjaPt !== null ? { tyhjaPt: luku(k.tyhjaPt, 'tyhjaPt', 1, 1000) } : {}),
     osat: (Array.isArray(k.osat) ? k.osat : []).slice(0, 50).map((o) => {
       const fontti = String(o.fontti || 'Arial');
       if (!FONTTI.test(fontti)) throw new Error(`pohja: fontti ${fontti}`);
@@ -244,7 +245,8 @@ function tekstiSlidesista(shape, perittyTyyli, teema, varoitukset) {
     if (!kappale) uusi();
     const s = { ...perittyTyyli, ...(ajo.style || {}) };
     const sisalto = String(ajo.content || '').replace(/\n$/, '').replace(/\v/g, '\n');
-    if (!sisalto) continue;
+    // Tyhjä rivi: vain kappaleen loppumerkki; sen koko määrää rivin korkeuden.
+    if (!sisalto) { kappale.tyhjaPt ??= pyorista((pisteet(s.fontSize) || 18) * skaala); continue; }
     const fontti = s.weightedFontFamily?.fontFamily || s.fontFamily || 'Arial';
     kappale.osat.push({
       teksti: sisalto, fontti: FONTTI.test(fontti) ? fontti : 'Arial',
@@ -259,7 +261,8 @@ function tekstiSlidesista(shape, perittyTyyli, teema, varoitukset) {
     pystyTasaus: PYSTY[shape.shapeProperties?.contentAlignment] || (shape.shapeType === 'TEXT_BOX' ? 'ylos' : 'keski'),
     // Slidesin oletussisennys: 0,1" sivuilla, 0,05" ylä- ja alareunassa.
     sisennys: { v: 2.54, o: 2.54, y: 1.27, a: 1.27 },
-    kappaleet: kappaleet.filter((k) => k.osat.length || kappaleet.length === 1)
+    // Tyhjät rivit säilyvät, jotta tekstin rivit pysyvät paikallaan.
+    kappaleet
   };
 }
 

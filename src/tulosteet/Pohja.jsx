@@ -32,12 +32,15 @@ function usePohjanFontit(pohja) {
       }
     }
     if (!fontit.size) return undefined;
-    const perheet = [...fontit].map(([nimi, paksuudet]) => `family=${encodeURIComponent(nimi).replace(/%20/g, '+')}:wght@${[...paksuudet].sort((a, b) => a - b).join(';')}`);
-    const linkki = document.createElement('link');
-    linkki.rel = 'stylesheet';
-    linkki.href = `https://fonts.googleapis.com/css2?${perheet.join('&')}&display=block`;
-    document.head.appendChild(linkki);
-    return () => linkki.remove();
+    // Yksi linkki per fontti ja paksuus: Google hylkää koko pyynnön, jos yksikin perhe tai paksuus puuttuu.
+    const linkit = [...fontit].flatMap(([nimi, paksuudet]) => [...paksuudet].map((paksuus) => {
+      const linkki = document.createElement('link');
+      linkki.rel = 'stylesheet';
+      linkki.href = `https://fonts.googleapis.com/css2?family=${encodeURIComponent(nimi).replace(/%20/g, '+')}:wght@${paksuus}&display=block`;
+      document.head.appendChild(linkki);
+      return linkki;
+    }));
+    return () => linkit.forEach((l) => l.remove());
   }, [pohja]);
 }
 
@@ -56,7 +59,7 @@ function Teksti({ teksti, arvot }) {
               fontFamily: `'${o.fontti}', Arial, sans-serif`, fontSize: `${o.kokoPt}pt`, fontWeight: o.paksuus,
               fontStyle: o.kursiivi ? 'italic' : 'normal', textDecoration: o.alleviivattu ? 'underline' : 'none', color: o.vari
             }}>{taytaPaikkamerkit(o.teksti, arvot)}</span>
-          )) : '\u00a0'}
+          )) : <span style={{ fontSize: `${k.tyhjaPt || 18}pt` }}>{'\u00a0'}</span>}
         </p>
       ))}
     </div>

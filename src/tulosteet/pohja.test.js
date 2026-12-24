@@ -114,3 +114,18 @@ test('kuvaPohja ja kentät, sivun asettelu pohjan muodon mukaan', () => {
   assert.deepEqual(pohjanSivu(pohja, 'A5'), { suunta: 'landscape', paikka: [148.5, 210], rinnakkain: true });
   assert.deepEqual(pohjanSivu(kuvaPohja({}), 'A5'), { suunta: 'portrait', paikka: [210, 148.5], rinnakkain: false });
 });
+
+test('slidesPohjaksi: tyhjä rivi säilyy loppumerkin koossa', () => {
+  const kappale = (sisalto, koko) => [{ paragraphMarker: { style: { alignment: 'CENTER' } } }, { textRun: { content: sisalto, style: { fontSize: { magnitude: koko, unit: 'PT' } } } }];
+  const esitys = {
+    pageSize: { width: emu(297), height: emu(210) },
+    slides: [{ objectId: 's', pageElements: [{ objectId: 't', size: { width: emu(200), height: emu(150) },
+      shape: { shapeType: 'TEXT_BOX', text: { textElements: [...kappale('{{X}}\n', 170), ...kappale('\n', 40), ...kappale('{{Seura}}\n', 30)] } } }] }]
+  };
+  const { pohja } = slidesPohjaksi(esitys);
+  const kappaleet = pohja.elementit[0].teksti.kappaleet;
+  assert.equal(kappaleet.length, 3);
+  assert.deepEqual(kappaleet[1].osat, []);
+  assert.equal(kappaleet[1].tyhjaPt, 40);
+  assert.equal(tarkistaPohja(pohja).elementit[0].teksti.kappaleet[1].tyhjaPt, 40);
+});
