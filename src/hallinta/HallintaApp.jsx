@@ -1,0 +1,146 @@
+// src/hallinta/HallintaApp.jsx
+// Järjestäjien hallinta tietokantaversiolle: korvaa taulukon ja ScoringLibin valikot (kilpailun luonti,
+// asetukset, osallistujat ja tuonnit, ryhmät, aikataulu, tulossyöttö ja ratkot, joukkueet, saapuminen,
+// käyttöoikeudet). Tiedot tulevat tietovarastosta (data/varasto.js): tietokannan API tai malli selaimessa.
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  CalendarDays, ClipboardList, Cog, Contact, History, LayoutGrid, ListChecks, LogOut, Medal, Shuffle, Target, Trophy, UserCheck, Users
+} from 'lucide-react';
+import { haeVarasto } from './data/varasto.js';
+import { useReitti, reitti } from './reititys.js';
+import { saa } from './logiikka/oikeudet.js';
+import { Latautuu, Viesti } from './komponentit/Yhteiset.jsx';
+import { Button } from '../components/ui/button';
+import { cn } from '../lib/utils';
+import Kirjautuminen from './nakymat/Kirjautuminen.jsx';
+import KilpailuLista from './nakymat/KilpailuLista.jsx';
+import UusiKilpailu from './nakymat/UusiKilpailu.jsx';
+import Yleiskatsaus from './nakymat/Yleiskatsaus.jsx';
+import Asetukset from './nakymat/Asetukset.jsx';
+import Radat from './nakymat/Radat.jsx';
+import Osallistujat from './nakymat/Osallistujat.jsx';
+import Ryhmat from './nakymat/Ryhmat.jsx';
+import Aikataulu from './nakymat/Aikataulu.jsx';
+import Tulossyotto from './nakymat/Tulossyotto.jsx';
+import Ratkot from './nakymat/Ratkot.jsx';
+import Joukkueet from './nakymat/Joukkueet.jsx';
+import Saapuminen from './nakymat/Saapuminen.jsx';
+import Kayttajat from './nakymat/Kayttajat.jsx';
+import Muutosloki from './nakymat/Muutosloki.jsx';
+
+const OSIOT = [
+  { avain: 'yleiskatsaus', nimi: 'Yleiskatsaus', Ikoni: LayoutGrid, toiminto: 'nayta', Nakyma: Yleiskatsaus },
+  { avain: 'asetukset', nimi: 'Asetukset', Ikoni: Cog, toiminto: 'asetukset', Nakyma: Asetukset },
+  { avain: 'radat', nimi: 'Radat ja asemat', Ikoni: Target, toiminto: 'asetukset', Nakyma: Radat },
+  { avain: 'osallistujat', nimi: 'Osallistujat', Ikoni: Contact, toiminto: 'osallistujat', Nakyma: Osallistujat },
+  { avain: 'ryhmat', nimi: 'Arvonta ja ryhmät', Ikoni: Shuffle, toiminto: 'ryhmat', Nakyma: Ryhmat },
+  { avain: 'aikataulu', nimi: 'Aikataulu', Ikoni: CalendarDays, toiminto: 'aikataulu', Nakyma: Aikataulu },
+  { avain: 'tulokset', nimi: 'Tulossyöttö', Ikoni: ClipboardList, toiminto: 'tulokset', Nakyma: Tulossyotto },
+  { avain: 'ratkot', nimi: 'Ratkot ja sijat', Ikoni: Medal, toiminto: 'tulokset', Nakyma: Ratkot },
+  { avain: 'joukkueet', nimi: 'Joukkueet', Ikoni: Users, toiminto: 'joukkueet', Nakyma: Joukkueet },
+  { avain: 'saapuminen', nimi: 'Saapuminen', Ikoni: UserCheck, toiminto: 'saapuminen', Nakyma: Saapuminen },
+  { avain: 'kayttajat', nimi: 'Käyttöoikeudet', Ikoni: ListChecks, toiminto: 'kayttajat', Nakyma: Kayttajat },
+  { avain: 'loki', nimi: 'Muutosloki', Ikoni: History, toiminto: 'nayta', Nakyma: Muutosloki }
+];
+
+/** Kilpailun kaikki tiedot kerralla; näkymät päivittävät paikallista kopiota tallennuksen jälkeen. */
+function useKilpailu(varasto, id) {
+  const [kisa, setKisa] = useState(null);
+  const [virhe, setVirhe] = useState('');
+  const lataa = useCallback(async () => {
+    try {
+      setVirhe('');
+      setKisa(await varasto.kilpailu(id));
+    } catch (e) {
+      setVirhe(e.message);
+    }
+  }, [varasto, id]);
+  // Työtila avataan kilpailun avaimella (key), joten toinen kilpailu alkaa tyhjästä tilasta.
+  useEffect(() => {
+    varasto.kilpailu(id).then(setKisa).catch((e) => setVirhe(e.message));
+  }, [varasto, id]);
+  return { kisa, setKisa, lataa, virhe };
+}
+
+function KilpailuTyotila({ varasto, istunto, kilpailuId, osio }) {
+  const { kisa, setKisa, lataa, virhe } = useKilpailu(varasto, kilpailuId);
+  const sallitut = useMemo(() => (kisa ? OSIOT.filter((o) => saa(kisa.rooli, o.toiminto, { paakayttaja: istunto.paakayttaja })) : []), [kisa, istunto]);
+  if (virhe) return <Viesti tyyppi="virhe">{virhe}</Viesti>;
+  if (!kisa) return <Latautuu />;
+  const valittu = sallitut.find((o) => o.avain === osio) || sallitut[0];
+  const { Nakyma } = valittu;
+  return (
+    <div className="grid gap-6 lg:grid-cols-[14rem_1fr]">
+      <nav aria-label="Kilpailun osiot" className="-mx-4 overflow-x-auto px-4 lg:mx-0 lg:overflow-visible lg:px-0">
+        <div className="mb-3 hidden lg:block">
+          <a href={reitti()} className="text-xs text-[hsl(var(--muted-foreground))] hover:underline">← Kaikki kilpailut</a>
+          <p className="mt-1 font-semibold leading-tight">{kisa.kilpailu.nimi}</p>
+        </div>
+        <ul className="flex gap-1 lg:flex-col">
+          {sallitut.map(({ avain, nimi, Ikoni }) => (
+            <li key={avain}>
+              <a
+                href={reitti('k', kilpailuId, avain)}
+                aria-current={avain === valittu.avain ? 'page' : undefined}
+                className={cn('flex items-center gap-2 whitespace-nowrap rounded-md px-3 py-2 text-sm',
+                  avain === valittu.avain ? 'bg-[hsl(var(--primary))] text-white' : 'hover:bg-[hsl(var(--muted))]')}
+              >
+                <Ikoni className="h-4 w-4" aria-hidden /> {nimi}
+              </a>
+            </li>
+          ))}
+        </ul>
+      </nav>
+      <main className="min-w-0">
+        <Nakyma varasto={varasto} kisa={kisa} setKisa={setKisa} lataa={lataa} istunto={istunto} />
+      </main>
+    </div>
+  );
+}
+
+export default function HallintaApp() {
+  const varasto = useMemo(() => haeVarasto(), []);
+  const r = useReitti();
+  const [istunto, setIstunto] = useState(undefined);
+  const [virhe, setVirhe] = useState('');
+
+  useEffect(() => {
+    varasto.istunto().then(setIstunto).catch((e) => { setVirhe(e.message); setIstunto(null); });
+  }, [varasto]);
+
+  const ulos = async () => {
+    await varasto.kirjauduUlos();
+    setIstunto(null);
+  };
+
+  return (
+    <div className="min-h-screen bg-[hsl(var(--background))] text-[hsl(var(--foreground))]">
+      <header className="border-b border-[hsl(var(--border))] bg-[#1a4a75] text-white">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 px-4 py-3">
+          <a href={reitti()} className="flex items-center gap-2 font-semibold">
+            <Trophy className="h-5 w-5" aria-hidden /> TT Tulospalvelu · Hallinta
+          </a>
+          {istunto ? (
+            <div className="flex items-center gap-3 text-sm">
+              <span className="hidden sm:inline">{istunto.sahkoposti}</span>
+              <Button size="sm" variant="secondary" onClick={ulos}><LogOut className="h-4 w-4" aria-hidden /> Kirjaudu ulos</Button>
+            </div>
+          ) : null}
+        </div>
+      </header>
+      {varasto.tyyppi === 'malli' ? (
+        <div className="bg-amber-100 px-4 py-1.5 text-center text-xs text-amber-900">
+          Esikatselu: tiedot tallentuvat vain tähän selaimeen. Tietokanta otetaan käyttöön myöhemmin.
+        </div>
+      ) : null}
+      <div className="mx-auto max-w-7xl px-4 py-6">
+        {virhe ? <Viesti tyyppi="virhe" className="mb-4">{virhe}</Viesti> : null}
+        {istunto === undefined ? <Latautuu />
+          : !istunto ? <Kirjautuminen varasto={varasto} onKirjautunut={setIstunto} />
+            : r.sivu === 'uusi' ? <UusiKilpailu varasto={varasto} />
+              : r.sivu === 'kilpailu' ? <KilpailuTyotila key={r.kilpailuId} varasto={varasto} istunto={istunto} kilpailuId={r.kilpailuId} osio={r.osio} />
+                : <KilpailuLista varasto={varasto} istunto={istunto} />}
+      </div>
+    </div>
+  );
+}

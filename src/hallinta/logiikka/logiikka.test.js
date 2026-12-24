@@ -1,0 +1,162 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { suunnitteleRakenne, jaaKiekot, oletusAsetukset } from './kilpailuTyypit.js';
+import { tarkistaAsetus, osiotTyypille, sarjatAsetuksista } from './asetukset.js';
+import { arvoJarjestys, seuraParit, jaaRyhmiin } from './arvonta.js';
+import { ryhmaAikataulu, aikataulunPaikat, compakLinja, paivienNimet } from './aikataulu.js';
+import { siistiNimi, nimienMuoto, nimiAvain } from './nimet.js';
+import { jasennaIlmoittautumiset, erotin } from './tuonti.js';
+import { sijoita, ratkottavat } from './tulokset.js';
+import { kassa, maksettuEnnakkoon, saapumisenTila } from './saapuminen.js';
+import { saa } from './oikeudet.js';
+import { joukkueidenVirheet } from './joukkueet.js';
+
+test('kiekot jaetaan kuten ScoringLibissä', () => {
+  assert.deepEqual(jaaKiekot(50, 6, 2), [10, 8, 8, 8, 8, 8]);
+  assert.deepEqual(jaaKiekot(140, 3, 2), [48, 46, 46]);
+  assert.deepEqual(jaaKiekot(25, 1, 1), [25]);
+});
+
+test('Compak 100 kiekkoa: neljä 25 kiekon rataa yhdellä asemalla', () => {
+  const r = suunnitteleRakenne({ tyyppi: 'COMPAK', kiekot: 100 });
+  assert.equal(r.layoutit.length, 4);
+  assert.deepEqual(r.asemat.map((a) => a.maks), [25, 25, 25, 25]);
+  assert.equal(r.layoutit[0].nimi, 'RATA 1');
+  assert.throws(() => suunnitteleRakenne({ tyyppi: 'COMPAK', kiekot: 90 }), /monikerta/);
+});
+
+test('Sporting 100 kiekkoa kahtena päivänä: 2 layoutia × 5 asemaa', () => {
+  const r = suunnitteleRakenne({ tyyppi: 'SPORTING', kiekot: 100, paivat: 2 });
+  assert.equal(r.layoutit.length, 2);
+  assert.deepEqual(r.layoutit.map((l) => l.paiva), [1, 2]);
+  assert.equal(r.asemat.length, 10);
+  assert.equal(r.asemat.filter((a) => a.layoutNro === 1).reduce((s, a) => s + a.maks, 0), 50);
+});
+
+test('oletusasetukset tyypin mukaan', () => {
+  assert.equal(oletusAsetukset('COMPAK').AIKATAULURYHMAKOKO, 'INLINE');
+  assert.equal(oletusAsetukset('ESP').AIKATAULU_MALLI, 'GROUPS');
+  assert.equal(oletusAsetukset('FITASC').TOIMINTAHAIRIOT, '1');
+});
+
+test('asetusten tarkistus', () => {
+  assert.equal(tarkistaAsetus('KILPAILUNSTATUS', 'RUNNING'), '');
+  assert.match(tarkistaAsetus('KILPAILUNSTATUS', 'KÄYNNISSÄ'), /Valitse/);
+  assert.equal(tarkistaAsetus('RYHMAVALI', '15'), '');
+  assert.match(tarkistaAsetus('RYHMAVALI', '15 min'), /Kokonaisluku/);
+  assert.equal(tarkistaAsetus('ALOITUS_AIKA', '9.30'), '');
+  assert.equal(tarkistaAsetus('RYHMAVALI', ''), '');
+  assert.ok(osiotTyypille('SPORTING').every((o) => o.asetukset.every((a) => a.avain !== 'AMPUJAN_AIKA')));
+  assert.deepEqual(sarjatAsetuksista({ ILMOITTAUTUMISEN_SARJAT: 'Y, Y20; N' }), ['Y', 'Y20', 'N']);
+});
+
+test('arvonta on toistettava, säilyttää ampujat ja erottaa seurat', () => {
+  const ampujat = Array.from({ length: 30 }, (_, i) => ({ id: i, sarja: ['Y', 'N', 'Y20'][i % 3], seura: ['A', 'B', 'C', 'D', 'E'][i % 5] }));
+  const a = arvoJarjestys(ampujat, { eiTuomaroivat: ['N', 'Y20'], siemen: 42 });
+  const b = arvoJarjestys(ampujat, { eiTuomaroivat: ['N', 'Y20'], siemen: 42 });
+  assert.deepEqual(a.map((p) => p.id), b.map((p) => p.id));
+  assert.deepEqual(a.map((p) => p.id).sort((x, y) => x - y), ampujat.map((p) => p.id));
+  assert.ok(seuraParit(a).length <= 2);
+  const ryhmat = jaaRyhmiin(a, 6);
+  assert.equal(ryhmat[5].ryhma, 1);
+  assert.equal(ryhmat[6].ryhma, 2);
+  assert.equal(ryhmat[29].numero, 30);
+});
+
+test('ryhmäaikataulu: jokainen ryhmä ampuu jokaisen päivän layoutin kerran', () => {
+  const layoutit = [{ nro: 1, nimi: 'A', paiva: 1 }, { nro: 2, nimi: 'B', paiva: 1 }, { nro: 3, nimi: 'C', paiva: 2 }];
+  const a = ryhmaAikataulu({ ryhmia: 5, alkuaika: '09:00', ryhmaVali: 15, tauko: 60, layoutit, paivienNimet: paivienNimet('2027-06-12', 2) });
+  assert.equal(a.paivat.length, 2);
+  assert.equal(a.paivat[0].nimi, 'Lauantai');
+  const paikat = aikataulunPaikat(a, layoutit);
+  for (const l of [1, 2, 3]) {
+    assert.deepEqual(paikat.filter((p) => p.layoutNro === l).map((p) => p.ryhma).sort(), [1, 2, 3, 4, 5]);
+  }
+  assert.equal(a.paivat[0].istunnot[0].rivit[0].aika, '9.00');
+  assert.equal(a.paivat[0].istunnot[0].rivit[1].aika, '9.15');
+  // Toinen istunto alkaa pisimmän lohkon (3 ryhmää × 15 min) ja tauon jälkeen
+  assert.equal(a.paivat[0].istunnot[1].alku, '10.45');
+});
+
+test('asemalähtö: istunnon ryhmät lähtevät yhtä aikaa eri asemilta', () => {
+  const layoutit = [{ nro: 1, nimi: 'A', paiva: 1, lahtoasemat: ['1', '2', '3', '4', '5'] }];
+  const a = ryhmaAikataulu({ ryhmia: 3, alkuaika: '9:00', ryhmaVali: 15, tauko: 0, aloitustapa: 'ASEMILTA', layoutit });
+  const rivit = a.paivat[0].istunnot[0].rivit;
+  assert.deepEqual(rivit.map((r) => r.aika), ['9.00', '9.00', '9.00']);
+  assert.deepEqual(rivit.map((r) => r.asemat[0]), ['1', '2', '3']);
+});
+
+test('Compak linja: jokainen ampuja ampuu jokaisen radan', () => {
+  const ampujat = Array.from({ length: 10 }, (_, i) => ({ id: i }));
+  const layoutit = [{ nro: 1 }, { nro: 2 }];
+  const p = compakLinja({ ampujat, layoutit, alkuaika: '09:00', ampujanAika: '3:00', tauko: 15 });
+  assert.equal(p.length, 20);
+  for (const a of ampujat) assert.deepEqual(p.filter((x) => x.osallistujaId === a.id).map((x) => x.layoutNro).sort(), [1, 2]);
+  assert.equal(p.find((x) => x.kierros === 2).aika, '9.30');
+});
+
+test('nimet', () => {
+  assert.equal(siistiNimi('VIRTANEN matti', 'LF'), 'Matti Virtanen');
+  assert.equal(siistiNimi('anna laine-mäkinen'), 'Anna Laine-Mäkinen');
+  assert.equal(nimienMuoto(['VIRTANEN Matti', 'LAINE Anna']), 'LF');
+  assert.equal(nimiAvain('Virtanen Matti'), nimiAvain('matti  virtanen'));
+});
+
+test('Suomisport-tuonti: otsikot, seuran lyhenne ja jo tuodut', () => {
+  const teksti = 'Sportti-ID\tSukunimi\tEtunimi\tSarja\tLiikkujan organisaatio\tMaksun tila\n'
+    + '123\tvirtanen\tmatti\tY\tHyvinkään Seudun Ampujat ry\tMaksettu\n'
+    + '456\tLaine\tAnna\tN\tTSA (Tampere)\tTarkista maksu\n'
+    + '789\tKoski\tPekka\tY\tX\t\n';
+  assert.equal(erotin(teksti), '\t');
+  const t = jasennaIlmoittautumiset(teksti, { seuraLyhenteet: { 'hyvinkaan seudun ampujat': 'HSA' }, tuodutIdt: new Set(['789']) });
+  assert.deepEqual(t.puuttuvat, []);
+  assert.equal(t.ohitetut, 1);
+  assert.deepEqual(t.rivit.map((r) => [r.nimi, r.seura, r.huom]), [['Virtanen Matti', 'HSA', ''], ['Laine Anna', 'TSA', 'Tarkista maksu']]);
+  assert.deepEqual(jasennaIlmoittautumiset('a,b\n1,2').puuttuvat.length, 2);
+});
+
+test('sijat: Ratko1 ja Ratko2 erottavat, countback vain järjestää', () => {
+  const asemat = [1, 2];
+  const ampujat = [
+    { id: 'a', numero: 1, sarja: 'Y', tulokset: { 1: 20, 2: 24 } },
+    { id: 'b', numero: 2, sarja: 'Y', tulokset: { 1: 24, 2: 20 } },
+    { id: 'c', numero: 3, sarja: 'Y', tulokset: { 1: 22, 2: 22 }, ratko1: 5 },
+    { id: 'd', numero: 4, sarja: 'Y', tulokset: { 1: 10, 2: 10 } },
+    { id: 'e', numero: 5, sarja: 'Y', tulokset: { 1: 25, 2: 25 }, peruttu: true }
+  ];
+  const s = sijoita(ampujat, asemat);
+  assert.deepEqual(s.map((a) => [a.id, a.sija]), [['c', 1], ['a', 2], ['b', 2], ['d', 4]]);
+  const r = ratkottavat(ampujat, asemat, { palkintoSija: 3 });
+  assert.equal(r.length, 1);
+  assert.deepEqual(r[0].ampujat.map((a) => a.id), ['a', 'b']);
+  assert.equal(ratkottavat(ampujat, asemat, { palkintoSija: 1 }).length, 0);
+});
+
+test('saapuminen ja kassa', () => {
+  assert.equal(maksettuEnnakkoon({ lahde: 'SUOMISPORT', huom: '' }), true);
+  assert.equal(maksettuEnnakkoon({ lahde: 'SUOMISPORT', huom: 'Tarkista maksu' }), false);
+  assert.equal(maksettuEnnakkoon({ lahde: 'SUOMISPORT' }, 'KAIKKI'), false);
+  assert.equal(saapumisenTila({ saapunut: true }), 'maksamatta');
+  const k = kassa([
+    { saapunut: true, maksutapa: 'KORTTI', summa: 45 },
+    { saapunut: true, maksutapa: 'KORTTI', summa: 20, maksutapa2: 'LIIKUNTAETU', summa2: 25 },
+    { saapunut: true, maksutapa: 'KÄTEINEN', summa: 45, peruttu: true }
+  ]);
+  assert.deepEqual(k.find((r) => r.tapa === 'KORTTI'), { tapa: 'KORTTI', kpl: 2, summa: 65 });
+  assert.equal(k.find((r) => r.tapa === 'LIIKUNTAETU').summa, 25);
+  assert.equal(k.find((r) => r.tapa === 'KÄTEINEN').kpl, 0);
+});
+
+test('oikeudet', () => {
+  assert.equal(saa('tulossyotto', 'tulokset'), true);
+  assert.equal(saa('tulossyotto', 'osallistujat'), false);
+  assert.equal(saa('toimisto', 'kayttajat'), false);
+  assert.equal(saa(null, 'kayttajat', { paakayttaja: true }), true);
+});
+
+test('joukkueet', () => {
+  const os = [{ id: 1 }, { id: 2 }, { id: 3 }, { id: 4 }];
+  const v = joukkueidenVirheet([{ id: 'a', nimi: 'A', jasenet: [1, 2, 3] }, { id: 'b', nimi: '', jasenet: [3, 4] }], os);
+  assert.equal(v.a, undefined);
+  assert.equal(v.b.length, 3);
+});

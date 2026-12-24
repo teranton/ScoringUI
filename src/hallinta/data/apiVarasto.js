@@ -1,0 +1,308 @@
+// src/hallinta/data/apiVarasto.js
+// Tietovarasto tietokannan API:a vasten (api/hallinta.js, sopimus db/API.md integraatiohaarassa `neon`).
+// Näkymät käyttävät samaa rajapintaa kuin mallivarasto.js:ssä; tämä muuntaa API:n mallin (snake_case, tulokset
+// osallistujan rivillä, korvaa kaikki -tallennukset) näkymien muotoon. Viimeksi ladattu kisa pidetään muistissa,
+// koska joukkueet ja jäsenet tallennetaan kokonaisina listoina.
+
+import { RistiriitaVirhe, OikeusVirhe, VerkkoVirhe } from './virheet.js';
+
+const POHJA = '/api/hallinta';
+
+async function pyynto(toiminto, { kysely = {}, runko } = {}) {
+  const parametrit = new URLSearchParams({ toiminto, ...kysely });
+  let vastaus;
+  try {
+    vastaus = await fetch(`${POHJA}?${parametrit}`, {
+      method: runko === undefined ? 'GET' : 'POST',
+      credentials: 'same-origin',
+      headers: runko === undefined ? {} : { 'Content-Type': 'application/json', 'X-Hallinta': '1' },
+      body: runko === undefined ? undefined : JSON.stringify(runko)
+    });
+  } catch {
+    throw new VerkkoVirhe('Ei yhteyttä palvelimeen.');
+  }
+  let data = null;
+  try {
+    data = await vastaus.json();
+  } catch {
+    // tyhjä runko
+  }
+  const viesti = data?.error || data?.virhe;
+  if (vastaus.status === 401 || vastaus.status === 403) throw new OikeusVirhe(viesti || 'Ei oikeutta.');
+  if (vastaus.status >= 500) throw new VerkkoVirhe(viesti || `Palvelin vastasi ${vastaus.status}.`);
+  if (!vastaus.ok) throw new Error(viesti || `Pyyntö epäonnistui (${vastaus.status}).`);
+  return data;
+}
+
+// --- Muunnokset API → näkymä ---
+
+const ROOLI = { kirjuri: 'tulossyotto' };
+const ROOLI_API = { tulossyotto: 'kirjuri' };
+
+function asema(a) {
+  return { nro: a.nro, layoutNro: a.layout_nro, maks: a.maks, toinenParas: !!a.toiseksi_paras, nimi: a.nimi || '' };
+}
+
+function osallistuja(o, lahteet) {
+  return {
+    id: o.id, numero: o.numero, nimi: o.nimi, sarja: o.sarja || '', seura: o.seura || '', ryhma: o.ryhma ?? null,
+    aloitusasema: o.aloitusasema ?? null, peruttu: o.tila === 'PERUTTU', tuomari: !!o.tuomari,
+    huom: o.huom || '', sporttiId: o.sportti_id || '', versio: o.versio, lahde: lahteet.get(o.id) || 'KASIN'
+  };
+}
+
+/** Aikataulun "HH:MM" ↔ näkymien "9.15" (taulukon ryhmäaikataulun muoto). */
+const naytonAika = (a) => (a ? String(a).slice(0, 5).replace(/^0(\d)/, '$1').replace(':', '.') : '');
+const apiAika = (a) => { const [h, m] = String(a || '').split(/[.:]/); return `${String(h).padStart(2, '0')}:${String(m || '00').padStart(2, '0')}`; };
+
+export function muunnaKisa(m) {
+  const ilmoittautumiset = m.ilmoittautumiset || [];
+  // Ennakkomaksun päättely (MAKSU_KISAPAIKALLA = ENNAKKO) tarvitsee tiedon, tuliko ampuja Suomisportista.
+  const lahteet = new Map(ilmoittautumiset.filter((i) => i.osallistuja_id).map((i) => [i.osallistuja_id, i.maksu_tarkistettava ? 'SUOMISPORT_TARKISTA' : i.lahde]));
+  const osallistujat = (m.osallistujat || []).map((o) => osallistuja(o, lahteet)).map((o) => (o.lahde === 'SUOMISPORT_TARKISTA' ? { ...o, lahde: 'SUOMISPORT', huom: o.huom || 'Tarkista maksu' } : o));
+  const tulokset = {};
+  const ratkot = {};
+  for (const o of m.osallistujat || []) {
+    for (const [nro, osumat] of Object.entries(o.tulokset || {})) {
+      if (osumat !== null && osumat !== undefined) tulokset[`${o.id}:${nro}`] = { osumat, versio: o.tulosVersiot?.[nro] ?? 1 };
+    }
+    if (o.ratko1 != null || o.ratko2 != null) ratkot[o.id] = { ratko1: o.ratko1 ?? null, ratko2: o.ratko2 ?? null };
+  }
+  const saapumiset = {};
+  for (const s of m.saapumiset || []) {
+    saapumiset[s.osallistuja_id] = { saapunut: !!s.saapunut, aika: s.saapunut || s.muokattu, maksutapa: s.maksutapa || '', summa: s.summa, maksutapa2: s.maksutapa2 || '', summa2: s.summa2 };
+  }
+  for (const o of osallistujat) if (o.peruttu) saapumiset[o.id] = { ...(saapumiset[o.id] || {}), peruttu: true };
+  const layoutPaiva = new Map((m.layoutit || []).map((l) => [l.nro, l.paiva || 1]));
+  return {
+    rooli: ROOLI[m.rooli] || m.rooli,
+    kilpailu: m.kilpailu,
+    layoutit: (m.layoutit || []).map((l) => ({ nro: l.nro, nimi: l.nimi, paiva: l.paiva || 1, ohjelma: l.ohjelma || '' })),
+    asemat: (m.asemat || []).map(asema),
+    osallistujat,
+    tulokset,
+    ratkot,
+    joukkueet: (m.joukkueet || []).map((j) => ({ id: j.id, nimi: j.nimi, sarja: j.sarja || '', jasenet: j.jasenet || [], versio: 0 })),
+    aikataulu: (m.aikataulu || []).filter((r) => !r.tauko).map((r) => ({
+      paiva: r.paiva || layoutPaiva.get(r.layout_nro) || 1, layoutNro: r.layout_nro, aika: naytonAika(r.aika),
+      ryhma: r.ryhma ?? null, asema: r.aloitusasema ? String(r.aloitusasema) : '', osallistujaId: r.osallistuja_id ?? null, jarjestys: r.jarjestys
+    })),
+    ilmoittautumiset: ilmoittautumiset.filter((i) => i.lahde !== 'SUOMISPORT').map((i) => ({
+      id: i.id, lahde: i.lahde, nimi: i.nimi, sarja: i.sarja || '', seura: i.seura || '', aika: i.luotu, siirretty: i.siirretty || '', varasija: !!i.varasija
+    })),
+    saapumiset,
+    jasenet: (m.jasenet || []).map((j) => ({ sahkoposti: j.sahkoposti, rooli: ROOLI[j.rooli] || j.rooli })),
+    seuraLyhenteet: {},
+    _ilmoittautumisetApi: ilmoittautumiset
+  };
+}
+
+// --- Muunnokset näkymä → API ---
+
+function osallistujaApi(o) {
+  const r = {};
+  const kentat = { id: 'id', versio: 'versio', numero: 'numero', nimi: 'nimi', sarja: 'sarja', seura: 'seura', ryhma: 'ryhma', tuomari: 'tuomari', huom: 'huom', sporttiId: 'sportti_id', ratko1: 'ratko1', ratko2: 'ratko2' };
+  for (const [k, a] of Object.entries(kentat)) if (k in o) r[a] = o[k];
+  if ('peruttu' in o) r.tila = o.peruttu ? 'PERUTTU' : 'MUKANA';
+  return r;
+}
+
+function aikataulunRivit(paikat) {
+  // Ryhmäaikataulu: rivi per ryhmän vuoro; Compak linja: rivi per ampujan vuoro. Järjestys juoksee layoutin sisällä.
+  const laskurit = new Map();
+  return paikat.map((p) => {
+    const avain = `${p.paiva || 1}:${p.layoutNro}`;
+    const jarjestys = laskurit.get(avain) || 0;
+    laskurit.set(avain, jarjestys + 1);
+    return {
+      paiva: p.paiva || 1, layout_nro: p.layoutNro, jarjestys, aika: apiAika(p.aika),
+      ryhma: p.ryhma ?? null, aloitusasema: p.asema ? Number(p.asema) || null : null, osallistuja_id: p.osallistujaId ?? null
+    };
+  });
+}
+
+export function luoApiVarasto() {
+  const kisat = new Map(); // id → viimeksi ladattu näkymämalli
+
+  const lataa = async (id) => {
+    const malli = muunnaKisa(await pyynto('kisa', { kysely: { id } }));
+    kisat.set(String(id), malli);
+    return malli;
+  };
+  const muisti = async (id) => kisat.get(String(id)) || lataa(id);
+
+  async function tallennaOsallistujat(id, rivit, poista = []) {
+    const v = await pyynto('tallennaOsallistujat', { runko: { id, rivit, poista } });
+    const malli = await muisti(id);
+    const lahteet = new Map(malli.osallistujat.map((o) => [o.id, o.lahde]));
+    return { osallistujat: (v.osallistujat || []).map((o) => osallistuja(o, lahteet)), ristiriidat: v.ristiriidat || [] };
+  }
+
+  return {
+    tyyppi: 'api',
+
+    istunto: () => pyynto('istunto').then((d) => d?.kayttaja || null).catch((e) => { if (e instanceof OikeusVirhe) return null; throw e; }),
+    kirjaudu: ({ idToken }) => pyynto('kirjaudu', { runko: { idToken } }).then((d) => d.kayttaja),
+    kirjauduUlos: () => pyynto('kirjauduUlos', { runko: {} }),
+
+    kilpailut: () => pyynto('kisat').then((d) => (d.kisat || []).map((k) => ({ ...k, rooli: ROOLI[k.rooli] || k.rooli }))),
+    kilpailu: (id) => lataa(id),
+
+    async luoKilpailu({ kilpailu, layoutit, asemat }) {
+      const { id } = await pyynto('luoKisa', { runko: kilpailu });
+      await pyynto('tallennaRakenne', { runko: { id, layoutit, asemat: asemat.map((a) => ({ nro: a.nro, layout_nro: a.layoutNro, maks: a.maks, toiseksi_paras: !!a.toinenParas })) } });
+      return { id };
+    },
+
+    // API ei tarkista kilpailun versiota; versio kulkee mukana, jos se lisätään.
+    paivitaKilpailu: (id, muutos) => pyynto('tallennaKisa', { runko: { id, muutokset: muutos } }).then((d) => d.kilpailu),
+
+    async tallennaRakenne(id, { layoutit, asemat }) {
+      await pyynto('tallennaRakenne', { runko: { id, layoutit, asemat: asemat.map((a) => ({ nro: a.nro, layout_nro: a.layoutNro, maks: a.maks, toiseksi_paras: !!a.toinenParas })) } });
+      return { layoutit, asemat };
+    },
+
+    async lisaaOsallistujat(id, rivit) {
+      const malli = await muisti(id);
+      let numero = Math.max(0, ...malli.osallistujat.map((o) => o.numero || 0));
+      const { osallistujat } = await tallennaOsallistujat(id, rivit.map((r) => osallistujaApi({ ...r, numero: ++numero })));
+      // Suomisportista tuodut kirjataan myös ilmoittautumisiksi (lähde ja maksun tarkistus ennakkomaksua varten).
+      const suomisport = rivit.map((r, i) => ({ r, o: osallistujat[i] })).filter(({ r, o }) => o && r.lahde === 'SUOMISPORT');
+      if (suomisport.length) {
+        await pyynto('tallennaIlmoittautumiset', { runko: { id, rivit: suomisport.map(({ r, o }) => ({
+          lahde: 'SUOMISPORT', nimi: r.nimi, sarja: r.sarja, seura: r.seura, sportti_id: r.sporttiId, lisatiedot: r.lisatietoja,
+          maksu_tarkistettava: /tarkista maksu/i.test(r.huom || ''), siirretty: new Date().toISOString(), osallistuja_id: o.id
+        })) } });
+      }
+      const tulos = osallistujat.map((o, i) => ({ ...o, lahde: rivit[i]?.lahde || 'KASIN' }));
+      kisat.delete(String(id));
+      return tulos;
+    },
+
+    async paivitaOsallistuja(id, o) {
+      const { osallistujat, ristiriidat } = await tallennaOsallistujat(id, [osallistujaApi(o)]);
+      if (ristiriidat.length) {
+        const malli = await muisti(id);
+        const lahteet = new Map(malli.osallistujat.map((x) => [x.id, x.lahde]));
+        throw new RistiriitaVirhe('Joku muu muutti osallistujan tietoja.', osallistuja(ristiriidat[0].nykyinen, lahteet));
+      }
+      return osallistujat[0];
+    },
+
+    async poistaOsallistuja(id, oid) {
+      await tallennaOsallistujat(id, [], [oid]);
+      return null;
+    },
+
+    async tallennaJarjestys(id, jarjestys) {
+      await tallennaOsallistujat(id, jarjestys.map(({ id: oid, numero, ryhma }) => ({ id: oid, numero, ryhma })));
+      return (await lataa(id)).osallistujat;
+    },
+
+    async tallennaTulokset(id, muutokset) {
+      let v;
+      try {
+        v = await pyynto('tallennaTulokset', { runko: { id, muutokset: muutokset.map((m) => ({ osallistuja_id: m.osallistujaId, asema_nro: m.asemaNro, osumat: m.osumat, versio: m.versio, avain: m.avain })) } });
+      } catch (e) {
+        // API hylkää koko erän arvovirheestä (400): näytetään virheenä, jonossa olevat jäävät odottamaan korjausta.
+        if (e instanceof VerkkoVirhe || e instanceof OikeusVirhe) throw e;
+        return { tallennetut: [], ristiriidat: [], virheet: [{ viesti: e.message }] };
+      }
+      const avaimet = new Map(muutokset.map((m) => [m.avain, m]));
+      return {
+        tallennetut: [
+          ...(v.tallennetut || []).map((t) => ({ avain: t.avain, versio: t.versio })),
+          // Jo aiemmin tallennettu avain (uudelleenlähetys): versio ei tiedossa, seuraava muutos ilman tarkistusta.
+          ...(v.ohitetut || []).filter((t) => avaimet.has(t.avain)).map((t) => ({ avain: t.avain, versio: null }))
+        ],
+        ristiriidat: (v.ristiriidat || []).map((r) => ({ avain: r.avain, osallistujaId: r.osallistuja_id, asemaNro: r.asema_nro, nykyinen: { osumat: r.nykyinen?.osumat ?? null, versio: r.nykyinen?.versio ?? 0 } })),
+        virheet: []
+      };
+    },
+
+    async tallennaRatko(id, oid, { ratko1, ratko2 }) {
+      await tallennaOsallistujat(id, [{ id: oid, ratko1, ratko2 }]);
+      return { ratko1, ratko2 };
+    },
+
+    async tallennaJoukkue(id, joukkue) {
+      const malli = await muisti(id);
+      const lista = joukkue.id ? malli.joukkueet.map((j) => (j.id === joukkue.id ? { ...j, ...joukkue } : j)) : [...malli.joukkueet, joukkue];
+      await pyynto('tallennaJoukkueet', { runko: { id, joukkueet: lista.map((j) => ({ nimi: j.nimi, sarja: j.sarja, jasenet: j.jasenet.filter(Boolean) })) } });
+      const uusi = await lataa(id);
+      return joukkue.id ? uusi.joukkueet[lista.findIndex((j) => j.id === joukkue.id)] : uusi.joukkueet.at(-1);
+    },
+
+    async poistaJoukkue(id, jid) {
+      const malli = await muisti(id);
+      await pyynto('tallennaJoukkueet', { runko: { id, joukkueet: malli.joukkueet.filter((j) => j.id !== jid).map((j) => ({ nimi: j.nimi, sarja: j.sarja, jasenet: j.jasenet.filter(Boolean) })) } });
+      await lataa(id);
+      return null;
+    },
+
+    async tallennaAikataulu(id, paikat) {
+      await pyynto('tallennaAikataulu', { runko: { id, rivit: aikataulunRivit(paikat) } });
+      return paikat;
+    },
+
+    async siirraIlmoittautuneet(id, idt) {
+      const malli = await muisti(id);
+      const nimet = new Set(malli.osallistujat.map((o) => o.nimi.toLowerCase()));
+      const siirrettavat = malli._ilmoittautumisetApi.filter((i) => idt.includes(i.id) && !i.siirretty && !i.varasija);
+      const uudet = siirrettavat.filter((i) => !nimet.has(String(i.nimi).toLowerCase()));
+      let numero = Math.max(0, ...malli.osallistujat.map((o) => o.numero || 0));
+      const { osallistujat: lisatyt } = uudet.length
+        ? await tallennaOsallistujat(id, uudet.map((i) => ({ numero: ++numero, nimi: i.nimi, sarja: i.sarja, seura: i.seura, sportti_id: i.sportti_id })))
+        : { osallistujat: [] };
+      const aika = new Date().toISOString();
+      await pyynto('tallennaIlmoittautumiset', { runko: { id, rivit: siirrettavat.map((i) => ({ ...i, siirretty: aika, osallistuja_id: lisatyt[uudet.indexOf(i)]?.id ?? i.osallistuja_id })) } });
+      const uusi = await lataa(id);
+      return { lisatyt: uusi.osallistujat.filter((o) => lisatyt.some((l) => l.id === o.id)), ilmoittautumiset: uusi.ilmoittautumiset };
+    },
+
+    async paivitaIlmoittautuminen(id, muutos) {
+      // API korvaa rivin kaikki kentät, joten mukaan lähtee koko rivi.
+      const malli = await muisti(id);
+      const rivi = malli._ilmoittautumisetApi.find((i) => i.id === muutos.id);
+      if (!rivi) throw new Error('Ilmoittautumista ei löydy.');
+      await pyynto('tallennaIlmoittautumiset', { runko: { id, rivit: [{ ...rivi, ...('varasija' in muutos ? { varasija: muutos.varasija } : {}) }] } });
+      return (await lataa(id)).ilmoittautumiset.find((i) => i.id === muutos.id);
+    },
+
+    async kirjaaSaapuminen(id, oid, s) {
+      // Peruminen on osallistujan tila (PERUTTU), jonka näkymä tallentaa erikseen; saapumisrivi poistetaan.
+      if (s === null || s.peruttu) {
+        await pyynto('tallennaSaapuminen', { runko: { id, osallistuja_id: oid, poista: true } });
+        return s?.peruttu ? { peruttu: true } : null;
+      }
+      const v = await pyynto('tallennaSaapuminen', { runko: {
+        id, osallistuja_id: oid, saapunut: s.saapunut ? new Date().toISOString() : null,
+        maksutapa: s.maksutapa || null, summa: s.summa ?? null, maksutapa2: s.maksutapa2 || null, summa2: s.summa2 ?? null
+      } });
+      const r = v.saapuminen || {};
+      return { saapunut: !!r.saapunut, aika: r.saapunut || r.muokattu, maksutapa: r.maksutapa || '', summa: r.summa, maksutapa2: r.maksutapa2 || '', summa2: r.summa2 };
+    },
+
+    async tallennaJasen(id, { sahkoposti, rooli }) {
+      const malli = await muisti(id);
+      const s = String(sahkoposti || '').trim().toLowerCase();
+      const jasenet = malli.jasenet.filter((j) => j.sahkoposti !== s).concat([{ sahkoposti: s, rooli }]);
+      await pyynto('tallennaJasenet', { runko: { id, jasenet: jasenet.map((j) => ({ sahkoposti: j.sahkoposti, rooli: ROOLI_API[j.rooli] || j.rooli })) } });
+      malli.jasenet = jasenet;
+      return jasenet;
+    },
+
+    async poistaJasen(id, sahkoposti) {
+      const malli = await muisti(id);
+      const jasenet = malli.jasenet.filter((j) => j.sahkoposti !== sahkoposti);
+      await pyynto('tallennaJasenet', { runko: { id, jasenet: jasenet.map((j) => ({ sahkoposti: j.sahkoposti, rooli: ROOLI_API[j.rooli] || j.rooli })) } });
+      malli.jasenet = jasenet;
+      return jasenet;
+    },
+
+    muutosloki: (id) => pyynto('loki', { kysely: { id } }).then((d) => (d.loki || []).map((r) => ({
+      aika: r.luotu, kuka: r.kayttaja, taulu: r.taulu, vanha: r.vanha, uusi: r.uusi,
+      kohde: r.taulu === 'tulos' && r.avain ? `${r.avain.osallistuja_id}:${r.avain.asema_nro}` : (r.avain?.id ?? r.avain?.osallistuja_id ?? r.avain?.sahkoposti ?? '')
+    })))
+  };
+}

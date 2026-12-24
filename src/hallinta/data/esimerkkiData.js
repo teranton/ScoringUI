@@ -1,0 +1,74 @@
+// src/hallinta/data/esimerkkiData.js
+// Esimerkkikilpailut mallitietovarastoon: yksi Compak ja yksi Sporting, jotta näkymiä voi kokeilla
+// ennen tietokantaa. Nimet ovat keksittyjä.
+
+import { suunnitteleRakenne, oletusAsetukset } from '../logiikka/kilpailuTyypit.js';
+
+const ETUNIMET = ['Matti', 'Juha', 'Anna', 'Mikko', 'Laura', 'Timo', 'Sari', 'Jari', 'Elina', 'Pekka', 'Kati', 'Ville', 'Heikki', 'Noora', 'Antti', 'Riikka', 'Olli', 'Tiina'];
+const SUKUNIMET = ['Virtanen', 'Korhonen', 'Mäkinen', 'Nieminen', 'Hämäläinen', 'Laine', 'Heikkinen', 'Koskinen', 'Järvinen', 'Lehtonen', 'Saarinen', 'Salminen'];
+const SEURAT = ['HSA', 'NoSA', 'TSA', 'OSA', 'KSA', 'LAS'];
+const SARJAT = ['Y', 'Y', 'Y', 'Y56', 'Y66', 'N', 'Y20'];
+
+function rakennaKilpailu({ id, nimi, tyyppi, kiekot, alku, loppu, paikka, ampujia, tila, tuloksia }) {
+  const rakenne = suunnitteleRakenne({ tyyppi, kiekot, paivat: alku === loppu ? 1 : 2 });
+  const asetukset = {
+    ...oletusAsetukset(tyyppi, { paivat: rakenne.paivat, layoutejaEkanaPaivana: rakenne.layoutit.filter((l) => l.paiva === 1).length, alkupaiva: alku }),
+    KILPAILUNSTATUS: tila,
+    ILMOITTAUTUMISEN_SARJAT: 'Y, Y20, Y56, Y66, N',
+    OSALLISTUMISMAKSU: '45',
+    'Ei tuomaroivat:': 'Y20, N'
+  };
+  const osallistujat = [];
+  for (let i = 0; i < ampujia; i++) {
+    osallistujat.push({
+      id: `${id}-o${i + 1}`,
+      numero: i + 1,
+      nimi: `${SUKUNIMET[(i * 7) % SUKUNIMET.length]} ${ETUNIMET[(i * 5) % ETUNIMET.length]}`,
+      sarja: SARJAT[i % SARJAT.length],
+      seura: SEURAT[(i * 5) % SEURAT.length],
+      sporttiId: String(1000000 + i * 137),
+      ryhma: Math.floor(i / 6) + 1,
+      lahde: i % 9 === 8 ? 'KASIN' : 'SUOMISPORT',
+      huom: i % 11 === 5 ? 'Tarkista maksu' : '',
+      tuomari: !['Y20', 'N'].includes(SARJAT[i % SARJAT.length]),
+      peruttu: false,
+      versio: 1
+    });
+  }
+  const tulokset = {};
+  if (tuloksia) {
+    osallistujat.forEach((o, i) => {
+      rakenne.asemat.forEach((a, k) => {
+        if (k >= tuloksia) return;
+        const osumat = Math.max(0, a.maks - ((i * 7 + k * 3) % 6) - (i % 4 === 0 ? 1 : 0));
+        tulokset[`${o.id}:${a.nro}`] = { osumat, versio: 1 };
+      });
+    });
+  }
+  return {
+    kilpailu: { id, nimi, tyyppi, alku, loppu, paikka, piilotettu: false, joukkuekisa: true, asetukset, versio: 1 },
+    layoutit: rakenne.layoutit.map((l) => ({ ...l, ohjelma: tyyppi === 'COMPAK' ? 'SSSD' : '' })),
+    asemat: rakenne.asemat.map((a) => ({ ...a, toinenParas: rakenne.toinenParas })),
+    osallistujat,
+    tulokset,
+    ratkot: {},
+    joukkueet: [
+      { id: `${id}-j1`, nimi: `${SEURAT[0]} 1`, sarja: 'Y', jasenet: osallistujat.filter((o) => o.seura === SEURAT[0]).slice(0, 3).map((o) => o.id), versio: 1 }
+    ],
+    aikataulu: [],
+    ilmoittautumiset: [
+      { id: `${id}-i1`, lahde: 'LOMAKE', nimi: 'Uusi Ilmoittautuja', sarja: 'Y', seura: 'HSA', aika: `${alku}T08:00:00Z`, siirretty: '', varasija: false },
+      { id: `${id}-i2`, lahde: 'LOMAKE', nimi: 'Toinen Jälki-ilmoittautuja', sarja: 'N', seura: 'TSA', aika: `${alku}T08:05:00Z`, siirretty: '', varasija: false }
+    ],
+    saapumiset: {},
+    jasenet: [{ sahkoposti: 'jarjestaja@example.com', rooli: 'omistaja' }],
+    loki: []
+  };
+}
+
+export function esimerkkiKilpailut() {
+  return [
+    rakennaKilpailu({ id: 'esim-compak', nimi: 'Esimerkki Compak 2027', tyyppi: 'COMPAK', kiekot: 100, alku: '2027-05-15', loppu: '2027-05-15', paikka: 'Hyvinkää', ampujia: 30, tila: 'RUNNING', tuloksia: 2 }),
+    rakennaKilpailu({ id: 'esim-sporting', nimi: 'Esimerkki Sporting 2027', tyyppi: 'SPORTING', kiekot: 100, alku: '2027-06-12', loppu: '2027-06-13', paikka: 'Nokia', ampujia: 24, tila: 'UPCOMING', tuloksia: 0 })
+  ];
+}
