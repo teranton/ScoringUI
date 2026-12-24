@@ -30,7 +30,7 @@ export async function lueKisa(kysy, tunnus, { yksityinen = false } = {}) {
             aloitusasema, tauko, tuomari, teksti
           from aikataulu_rivi where kilpailu_id = $1 order by paiva, layout_nro nulls first, jarjestys`, [id]),
     kysy(`select id, sarja, kierros, ottelu_nro, siemen_a, siemen_b, osallistuja_a, osallistuja_b, nimi_a, nimi_b,
-            tulos_a, tulos_b, voittaja from finaali_ottelu where kilpailu_id = $1 order by sarja, id`, [id]),
+            tulos_a, tulos_b, voittaja, ratko from finaali_ottelu where kilpailu_id = $1 order by sarja, ottelu_nro, id`, [id]),
     kysy('select id, tyyppi, nimi, url, jarjestys from materiaali where kilpailu_id = $1 order by tyyppi, jarjestys, id', [id])
   ]);
 

@@ -124,7 +124,7 @@ timetables for competitions run on Google Sheets. Deployed on Vercel.
   `npm run build` ajaa molemmat), joten julkisen sivun ja mobiilikirjauksen paketit eivät muutu; Tailwind ohittaa
   `src/hallinta`:n julkisessa CSS:ssä (`src/index.css` `@source not`, yhteinen teema `src/teemaTyylit.css`). Näkymät
   (`nakymat/`) korvaavat taulukon ja ScoringLibin valikot: luonti, asetukset, radat, osallistujat ja Suomisport-tuonti,
-  arvonta ja ryhmät, aikataulu, tulossyöttö (offline-jono `data/tulosjono.js`), ratkot, joukkueet, saapuminen,
+  arvonta ja ryhmät, aikataulu, tulossyöttö (offline-jono `data/tulosjono.js`), ratkot, finaali (pudotuspelikaavio, `logiikka/finaali.js` = Finaali.js), joukkueet, saapuminen,
   mobiilikirjaus (koodit, vaihto-PIN:t, laitteiden tila, paperille, poistetut kiekot, nollaus; `logiikka/mobiili.js`,
   koodit ja PIN:t allekirjoittaa palvelin), Kiti, käyttöoikeudet, muutosloki, sekä seurojen lyhenteet (`#/seurat`,
   ScoringLibin lista `data/seuraluettelo.js`). Tiedot `data/varasto.js`: `VITE_HALLINTA_DATA=api` → `data/apiVarasto.js` (`api/hallinta.js`),

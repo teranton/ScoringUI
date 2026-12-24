@@ -37,7 +37,7 @@ Skeema: `db/migraatiot/001_perusrakenne.sql` (kommentit taulujen kohdalla). Muut
   aikataulu: [{ id, paiva, layout_nro, jarjestys, aika: 'HH:MM', osallistuja_id, numero, nimi, ryhma,
                 aloitusasema, tauko, tuomari, teksti }],
   finaali:   [{ id, sarja, kierros, ottelu_nro, siemen_a, siemen_b, osallistuja_a, osallistuja_b, nimi_a, nimi_b,
-                tulos_a, tulos_b, voittaja }],
+                tulos_a, tulos_b, voittaja, ratko }],   // ratko: tasapelin uusinta tekstinä (008)
   materiaalit: [{ id, tyyppi: 'LOGO'|'OHJE', nimi, url, jarjestys }],
   // vain toimisto/omistaja:
   ilmoittautumiset: [{ id, lahde, nimi, sarja, seura, sportti_id, sahkoposti, puhelin, lisatiedot, tuomarikortti,
@@ -101,7 +101,7 @@ Vastaus on aina JSON. Virhe: `{ error }` ja status 400 (arvo), 401 (ei kirjautun
 | `tallennaAikataulu` | POST | `{ id, paivat?: [1], rivit: [...] }` | korvaa annetut päivät (ilman `paivat`: koko aikataulun) |
 | `tallennaIlmoittautumiset` | POST | `{ id, rivit: [{ id?, lahde, nimi, … }], poista: [id] }` | `{ ilmoittautumiset, poistetut }`. Muutoksessa vain annetut kentät muuttuvat; uusi ilman `lahde`a = `MUU` |
 | `tallennaSaapuminen` | POST | `{ id, osallistuja_id, saapunut, maksutapa, summa, maksutapa2, summa2, ennen }` tai `{ id, osallistuja_id, poista: true }` | `{ saapuminen }` |
-| `tallennaFinaali` | POST | `{ id, sarjat?: ['Y'], ottelut: [...] }` | korvaa annetut sarjat (tai kaikki) |
+| `tallennaFinaali` | POST | `{ id, sarjat?: ['Y'], ottelut: [{ sarja, kierros, ottelu_nro, siemen_a, siemen_b, osallistuja_a, osallistuja_b, nimi_a, nimi_b, tulos_a, tulos_b, voittaja, ratko }] }` | korvaa annetut sarjat (tai kaikki) |
 | `tallennaMateriaalit` | POST | `{ id, materiaalit: [{ tyyppi, nimi, url (https) }] }` | korvaa kaikki |
 | `tallennaJasenet` | POST | `{ id, jasenet: [{ sahkoposti, rooli }] }` | korvaa kaikki; omistaja vaaditaan |
 | `tallennaSeurat` | POST | `{ seurat: [{ nimi, lyhenne }] }` | lisää tai päivittää nimen mukaan |

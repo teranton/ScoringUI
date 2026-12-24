@@ -172,6 +172,14 @@ test('hallinta: kisan luonti, rakenne, osallistujat, tulokset, oikeudet', { skip
   assert.equal(hyva.statusCode, 200, JSON.stringify(hyva.body));
   assert.equal((await kanta.kysy('select count(*)::int as n from asema where kilpailu_id = $1', [hyva.body.id]))[0].n, 1);
 
+  // Finaali: sarjan ottelut korvataan, ratko tallentuu ja palautuu mallissa.
+  const finaali = await kutsu('tallennaFinaali', { evaste: tero, runko: { id, sarjat: ['A'], ottelut: [
+    { sarja: 'A', kierros: 'Finaali', ottelu_nro: 1, siemen_a: 1, siemen_b: 2, nimi_a: 'Aa', nimi_b: 'Bb', tulos_a: 20, tulos_b: 20, voittaja: 'B', ratko: '3–2' }
+  ] } });
+  assert.equal(finaali.statusCode, 200, JSON.stringify(finaali.body));
+  const finaaliMalli = await kutsu('kisa', { evaste: tero, kysely: { id } });
+  assert.deepEqual(finaaliMalli.body.finaali.map((o) => [o.kierros, o.voittaja, o.ratko]), [['Finaali', 'B', '3–2']]);
+
   const loki = await kutsu('loki', { evaste: tero, kysely: { id } });
   assert.ok(loki.body.loki.some((r) => r.taulu === 'tulos'));
   const versio = (await kanta.kysy('select versio from kilpailu where id = $1', [id]))[0].versio;

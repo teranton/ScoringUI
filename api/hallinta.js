@@ -725,11 +725,11 @@ const kirjoitusToiminnot = {
       for (const [i, o] of ottelut.entries()) {
         const voittaja = teksti(o.voittaja, 200);
         await db.query(`insert into finaali_ottelu (kilpailu_id, sarja, kierros, ottelu_nro, siemen_a, siemen_b, osallistuja_a, osallistuja_b,
-                          nimi_a, nimi_b, tulos_a, tulos_b, voittaja) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+                          nimi_a, nimi_b, tulos_a, tulos_b, voittaja, ratko) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
         [kilpailuId, teksti(o.sarja, 50) || '', teksti(o.kierros, 50) || '', kokonais(o.ottelu_nro, 'ottelu_nro') ?? i + 1,
           kokonais(o.siemen_a, 'siemen_a'), kokonais(o.siemen_b, 'siemen_b'), kokonais(o.osallistuja_a, 'osallistuja_a'),
           kokonais(o.osallistuja_b, 'osallistuja_b'), teksti(o.nimi_a, 200), teksti(o.nimi_b, 200), kokonais(o.tulos_a, 'tulos_a'),
-          kokonais(o.tulos_b, 'tulos_b'), voittaja]);
+          kokonais(o.tulos_b, 'tulos_b'), voittaja, teksti(o.ratko, 100)]);
       }
       await kirjaa(db, { kilpailuId, taulu: 'finaali_ottelu', avain: { id: kilpailuId, sarjat }, uusi: ottelut, kayttaja: kayttaja.sahkoposti });
     });

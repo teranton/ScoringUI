@@ -125,6 +125,7 @@ export function muunnaKisa(m) {
       id: i.id, lahde: i.lahde, nimi: i.nimi, sarja: i.sarja || '', seura: i.seura || '', aika: i.luotu, siirretty: i.siirretty || '', varasija: !!i.varasija
     })),
     saapumiset,
+    finaali: (m.finaali || []).map(finaaliOttelu),
     jasenet: (m.jasenet || []).map((j) => ({ sahkoposti: j.sahkoposti, rooli: ROOLI[j.rooli] || j.rooli })),
     seuraLyhenteet: {},
     _ilmoittautumisetApi: ilmoittautumiset
@@ -139,6 +140,24 @@ function osallistujaApi(o) {
   for (const [k, a] of Object.entries(kentat)) if (k in o) r[a] = o[k];
   if ('peruttu' in o) r.tila = o.peruttu ? 'PERUTTU' : 'MUKANA';
   return r;
+}
+
+function finaaliOttelu(o) {
+  return {
+    sarja: o.sarja || '', kierros: o.kierros || '', otteluNro: o.ottelu_nro,
+    siemenA: o.siemen_a ?? null, osallistujaA: o.osallistuja_a ?? null, nimiA: o.nimi_a || '', tulosA: o.tulos_a ?? null,
+    siemenB: o.siemen_b ?? null, osallistujaB: o.osallistuja_b ?? null, nimiB: o.nimi_b || '', tulosB: o.tulos_b ?? null,
+    voittaja: o.voittaja || '', ratko: o.ratko || ''
+  };
+}
+
+function finaaliApi(o, i) {
+  return {
+    sarja: o.sarja, kierros: o.kierros, ottelu_nro: o.otteluNro ?? i + 1,
+    siemen_a: o.siemenA ?? null, osallistuja_a: o.osallistujaA ?? null, nimi_a: o.nimiA || null, tulos_a: o.tulosA ?? null,
+    siemen_b: o.siemenB ?? null, osallistuja_b: o.osallistujaB ?? null, nimi_b: o.nimiB || null, tulos_b: o.tulosB ?? null,
+    voittaja: o.voittaja || null, ratko: o.ratko || null
+  };
 }
 
 function aikataulunRivit(paikat, osallistujat = []) {
@@ -482,6 +501,12 @@ export function luoApiVarasto() {
       const malli = await muisti(id);
       await pyynto('tallennaAikataulu', { runko: { id, rivit: aikataulunRivit(paikat, malli.osallistujat) } });
       return paikat;
+    },
+
+    // Korvaa sarjan ottelut (tyhjä lista poistaa sarjan kaavion). Palauttaa kaikkien sarjojen ottelut.
+    async tallennaFinaali(id, sarja, ottelut) {
+      await pyynto('tallennaFinaali', { runko: { id, sarjat: [sarja], ottelut: ottelut.map(finaaliApi) } });
+      return (await lataa(id)).finaali;
     },
 
     async siirraIlmoittautuneet(id, idt) {
