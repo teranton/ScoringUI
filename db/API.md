@@ -104,6 +104,8 @@ Vastaus on aina JSON. Virhe: `{ error }` ja status 400 (arvo), 401 (ei kirjautun
 | `tallennaMateriaalit` | POST | `{ id, materiaalit: [{ tyyppi, nimi, url (https) }] }` | korvaa kaikki |
 | `tallennaJasenet` | POST | `{ id, jasenet: [{ sahkoposti, rooli }] }` | korvaa kaikki; omistaja vaaditaan |
 | `tallennaSeurat` | POST | `{ seurat: [{ nimi, lyhenne }] }` | lisää tai päivittää nimen mukaan |
+| `kitiTuomarit` | POST | `{ id, sporttiIdt: ['123'] }` (toimisto, enintään 500) | `{ tilat: { [id]: { tila: VOIMASSA \| VANHENTUNUT \| EI_KORTTIA \| EI_PROFIILIA \| VIRHE, teksti, taso, voimassa } }, osoite }` |
+| `kitiLahetys` | POST | `{ id, kitiKilpailu, rivit: [KITI_DATA-rivi] }` (toimisto) | `{ tulokset: [{ rivi, ok, status, virhe }], osoite }`; Kitissä hyväksymättä ja piilossa |
 | `kirjausKoodit` | GET | `id` (toimisto) | `{ tapa: 'rata'\|'layout'\|'ryhma', koodit: [{ tyyppi, numero, nimi, koodi, linkki, pin, layoutit? }] }`: ScoringLibin rata-, layout- ja ryhmäkoodit (voimassa 14 vrk) ja vaihto-PINit. Compak ryhmittäin: koodi per rata (`layoutienRadat`), PINit layouteittain `layoutit`-listassa. Tarvitsee `KIRJAUS_SALAISUUS`; linkin osoite `SCORINGUI_URL` tai pyynnön host |
 | `kirjausTila` | GET | `id` (toimisto) | `{ nollattu, poistetut, laitteet: [{ tyyppi: 'rata'\|'ryhma', numero, laitteenNimi, haltija, otettu, tapa, paperilla, linjaPaivitetty }] }` |
 | `kirjausKortit` | GET | `id` (toimisto) | `{ kortit: [{ valilehti, sarake, nro, nimi, tulos, valmis, paivitetty }] }`: aloitetut mobiilikortit tulossarakkeittain (vertailu ja tuonti `tallennaTulokset`-toiminnolla) |
