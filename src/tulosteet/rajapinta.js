@@ -1,0 +1,133 @@
+// Neon-rajapinnan kilpailumalli (GET /api/hallinta?toiminto=kisa, db/API.md) tulostedataksi (malli.js).
+// Tulokset lasketaan samalla laskeTulokset-funktiolla kuin julkinen Tulokset Y.
+import { laskeTulokset, onVapaaPaikka } from '../tietokanta/tuloslaskenta.js';
+import { onkoLuokkakisa } from '../utils/openSarja.js';
+
+const teksti = (v) => String(v ?? '').trim();
+const luku = (v) => {
+  const n = Number(v);
+  return v === null || v === undefined || v === '' || !Number.isFinite(n) ? null : n;
+};
+
+// Asetuksen totuusarvo kuten ScoringLibin Speksit.totuus (TRUE, KYLLÄ, ON, 1, X, ✓).
+export function totuus(arvo, oletus = false) {
+  if (arvo === null || arvo === undefined || arvo === '') return oletus;
+  if (typeof arvo === 'boolean') return arvo;
+  return ['TRUE', 'KYLLÄ', 'KYLLA', 'ON', '1', 'X', 'K', 'Y', 'YES', '✓', 'TOSI'].includes(teksti(arvo).toUpperCase());
+}
+
+export function lista(arvo) {
+  if (Array.isArray(arvo)) return arvo.map(teksti).filter(Boolean);
+  return teksti(arvo).split(/[,;]/).map((s) => s.trim()).filter(Boolean);
+}
+
+// Layoutin päivä (1, 2 …) päivämääräksi kisan alusta; ilman alkua päivän numero tekstinä.
+export function paivanPvm(alku, paiva) {
+  const n = luku(paiva) || 1;
+  const m = teksti(alku).match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!m) return String(n);
+  const pvm = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + n - 1));
+  return pvm.toISOString().slice(0, 10);
+}
+
+// FITASCin RATAn_OHJELMA on asemien ohjelmat pilkuilla (4S+2D, 4S+1D, …); Compakin SSSD koskee koko rataa.
+const asemienOhjelmat = (ohjelma) => (teksti(ohjelma).includes('+') ? teksti(ohjelma).split(',').map((s) => s.trim()) : []);
+
+function yhteinenSarja(asetus, sarjat) {
+  const a = teksti(asetus).toUpperCase();
+  if (a === 'EI' || a === 'FALSE') return null;
+  if (a === 'OPEN' || a === 'Y (OPEN)') return 'Y (OPEN)';
+  if (a === 'Y') return 'Y';
+  return onkoLuokkakisa(sarjat) ? null : 'Y';
+}
+
+const yksilo = (r, sija) => ({ sija, nimi: r.nimi, seura: r.seura, tulos: r.tulos, ratko1: r.ratko1Arvo ?? '', ratko2: r.ratko2Arvo ?? '' });
+
+export function tulostenSarjat(malli) {
+  const asetukset = malli?.kilpailu?.asetukset || {};
+  const { henkilot, joukkueet } = laskeTulokset(malli || {});
+  const mukana = henkilot.filter((r) => !r.tulostila);
+  const sarjanimet = [...new Set(mukana.map((r) => r.sarja))];
+  const yhteinen = yhteinenSarja(asetukset.OPEN_SARJA, sarjanimet);
+  const sarjat = [];
+  if (yhteinen && mukana.length) sarjat.push({ nimi: yhteinen, ampujat: mukana.map((r) => yksilo(r, r.sija)) });
+  // Sarjaton ampuja on Y (PrizeModule), paitsi luokkakilpailussa; yhteisen sarjan rinnalla erillistä Y:tä ei palkita.
+  const sarjanNimi = (r) => r.sarja || (yhteinen ? 'Y' : '');
+  for (const nimi of [...new Set(mukana.map(sarjanNimi))].filter(Boolean)) {
+    if (yhteinen && nimi.toUpperCase() === 'Y') continue;
+    const rivit = mukana.filter((r) => sarjanNimi(r) === nimi);
+    // Sarjattomat ovat tässä vain luokkakilpailussa, jossa heitä ei palkita (nimi tyhjä), joten sarjaSija riittää.
+    sarjat.push({ nimi, ampujat: rivit.map((r) => yksilo(r, r.sarjaSija)) });
+  }
+  const paikat = luku(asetukset.HIGH_GUN) || 0;
+  const highGun = paikat > 0 ? mukana.filter((r) => r.sija <= paikat).map((r) => yksilo(r, r.sija)) : [];
+  const joukkueSarjat = new Map();
+  for (const j of joukkueet) {
+    const sarja = j.sarja || 'Y';
+    if (!joukkueSarjat.has(sarja)) joukkueSarjat.set(sarja, []);
+    joukkueSarjat.get(sarja).push({ sija: j.sija, nimi: j.nimi, tulos: j.tulos, jasenet: j.jasenet.map((r) => r.nimi) });
+  }
+  return {
+    sarjat,
+    joukkueet: [...joukkueSarjat.entries()].map(([sarja, lista_]) => ({ sarja, joukkueet: lista_.filter((j) => j.tulos > 0) })),
+    highGun
+  };
+}
+
+export function sovitaKilpailumalli(malli) {
+  const k = malli?.kilpailu || {};
+  const asetukset = k.asetukset || {};
+  const pvm = (paiva) => paivanPvm(k.alku, paiva);
+  const asemat = (malli?.asemat || []).slice().sort((a, b) => a.nro - b.nro);
+  const radat = (malli?.layoutit || []).slice().sort((a, b) => a.nro - b.nro).map((l) => {
+    const ohjelmat = asemienOhjelmat(l.ohjelma);
+    return {
+      nro: l.nro,
+      nimi: teksti(l.nimi) || `Layout ${l.nro}`,
+      paiva: pvm(l.paiva),
+      ohjelma: ohjelmat.length ? '' : teksti(l.ohjelma),
+      asemat: asemat.filter((a) => Number(a.layout_nro) === Number(l.nro))
+        .map((a, i) => ({ nro: a.nro, kiekot: luku(a.maks) || 0, ohjelma: ohjelmat[i] || '' }))
+    };
+  });
+  const osallistujat = (malli?.osallistujat || [])
+    .filter((o) => !onVapaaPaikka(o.nimi))
+    .map((o) => ({
+      id: o.id, nro: o.numero, nimi: teksti(o.nimi), sarja: teksti(o.sarja), seura: teksti(o.seura),
+      ryhma: o.ryhma, aloitusasema: o.aloitusasema, peruttu: o.tila === 'PERUTTU'
+    }));
+  const rivit = (malli?.aikataulu || []).slice()
+    .sort((a, b) => (luku(a.paiva) || 1) - (luku(b.paiva) || 1) || (luku(a.jarjestys) ?? 0) - (luku(b.jarjestys) ?? 0));
+  const aikataulu = {};
+  const ryhmaAikataulu = [];
+  for (const r of rivit) {
+    const ryhmanVuoro = luku(r.ryhma) != null && luku(r.numero) == null && !r.tauko;
+    if (ryhmanVuoro) {
+      ryhmaAikataulu.push({ ryhma: luku(r.ryhma), rata: r.layout_nro, paiva: pvm(r.paiva), aika: teksti(r.aika), asema: luku(r.aloitusasema) || 1 });
+      continue;
+    }
+    if (r.layout_nro == null) continue;
+    (aikataulu[r.layout_nro] ||= []).push(r.tauko
+      ? { tauko: true, aika: teksti(r.aika), teksti: teksti(r.teksti) || 'TAUKO' }
+      : { aika: teksti(r.aika), nro: r.numero, nimi: teksti(r.nimi) });
+  }
+  return {
+    kisa: {
+      id: k.id, nimi: teksti(k.nimi), paikka: teksti(k.paikka), tyyppi: teksti(k.tyyppi).toUpperCase(),
+      paivat: [...new Set([k.alku, k.loppu].map((p) => teksti(p).slice(0, 10)).filter(Boolean))],
+      tila: teksti(asetukset.KILPAILUNSTATUS),
+      logot: (malli?.materiaalit || []).filter((m) => m.tyyppi === 'LOGO').map((m) => m.url)
+    },
+    radat,
+    osallistujat,
+    aikataulu,
+    ryhmaAikataulu,
+    asetukset: {
+      tyhjanSymboli: teksti(asetukset['Tyhjän ruudun symboli']) || undefined,
+      eiTuomaroivatSarjat: lista(asetukset['Ei tuomaroivat:']),
+      bibTuomaroivat: totuus(asetukset['Bib tuomaroivat']),
+      highGunPoisSarjoista: totuus(asetukset.HIGH_GUN_POIS_SARJOISTA, true)
+    },
+    tulokset: tulostenSarjat(malli)
+  };
+}

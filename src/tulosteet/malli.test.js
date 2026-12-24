@@ -190,11 +190,12 @@ test('demo-data tuottaa jokaisen tulosteen', () => {
 test('lataaTulosteData: demo ilman kisaa, rajapinta kisalle', async () => {
   assert.equal((await lataaTulosteData({ demo: 'esp' })).kisa.tyyppi, 'ESP');
   const kutsut = [];
-  const fetchFn = async (url) => { kutsut.push(url); return { ok: true, json: async () => ({ kisa: { nimi: 'K' } }) }; };
+  const fetchFn = async (url) => { kutsut.push(url); return { ok: true, json: async () => ({ kilpailu: { nimi: 'K' } }) }; };
   const d = await lataaTulosteData({ kisa: 'a b' }, { fetchFn });
   assert.equal(kutsut[0], '/api/hallinta?toiminto=kisa&id=a%20b');
   assert.equal(d.kisa.nimi, 'K');
   assert.deepEqual(d.radat, []);
   await assert.rejects(lataaTulosteData({ kisa: 'x' }, { fetchFn: async () => ({ ok: false, status: 404 }) }), /404/);
+  await assert.rejects(lataaTulosteData({ kisa: 'x' }, { fetchFn: async () => ({ ok: false, status: 401 }) }), /Kirjaudu/);
   assert.deepEqual(sovitaRajapinnasta(null).tulokset, { sarjat: [], joukkueet: [], highGun: [] });
 });
