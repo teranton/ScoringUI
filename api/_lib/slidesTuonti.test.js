@@ -25,6 +25,8 @@ test('tuoSlidesPohja: jakamaton esitys ja väärä kuvatyyppi antavat selvän vi
   process.env.GOOGLE_CLIENT_EMAIL = 'lukija@projekti.iam.gserviceaccount.com';
   const kielletty = { request: async () => { const v = new Error('forbidden'); v.response = { status: 403 }; throw v; } };
   await assert.rejects(tuoSlidesPohja({ osoite: ID }, { asiakas: kielletty }), (v) => v instanceof TuontiVirhe && /lukija@projekti/.test(v.message));
+  const pois = { request: async () => { const v = new Error('disabled'); v.response = { status: 403, data: { error: { status: 'PERMISSION_DENIED', details: [{ reason: 'SERVICE_DISABLED' }] } } }; throw v; } };
+  await assert.rejects(tuoSlidesPohja({ osoite: ID }, { asiakas: pois }), (v) => v.status === 503 && /Slides API ei ole käytössä/.test(v.message));
   await assert.rejects(tuoSlidesPohja({ osoite: 'ei osoite' }, { asiakas: kielletty }), /Slides -esityksen osoite/);
   const asiakas = { request: async () => ({ data: esitys }) };
   await assert.rejects(tuoSlidesPohja({ osoite: ID }, { asiakas, hae: async () => ({ tyyppi: 'text/html', tavut: Buffer.from('x') }) }), /png, jpeg/);

@@ -11,11 +11,12 @@ export default defineConfig({
   },
   build: {
     rollupOptions: {
-      // Mobiilikirjaus (kirjaus.html) ja tulosteet (tulosteet.html) ovat omia sivujaan, jotta julkisen sovelluksen paketti ei kasva.
+      // Mobiilikirjaus (kirjaus.html) on oma sivunsa, jotta julkisen sovelluksen paketti ei kasva. Tulosteet
+      // (tulosteet.html) rakennetaan erikseen (vite.tulosteet.config.js): yhteinen rakennus jakaisi Reactin uudeksi
+      // yhteiseksi paloksi ja muuttaisi julkisten sivujen palat.
       input: {
         main: 'index.html',
-        kirjaus: 'kirjaus.html',
-        tulosteet: 'tulosteet.html'
+        kirjaus: 'kirjaus.html'
       }
     }
   },

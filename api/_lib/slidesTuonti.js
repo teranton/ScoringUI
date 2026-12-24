@@ -47,6 +47,12 @@ export async function lueEsitys(id, { asiakas } = {}) {
     return data;
   } catch (virhe) {
     const status = virhe?.response?.status || virhe?.status;
+    const tiedot = virhe?.response?.data?.error || {};
+    const syyt = [tiedot.status, ...(tiedot.details || []).map((d) => d.reason), ...(tiedot.errors || []).map((e) => e.reason)];
+    // Slides API pois päältä palvelutilin Cloud-projektissa: 403 SERVICE_DISABLED / accessNotConfigured.
+    if (status === 403 && syyt.some((s) => s === 'SERVICE_DISABLED' || s === 'accessNotConfigured')) {
+      throw new TuontiVirhe(503, 'Google Slides API ei ole käytössä lukutilin Cloud-projektissa. Ota se käyttöön (APIs & Services → Library → Google Slides API) ja yritä muutaman minuutin kuluttua uudelleen.');
+    }
     if (status === 403 || status === 404) {
       throw new TuontiVirhe(400, `Esitystä ei voi lukea. Jaa se katseluoikeudella tilille ${process.env.GOOGLE_CLIENT_EMAIL || '(GOOGLE_CLIENT_EMAIL)'} ja yritä uudelleen.`);
     }
