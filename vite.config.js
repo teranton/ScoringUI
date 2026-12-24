@@ -11,10 +11,11 @@ export default defineConfig({
   },
   build: {
     rollupOptions: {
-      // Mobiilikirjaus on oma sivunsa (kirjaus.html), jotta julkisen sovelluksen paketti ei kasva.
+      // Mobiilikirjaus (kirjaus.html) ja tulosteet (tulosteet.html) ovat omia sivujaan, jotta julkisen sovelluksen paketti ei kasva.
       input: {
         main: 'index.html',
-        kirjaus: 'kirjaus.html'
+        kirjaus: 'kirjaus.html',
+        tulosteet: 'tulosteet.html'
       }
     }
   },

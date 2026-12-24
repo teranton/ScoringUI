@@ -97,6 +97,12 @@ timetables for competitions run on Google Sheets. Deployed on Vercel.
   (`api/_lib/valimuisti.js`), so `vercel dev`, where every request runs in a new process, doesn't hit Google
   on every request. Google 429s are retried once, then old data is served if there is any.
   The browser keeps the registry and the last 20 opened competitions in `localStorage`.
+- Printouts without Sheets or Slides (`tulosteet.html`, `src/tulosteet/`, part of the Neon move): Compak layout cards
+  (25 timetable rows per card, like ScoringLib's `Tuloskortit.js`), squad cards (FITASC / Sporting, a row per shooter, shooters
+  turned one place per layout like `ScoreCardFill.planJobs`), ESP shooter cards (6 per A4, greyed boxes past a stand's targets),
+  bibs (red bar for `Ei tuomaroivat` classes when `Bib tuomaroivat` is on) and the prize list (`PrizeModule.js` order), printed
+  with the browser at A4 (`@page`). Pages are built by the pure functions in `malli.js`; data comes only through `lataus.js`
+  (Neon API `/api/hallinta?toiminto=kisa`, page `?kisa=<id>`), or made-up competitions with `?demo=compak|sporting|fitasc|esp`. Sheet-based printing is unchanged.
 - `api/saa.js` serves the weather forecast for a competition's place (registry column I) from the
   Finnish Meteorological Institute open data (WFS, edited 10-day forecast, free, no key, CC BY 4.0; place names resolved by FMI). Forecasts are kept in `api/_lib/valimuisti.js` (1 h, CDN 30 min).
 
