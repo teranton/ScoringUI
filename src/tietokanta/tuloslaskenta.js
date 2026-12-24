@@ -1,0 +1,148 @@
+// Tulosten laskenta tietokannan datasta. Toistaa master-pohjan kaavat (Tulokset Y, Tulokset Sarjoittain,
+// NEW_Joukkue), jotta tietokannasta lasketut tulokset ovat samat kuin taulukoissa:
+//
+// Henkilöt (Tulokset Y):
+// - TULOS = kaikkien tulossarakkeiden summa; päivätulokset = sarakkeet, joiden layoutin päivä on 1 / 2.
+// - Sija = 1 + parempien määrä, kun verrataan TULOS, sitten Ratko1, sitten Ratko2 (COUNTIFS-kaava).
+//   Countback ei vaikuta sijaan: tasan olevat jakavat sijan.
+// - Järjestys: TULOS, Ratko1, Ratko2 laskevasti, sitten viimeiset 7 tulossaraketta lopusta alkaen (countback),
+//   sitten ampujanumero nousevasti. Pohjan SORT-kaava lajittelee sarakkeet p+7, p+8, p+9, p+6 … p, missä
+//   p = tulossarakkeiden määrä, eli juuri nämä.
+// - Mukana vain rivit, joiden nimi ei ole pelkkä numero (vapaa paikka); peruttuja ei näytetä.
+// - Sarjasija lasketaan samalla kaavalla sarjan sisällä (Tulokset Sarjoittain).
+//
+// Joukkueet (NEW_Joukkue):
+// - Joukkueen sarakesumma = jäsenten tulosten summa sarakkeittain; tulos = jäsenten TULOS-summa.
+// - Järjestys: sarja nousevasti, tulos laskevasti, sarakesummat viimeisestä ensimmäiseen (countback),
+//   sitten joukkueiden alkuperäinen järjestys. Sija on juokseva numero sarjan sisällä (tasatulos ei jaa sijaa,
+//   koska countback ratkaisee). Jäsenet järjestetään oman tuloksensa mukaan laskevasti.
+
+const COUNTBACK_SARAKKEITA = 7;
+
+const luku = (arvo) => {
+  if (arvo === null || arvo === undefined || arvo === '') return null;
+  const n = Number(arvo);
+  return Number.isFinite(n) ? n : null;
+};
+const nolla = (arvo) => luku(arvo) ?? 0;
+
+// Vapaa paikka: nimi on pelkkä numero (arvonnan tapa merkitä tyhjä paikka) tai tyhjä.
+export function onVapaaPaikka(nimi) {
+  const teksti = String(nimi ?? '').trim();
+  return teksti === '' || /^\d+$/.test(teksti);
+}
+
+function sarakeNumerot(asemat) {
+  return [...new Set((asemat || []).map((a) => Number(a.nro)).filter((n) => Number.isInteger(n) && n > 0))]
+    .sort((a, b) => a - b);
+}
+
+function paivaSarakkeittain(asemat, layoutit) {
+  const layoutinPaiva = new Map((layoutit || []).map((l) => [Number(l.nro), Number(l.paiva) || 1]));
+  const paiva = new Map();
+  for (const a of asemat || []) {
+    const p = a.layout_nro != null && layoutinPaiva.has(Number(a.layout_nro))
+      ? layoutinPaiva.get(Number(a.layout_nro))
+      : 1;
+    paiva.set(Number(a.nro), p);
+  }
+  return paiva;
+}
+
+// Sija COUNTIFS-tapaan: 1 + niiden määrä, jotka ovat parempia tuloksessa, tai samassa tuloksessa parempia
+// ratkossa 1, tai samoissa paremmat ratkossa 2.
+function laskeSijat(rivit, kentta, ryhmittely = () => '') {
+  for (const r of rivit) {
+    let parempia = 0;
+    const ryhma = ryhmittely(r);
+    for (const m of rivit) {
+      if (m === r || ryhmittely(m) !== ryhma) continue;
+      if (m.tulos > r.tulos
+        || (m.tulos === r.tulos && m.ratko1 > r.ratko1)
+        || (m.tulos === r.tulos && m.ratko1 === r.ratko1 && m.ratko2 > r.ratko2)) parempia += 1;
+    }
+    r[kentta] = parempia + 1;
+  }
+}
+
+function vertaaLaskevasti(a, b) {
+  return (b ?? 0) - (a ?? 0);
+}
+
+// data: { asemat:[{nro, layout_nro}], layoutit:[{nro, paiva}], osallistujat:[{id, numero, nimi, sarja, seura,
+//   tila, tulostila, ratko1, ratko2, tulokset: {<asema_nro>: osumat}}], joukkueet:[{id, nimi, sarja, jarjestys,
+//   jasenet:[osallistuja_id, …]}] }
+export function laskeTulokset(data) {
+  const sarakkeet = sarakeNumerot(data?.asemat);
+  const paivat = paivaSarakkeittain(data?.asemat, data?.layoutit);
+  const countback = sarakkeet.slice(-COUNTBACK_SARAKKEITA).reverse();
+
+  const kaikki = (data?.osallistujat || []).map((o) => {
+    const tulokset = o.tulokset || {};
+    const asemat = sarakkeet.map((nro) => luku(tulokset[nro]));
+    const paivaSummat = {};
+    sarakkeet.forEach((nro, i) => {
+      const p = paivat.get(nro) || 1;
+      paivaSummat[p] = (paivaSummat[p] || 0) + (asemat[i] ?? 0);
+    });
+    return {
+      osallistuja: o,
+      id: o.id,
+      numero: luku(o.numero),
+      nimi: String(o.nimi ?? '').trim(),
+      sarja: String(o.sarja ?? '').trim(),
+      seura: String(o.seura ?? '').trim(),
+      tulostila: o.tulostila ? String(o.tulostila).trim() : '',
+      asemat,
+      tulos: asemat.reduce((s, v) => s + (v ?? 0), 0),
+      paivat: paivaSummat,
+      ratko1: nolla(o.ratko1),
+      ratko2: nolla(o.ratko2),
+      ratko1Arvo: luku(o.ratko1),
+      ratko2Arvo: luku(o.ratko2)
+    };
+  });
+
+  const henkilot = kaikki.filter((r) => !onVapaaPaikka(r.nimi) && r.osallistuja.tila !== 'PERUTTU');
+  laskeSijat(henkilot, 'sija');
+  laskeSijat(henkilot, 'sarjaSija', (r) => r.sarja);
+
+  const arvo = (r, nro) => r.asemat[sarakkeet.indexOf(nro)] ?? 0;
+  const vertaaHenkilot = (a, b) => vertaaLaskevasti(a.tulos, b.tulos)
+    || vertaaLaskevasti(a.ratko1, b.ratko1)
+    || vertaaLaskevasti(a.ratko2, b.ratko2)
+    || countback.reduce((tulos, nro) => tulos || vertaaLaskevasti(arvo(a, nro), arvo(b, nro)), 0)
+    || (a.numero ?? Infinity) - (b.numero ?? Infinity);
+  henkilot.sort(vertaaHenkilot);
+
+  const sarjoittain = [...henkilot].sort((a, b) => a.sarja.localeCompare(b.sarja, 'fi') || vertaaHenkilot(a, b));
+
+  const henkiloIdlla = new Map(kaikki.map((r) => [r.id, r]));
+  const joukkueet = (data?.joukkueet || []).map((j, i) => {
+    const jasenet = (j.jasenet || []).map((id) => henkiloIdlla.get(id)).filter(Boolean);
+    const summat = sarakkeet.map((_, k) => jasenet.reduce((s, r) => s + (r.asemat[k] ?? 0), 0));
+    return {
+      joukkue: j,
+      id: j.id,
+      nimi: String(j.nimi ?? '').trim(),
+      sarja: String(j.sarja ?? '').trim(),
+      jarjestys: luku(j.jarjestys) ?? i,
+      asemat: summat,
+      tulos: jasenet.reduce((s, r) => s + r.tulos, 0),
+      jasenet: [...jasenet].sort((a, b) => vertaaLaskevasti(a.tulos, b.tulos))
+    };
+  }).filter((j) => j.nimi);
+
+  joukkueet.sort((a, b) => a.sarja.localeCompare(b.sarja, 'fi')
+    || vertaaLaskevasti(a.tulos, b.tulos)
+    || [...a.asemat.keys()].reverse().reduce((t, k) => t || vertaaLaskevasti(a.asemat[k], b.asemat[k]), 0)
+    || a.jarjestys - b.jarjestys);
+  const juoksevat = new Map();
+  for (const j of joukkueet) {
+    const n = (juoksevat.get(j.sarja) || 0) + 1;
+    juoksevat.set(j.sarja, n);
+    j.sija = n;
+  }
+
+  return { sarakkeet, henkilot, sarjoittain, joukkueet };
+}

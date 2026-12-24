@@ -1,0 +1,174 @@
+// Tietokannan kisa julkisina "välilehtinä" (CSV), samassa muodossa kuin master-pohjan välilehdet, jotta
+// ScoringUI:n nykyiset näkymät toimivat sellaisinaan: api/kisa.js antaa nämä Google-haun sijaan, kun kisa on
+// tietokannassa. Vain julkiset tiedot: ei Sportti-ID:tä, huomautuksia, maksuja eikä yhteystietoja.
+// Muodot: contract/sheet-layout.md ja master-pohja (Tulokset Y rivi 2 otsikot sarakkeesta B, NEW_Joukkue
+// 4 rivin lohkot, Ilmoittautuneet NRO/NIMI/SARJA/SEURA, Compak-aikataulu kolme saraketta radalle).
+import { laskeTulokset, onVapaaPaikka } from '../../src/tietokanta/tuloslaskenta.js';
+
+function csvKentta(arvo) {
+  const teksti = arvo == null ? '' : String(arvo);
+  return /[",\r\n]|^\s|\s$/.test(teksti) ? `"${teksti.replace(/"/g, '""')}"` : teksti;
+}
+
+export function csv(rivit) {
+  const leveys = Math.max(1, ...rivit.map((r) => r.length));
+  return rivit.map((r) => Array.from({ length: leveys }, (_, i) => csvKentta(r[i])).join(',')).join('\n');
+}
+
+const tyhja = (arvo) => (arvo === null || arvo === undefined ? '' : arvo);
+
+export function aikaTeksti(aika) {
+  const m = String(aika || '').match(/^(\d{1,2}):(\d{2})/);
+  return m ? `${Number(m[1])}.${m[2]}` : '';
+}
+
+function tuloksetY(laskettu) {
+  const otsikko = ['', 'SIJA', 'NIMI', 'SARJA', 'SEURA', 'TULOS', 'LA', 'SU', ...laskettu.sarakkeet.map(String), 'TULOS', 'RATKO', ''];
+  const rivit = laskettu.henkilot.map((r) => [
+    '', r.sija, r.nimi, r.sarja, r.seura, r.tulos, r.paivat[1] ?? 0, r.paivat[2] ?? 0,
+    ...r.asemat.map(tyhja), r.tulos, tyhja(r.ratko1Arvo), tyhja(r.ratko2Arvo)
+  ]);
+  return csv([[], otsikko, ...rivit]);
+}
+
+function joukkueet(laskettu) {
+  const rivit = [['SIJA', 'JOUKKUE', 'AMPUJA', 'SARJA', ...laskettu.sarakkeet.map(String), 'TULOS YHT.']];
+  for (const j of laskettu.joukkueet) {
+    rivit.push([j.sija, j.nimi, '', j.sarja, ...j.asemat, j.tulos]);
+    for (const r of j.jasenet) rivit.push(['', '', r.nimi, r.sarja, ...r.asemat.map(tyhja), r.tulos]);
+  }
+  return csv(rivit);
+}
+
+function ilmoittautuneet(kisa) {
+  const nimet = kisa.osallistujat
+    .filter((o) => !onVapaaPaikka(o.nimi) && o.tila !== 'PERUTTU')
+    .sort((a, b) => String(a.sarja || '').localeCompare(String(b.sarja || ''), 'fi') || (a.numero ?? 1e9) - (b.numero ?? 1e9));
+  return csv([[], ['', '', 'NRO', 'NIMI', 'SARJA', 'SEURA'],
+    ...nimet.map((o, i) => ['', i + 1, tyhja(o.numero), o.nimi, o.sarja || '', o.seura || ''])]);
+}
+
+// KISANSPEKSIT nykyisen mallin muodossa: Selite | Avain | Arvo, asemataulukko sarakkeissa F–I
+// (otsikko ensimmäisellä rivillä, jotta UI löytää sen 8 ensimmäiseltä riviltä), logot ja ohjeet lopussa.
+function kisanspeksit(kisa) {
+  const asetukset = { ...kisa.kilpailu.asetukset };
+  if (!asetukset.KILPAILUTYYPPI) asetukset.KILPAILUTYYPPI = kisa.kilpailu.tyyppi;
+  if (!asetukset['LAYOUT/KISA']) asetukset['LAYOUT/KISA'] = kisa.asemat.length;
+  const vasen = [];
+  for (const [avain, arvo] of Object.entries(asetukset)) {
+    vasen.push(['', avain, Array.isArray(arvo) ? arvo.join(', ') : tyhja(arvo)]);
+  }
+  for (const l of kisa.layoutit) {
+    vasen.push(['', `RATA${l.nro}_NIMI`, l.nimi]);
+    if (l.ohjelma) vasen.push(['', `RATA${l.nro}_OHJELMA`, l.ohjelma]);
+  }
+  const oikea = kisa.asemat.map((a) => [a.nro, tyhja(a.maks), a.toiseksi_paras ? 'TRUE' : '', tyhja(a.valiaika)]);
+  const rivit = [['Selite', 'Avain', 'Arvo', '', '', 'Asema', 'Maks', 'Toiseksi paras', 'Väliaika']];
+  for (let i = 0; i < Math.max(vasen.length, oikea.length); i++) {
+    rivit.push([...(vasen[i] || ['', '', '']), '', '', ...(oikea[i] || [])]);
+  }
+  for (const m of kisa.materiaalit) rivit.push(['', `${m.tyyppi}: ${m.nimi}`, m.url]);
+  return csv(rivit);
+}
+
+// Compak-aikataulu (rataruudukko): rivi 1 otsikko, rivi 2 ratojen nimet, sitten aika | numero | nimi per rata.
+function compakAikataulu(kisa, paiva) {
+  const radat = [...new Set(kisa.aikataulu.filter((r) => r.paiva === paiva && r.layout_nro != null).map((r) => r.layout_nro))]
+    .sort((a, b) => a - b);
+  const layoutNimi = new Map(kisa.layoutit.map((l) => [l.nro, l.nimi]));
+  const sarakkeet = radat.map((nro) => kisa.aikataulu
+    .filter((r) => r.paiva === paiva && r.layout_nro === nro)
+    .sort((a, b) => a.jarjestys - b.jarjestys)
+    .map((r) => [aikaTeksti(r.aika), r.tauko ? '' : tyhja(r.numero), r.tauko ? (r.teksti || 'TAUKO') : `${r.nimi || ''}${r.tuomari ? '\u200B' : ''}`]));
+  const pituus = Math.max(0, ...sarakkeet.map((s) => s.length));
+  const rivit = [[`AIKATAULU | ${kisa.kilpailu.nimi}`], radat.flatMap((nro) => ['', '', layoutNimi.get(nro) || `Rata ${nro}`]), []];
+  for (let i = 0; i < pituus; i++) rivit.push(sarakkeet.flatMap((s) => s[i] || ['', '', '']));
+  return csv(rivit);
+}
+
+const PAIVAN_NIMI = ['Sunnuntai', 'Maanantai', 'Tiistai', 'Keskiviikko', 'Torstai', 'Perjantai', 'Lauantai'];
+
+function paivanNimi(alku, paiva) {
+  if (!alku) return `Päivä ${paiva}`;
+  const pvm = new Date(`${String(alku).slice(0, 10)}T12:00:00Z`);
+  pvm.setUTCDate(pvm.getUTCDate() + paiva - 1);
+  return PAIVAN_NIMI[pvm.getUTCDay()];
+}
+
+// Ryhmäaikataulu (Sporting / FITASC / ESP, Compak ryhmittäin): päivät rinnakkain, Start | Layout 1 | …,
+// soluissa "Ryhmä N" tai "Ryhmä N · asema S".
+function ryhmaAikataulu(kisa) {
+  const paivat = [...new Set(kisa.aikataulu.map((r) => r.paiva))].sort((a, b) => a - b);
+  const lohkot = paivat.map((paiva) => {
+    const rivit = kisa.aikataulu.filter((r) => r.paiva === paiva && r.ryhma != null);
+    const radat = [...new Set(rivit.map((r) => r.layout_nro))].sort((a, b) => a - b);
+    const ajat = [...new Set(rivit.map((r) => r.aika))].sort();
+    const layoutNimi = new Map(kisa.layoutit.map((l) => [l.nro, l.nimi]));
+    const solu = (aika, nro) => {
+      const r = rivit.find((x) => x.aika === aika && x.layout_nro === nro);
+      if (!r) return '';
+      return r.aloitusasema ? `Ryhmä ${r.ryhma} · asema ${r.aloitusasema}` : `Ryhmä ${r.ryhma}`;
+    };
+    return [
+      ['', paivanNimi(kisa.kilpailu.alku, paiva)],
+      ['Start', ...radat.map((nro) => layoutNimi.get(nro) || `Layout ${nro}`)],
+      ...ajat.map((aika) => [aikaTeksti(aika), ...radat.map((nro) => solu(aika, nro))])
+    ];
+  });
+  const korkeus = Math.max(0, ...lohkot.map((l) => l.length));
+  const rivit = [[]];
+  for (let i = 0; i < korkeus; i++) {
+    rivit.push(lohkot.flatMap((l) => {
+      const leveys = Math.max(...l.map((r) => r.length));
+      const r = l[i] || [];
+      return ['', ...Array.from({ length: leveys }, (_, k) => tyhja(r[k]))];
+    }));
+  }
+  return csv(rivit);
+}
+
+function aikataulut(kisa) {
+  if (!kisa.aikataulu.length) return {};
+  const ryhmittain = kisa.kilpailu.tyyppi !== 'COMPAK'
+    || String(kisa.kilpailu.asetukset?.AIKATAULU_MALLI || '').toUpperCase() === 'GROUPS'
+    || kisa.aikataulu.some((r) => r.ryhma != null && r.numero == null);
+  if (ryhmittain) return { Aikataulu: ryhmaAikataulu(kisa) };
+  // Kaksipäiväinen kisa (layoutien päivistä tai päivämääristä): päivät omille välilehdilleen kuten taulukoissa.
+  const paiviaLayouteissa = Math.max(1, ...kisa.layoutit.map((l) => l.paiva || 1));
+  const paivia = Math.max(paiviaLayouteissa, kisa.kilpailu.alku && kisa.kilpailu.loppu && kisa.kilpailu.loppu > kisa.kilpailu.alku ? 2 : 1);
+  if (paivia === 1) return { Aikataulu: compakAikataulu(kisa, 1) };
+  const tulos = {};
+  if (kisa.aikataulu.some((r) => r.paiva === 1)) tulos['Aikataulu La'] = compakAikataulu(kisa, 1);
+  if (kisa.aikataulu.some((r) => r.paiva === 2)) tulos['Aikataulu Su'] = compakAikataulu(kisa, 2);
+  return tulos;
+}
+
+function finaali(kisa) {
+  if (!kisa.finaali.length) return null;
+  const rivit = [['SARJA', 'KIERROS', 'SIJA A', 'AMPUJA A', 'TULOS A', 'SIJA B', 'AMPUJA B', 'TULOS B', 'VOITTAJA']];
+  for (const o of kisa.finaali) {
+    rivit.push([o.sarja, o.kierros, tyhja(o.siemen_a), o.nimi_a || '', tyhja(o.tulos_a), tyhja(o.siemen_b), o.nimi_b || '', tyhja(o.tulos_b), o.voittaja || '']);
+  }
+  return csv(rivit);
+}
+
+// kisa: lueKisa():n julkinen malli. nimet: pyydetyt kanoniset välilehdet. Palauttaa { csvByName, notFound }.
+export function kisanValilehdet(kisa, nimet) {
+  const laskettu = laskeTulokset(kisa);
+  const kaikki = {
+    KISANSPEKSIT: () => kisanspeksit(kisa),
+    'Tulokset Y': () => tuloksetY(laskettu),
+    NEW_Joukkue: () => (kisa.joukkueet.length ? joukkueet(laskettu) : null),
+    Ilmoittautuneet: () => ilmoittautuneet(kisa),
+    FINAALI: () => finaali(kisa)
+  };
+  const aikataulu = aikataulut(kisa);
+  const csvByName = {};
+  const notFound = [];
+  for (const nimi of nimet) {
+    const arvo = nimi in aikataulu ? aikataulu[nimi] : (kaikki[nimi] ? kaikki[nimi]() : null);
+    if (arvo == null) notFound.push(nimi);
+    else csvByName[nimi] = arvo;
+  }
+  return { csvByName, notFound };
+}
