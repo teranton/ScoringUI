@@ -138,9 +138,12 @@ function ryhmaAikataulu(kisa) {
 
 function aikataulut(kisa) {
   if (!kisa.aikataulu.length) return {};
-  const ryhmittain = kisa.kilpailu.tyyppi !== 'COMPAK'
-    || String(kisa.kilpailu.asetukset?.AIKATAULU_MALLI || '').toUpperCase() === 'GROUPS'
-    || kisa.aikataulu.some((r) => r.ryhma != null && r.numero == null);
+  // Ryhmäaikataulu, kun rivit ovat ryhmiä. Vanhoissa Sporting/ESP-taulukoissa (OMAS) on myös rataruudukoita
+  // ampujineen: ne näytetään ruudukkona lajista riippumatta.
+  const ampujia = kisa.aikataulu.some((r) => r.numero != null || (r.nimi && r.ryhma == null));
+  const ryhmittain = String(kisa.kilpailu.asetukset?.AIKATAULU_MALLI || '').toUpperCase() === 'GROUPS'
+    || kisa.aikataulu.some((r) => r.ryhma != null && r.numero == null)
+    || (kisa.kilpailu.tyyppi !== 'COMPAK' && !ampujia);
   if (ryhmittain) return { Aikataulu: ryhmaAikataulu(kisa) };
   // Kaksipäiväinen kisa (layoutien päivistä tai päivämääristä): päivät omille välilehdilleen kuten taulukoissa.
   const paiviaLayouteissa = Math.max(1, ...kisa.layoutit.map((l) => l.paiva || 1));

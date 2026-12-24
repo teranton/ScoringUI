@@ -149,7 +149,10 @@ export function vertaaAikatauluun(malli, kannasta) {
   const laske = (rivit) => rivit.reduce((m, r) => m.set(avain(r), (m.get(avain(r)) || 0) + 1), new Map());
   const taulukko = laske(malli.aikataulu || []);
   const tabit = Object.entries(kannasta.aikataulut || {}).map(([nimi, csv]) => ({ nimi, rivit: parseCsvRows(csv) }));
-  const kanta = laske(parsiAikataulut(tabit, { alku: malli.kilpailu.alku, layoutit: malli.layoutit }).rivit);
+  const kanta = laske(parsiAikataulut(tabit, {
+    alku: malli.kilpailu.alku, loppu: malli.kilpailu.loppu, layoutit: malli.layoutit,
+    layoutejaPaivassa: malli.kilpailu.asetukset?.['LAYOUT/PÄIVÄ'] ?? null
+  }).rivit);
   const virheet = [];
   for (const k of new Set([...taulukko.keys(), ...kanta.keys()])) {
     const ero = (taulukko.get(k) || 0) - (kanta.get(k) || 0);

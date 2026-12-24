@@ -19,7 +19,9 @@ test('Compak-rataruudukko: radat otsikosta, tauko, ratojen vaihto, vapaa paikka 
     ['09:03', '2', '2', '09:03', '', 'TAUKO'],
     ['', '', 'RATOJEN VAIHTO', '09:06', '8', 'Esimerkki Cecilia']
   ];
-  const { rivit: tulos, huomiot } = parsiAikataulut([{ nimi: 'Aikataulu Su', rivit }]);
+  const { rivit: tulos, huomiot } = parsiAikataulut([{ nimi: 'Aikataulu Su', rivit }], {
+    alku: '2026-07-11', loppu: '2026-07-12', layoutejaPaivassa: 4
+  });
   assert.deepEqual(huomiot, []);
   const r5 = tulos.filter((r) => r.layout_nro === 5);
   assert.deepEqual(r5.map((r) => [r.paiva, r.aika, r.numero ?? null, r.nimi ?? r.teksti, Boolean(r.tuomari), Boolean(r.tauko)]), [
@@ -58,4 +60,27 @@ test('pohjan ohjeteksti ei ole aikataulu, ja Aikataulu ohitetaan päivien välil
   assert.equal(rivit.length, 2);
   assert.ok(rivit.every((r) => r.paiva === 1));
   assert.equal(huomiot.length, 1);
+});
+
+test('radan numero otsikosta vain, jos se osuu päivän sarakkeisiin; muuten kaistan paikka', () => {
+  const ruudukko = (otsikot) => [
+    ['AIKATAULU'],
+    otsikot.flatMap((o) => ['', o, '']),
+    [],
+    otsikot.flatMap((_, i) => ['10:00', String(i + 1), `Ampuja ${i + 1}`])
+  ];
+  const kaksi = { alku: '2026-05-16', loppu: '2026-05-17', layoutejaPaivassa: 4 };
+  const la = parsiAikataulut([{ nimi: 'Aikataulu La', rivit: ruudukko(['RATA5', 'RATA7', 'RATA8', 'RATA9']) }], kaksi);
+  assert.deepEqual(la.rivit.map((r) => r.layout_nro), [1, 2, 3, 4]);
+  const su = parsiAikataulut([{ nimi: 'Aikataulu Su', rivit: ruudukko(['RATA 5 A', 'RATA 6 B', 'RATA 7 C', 'RATA 8 D']) }], kaksi);
+  assert.deepEqual(su.rivit.map((r) => [r.paiva, r.layout_nro]), [[2, 5], [2, 6], [2, 7], [2, 8]]);
+  // Yksipäiväinen kisa: Aikataulu Su on päivä 1.
+  const yksi = parsiAikataulut([{ nimi: 'Aikataulu Su', rivit: ruudukko(['RATA 1', 'RATA 2']) }], { alku: '2026-09-26' });
+  assert.ok(yksi.rivit.every((r) => r.paiva === 1));
+});
+
+test('vanha OMAS-ruudukko ilman numeroita: aika ja nimi riittävät', () => {
+  const rivit = [[], ['', '', 'RATA1', '', '', 'RATA2'], [], ['17:00', '', 'Testaaja Aino', '17:00', '', 'Kokeilija Bertta']];
+  const { rivit: tulos } = parsiAikataulut([{ nimi: 'Aikataulu', rivit }]);
+  assert.deepEqual(tulos.map((r) => [r.layout_nro, r.aika, r.numero, r.nimi]), [[1, '17:00', null, 'Testaaja Aino'], [2, '17:00', null, 'Kokeilija Bertta']]);
 });

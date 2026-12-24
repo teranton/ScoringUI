@@ -26,20 +26,30 @@ export function aikaArvo(arvo) {
 // Radan numerot otsikosta kuten radanJono.js: "1 TRIABYGG" → [1], "1 / 3" → [1, 3].
 const otsikonRadat = (label) => String(label).split('/').map((osa) => Number.parseInt(osa.trim(), 10)).filter(Number.isInteger);
 
-function rataruudukko(rivit, paiva) {
+function rataruudukko(rivit, paiva, layoutejaPaivassa) {
   const kaistat = tunnistaRataSarakkeet(rivit);
   if (!kaistat.length) return [];
   const otsikkoRivi = rivit.findIndex((r) => Array.isArray(r) && r.some((s) => /^(RATA|LANE)\s*\d/i.test(String(s ?? '').trim())
     || /^\d+\s+\S+/.test(String(s ?? '').trim())));
   const data = rivit.slice(otsikkoRivi + 1).filter(Array.isArray);
   // Otsikko voi olla aika- tai nimisarakkeen päällä: kaistan alku on sarake, jossa on aikoja ja oikealla numeroita.
-  const osumia = (s) => data.filter((r) => isTimeLike(r[s]) && /^\d+$/.test(String(r[s + 1] ?? '').trim())).length;
+  // Vanhoissa OMAS-taulukoissa numerosarake on tyhjä (aika | | nimi): nimi kelpaa numeron sijaan.
+  const osumia = (s) => data.filter((r) => isTimeLike(r[s])
+    && (/^\d+$/.test(String(r[s + 1] ?? '').trim()) || (siisti(r[s + 2]) && !isTimeLike(r[s + 2])))).length;
+  // Layout = tulossarake. Otsikon numero kelpaa, jos päivän kaikkien kaistojen numerot ovat eri ja osuvat päivän
+  // sarakkeisiin ((päivä-1)·n+1 … päivä·n, n = LAYOUT/PÄIVÄ tai kaistojen määrä); muuten kaistan paikka (kuten
+  // radanJono: "RATA5" voi olla radan eikä sarakkeen numero, Finlandia Open 2026).
+  const n = layoutejaPaivassa || kaistat.length;
+  const otsikoista = kaistat.map((kaista) => otsikonRadat(kaista.label)[0]);
+  const sopii = otsikoista.every((x) => Number.isInteger(x) && x > (paiva - 1) * n && x <= paiva * n)
+    && new Set(otsikoista).size === otsikoista.length;
+  const layoutNrot = sopii ? otsikoista : kaistat.map((_, k) => (paiva - 1) * n + k + 1);
   const tulos = [];
   kaistat.forEach((kaista, k) => {
     const alku = [kaista.startIndex, kaista.startIndex - 1, kaista.startIndex + 1]
       .filter((s) => s >= 0)
       .reduce((paras, s) => (osumia(s) > osumia(paras) ? s : paras), kaista.startIndex);
-    const layout = otsikonRadat(kaista.label)[0] ?? k + 1;
+    const layout = layoutNrot[k];
     let jarjestys = 0;
     for (const rivi of data) {
       const aika = aikaArvo(rivi[alku]);
@@ -51,9 +61,11 @@ function rataruudukko(rivit, paiva) {
         tulos.push({ paiva, layout_nro: layout, jarjestys: jarjestys++, aika, tauko: true, teksti: nimi.toUpperCase() });
         continue;
       }
-      if (!/^\d+$/.test(nro)) continue;
+      // Ampuja: numero, tai ilman numeroa nimi ja aika (UI:n muodostaRataRivit näyttää nekin).
+      const numero = /^\d+$/.test(nro) ? Number(nro) : null;
+      if (numero === null && (!nimi || !aika)) continue;
       tulos.push({
-        paiva, layout_nro: layout, jarjestys: jarjestys++, aika, numero: Number(nro),
+        paiva, layout_nro: layout, jarjestys: jarjestys++, aika, numero,
         // Pelkkä numero nimen paikalla on vapaa paikka; se säilyy, jotta välilehti näyttää samalta.
         nimi: nimi || null,
         tuomari: raakaNimi.includes('\u200B')
@@ -126,18 +138,21 @@ function ryhmaLohkot(rivit, { alku, layoutit }) {
   return tulos;
 }
 
-export function parsiAikataulut(aikataulut, { alku = null, layoutit = [] } = {}) {
+export function parsiAikataulut(aikataulut, { alku = null, loppu = null, layoutit = [], layoutejaPaivassa = null } = {}) {
   const huomiot = [];
+  // Yksipäiväisessä kisassa kaikki on päivää 1, vaikka välilehti olisi nimeltään Aikataulu Su.
+  const monipaivainen = Boolean(alku && loppu && String(loppu).slice(0, 10) > String(alku).slice(0, 10));
   const valilehdet = (aikataulut || []).map(({ nimi, rivit }) => {
     const m = String(nimi).trim().match(/^aikataulu(?:\s+(la|su|sa))?$/i);
-    return { nimi, rivit: rivit || [], paiva: m?.[1] ? VALILEHDEN_PAIVA[m[1].toLowerCase()] : null };
+    const paiva = m?.[1] ? (monipaivainen ? VALILEHDEN_PAIVA[m[1].toLowerCase()] : 1) : null;
+    return { nimi, rivit: rivit || [], paiva };
   });
   const rivit = [];
   for (const v of valilehdet) {
     const ryhmat = ryhmaLohkot(v.rivit, { alku, layoutit });
     if (ryhmat.length) { rivit.push(...ryhmat); continue; }
     // Rataruudukko: päivä välilehden nimestä (Aikataulu = 1, La = 1, Su = 2).
-    const radat = rataruudukko(v.rivit, v.paiva ?? 1);
+    const radat = rataruudukko(v.rivit, v.paiva ?? 1, Number(layoutejaPaivassa) || null);
     if (radat.length) {
       // Pohjan Aikataulu on ohjetekstiä, kun päivien välilehdet ovat mukana: samaa päivää ei tuoda kahdesti.
       if (v.paiva === null && valilehdet.some((x) => x.paiva === 1 && x !== v)) continue;
@@ -145,6 +160,13 @@ export function parsiAikataulut(aikataulut, { alku = null, layoutit = [] } = {})
       continue;
     }
     if (v.rivit.some((r) => (r || []).some((s) => siisti(s)))) huomiot.push(`${v.nimi}: aikataulua ei tunnistettu (ei Start-lohkoa eikä ratarivejä)`);
+  }
+  // Järjestys juoksevaksi päivän ja layoutin sisällä (sama layout voi tulla kahdelta välilehdeltä tai lohkosta).
+  const seuraava = new Map();
+  for (const r of rivit) {
+    const avain = `${r.paiva}|${r.layout_nro}`;
+    r.jarjestys = seuraava.get(avain) || 0;
+    seuraava.set(avain, r.jarjestys + 1);
   }
   return { rivit, huomiot };
 }

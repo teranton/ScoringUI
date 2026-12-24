@@ -390,7 +390,10 @@ export function jasennaKilpailu(kuva) {
   const joukkueTab = etsiValilehti(v, 'NEW_Joukkue');
   const finaaliTab = etsiValilehti(v, 'FINAALI');
   const aikataulut = Object.keys(v).filter((n) => AIKATAULU.test(n.trim())).map((n) => ({ nimi: n.trim(), rivit: v[n] }));
-  const aikataulu = parsiAikataulut(aikataulut, { alku: rekisteri.alku || null, layoutit: layoutit(asetusArvot) });
+  const aikataulu = parsiAikataulut(aikataulut, {
+    alku: rekisteri.alku || null, loppu: rekisteri.loppu || null, layoutit: layoutit(asetusArvot),
+    layoutejaPaivassa: asetusArvot['LAYOUT/PÄIVÄ'] ?? null
+  });
   varoitukset.push(...aikataulu.huomiot);
 
   // Sama nimi kahdesti päävälilehdellä: tulos ei ole yksiselitteinen nimen perusteella (vertailu, joukkueet).
