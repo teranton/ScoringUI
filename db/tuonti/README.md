@@ -15,7 +15,8 @@ rows (matched by the sheet id), so a sheet fixed later can be imported again.
 | All three | `node db/tuonti/aja.js kaikki …` | all of the above |
 
 - `lue` writes one snapshot per competition to `db/tuonti/data/<registry id>.json` (git-ignored). Only the tabs the import
-  uses are fetched (`TUOTAVAT_VALILEHDET` in `lue.js`); `Suomisport Import` (Sportti-ID, contact details), `Maksut`,
+  uses are fetched (`TUOTAVAT_VALILEHDET` in `lue.js`). Of `Suomisport Import` only the name and Sportti-ID columns are kept
+  (cut right after the fetch, `rajaaSarakkeet`); the Sportti-ID is attached to the participant by name. `Maksut`,
   form responses, `KITI_*`, `MOBIILI_LOKI` and `MOBIILI_LAITTEET` are never read. Without `--kisa` it takes every registry
   row that is not `RANKING` or `TESTI` and whose last day is before today; `--kaikki` adds upcoming ones.
 - `tarkista` parses each snapshot (`jasenna.js`) into `<id>.malli.json` and compares it with the results tab
@@ -66,4 +67,4 @@ Parsing rules for all of them (`jasenna.js`):
   `MOBIILI Rata N` / `MOBIILI Layout N` (ScoringUI's `lueMobiiliKortit`), timetable tabs as raw rows.
 
 Not imported: the season ranking sheet (`2026_R`, computed from the competitions), the permanent test competition
-(`TESTI`), payment and check-in data, and Sportti-IDs (the sheets keep them only on `Suomisport Import`).
+(`TESTI`), payment and check-in data, and every other `Suomisport Import` column.

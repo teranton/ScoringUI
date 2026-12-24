@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { jasennaKilpailu, parsiAmpujat, parsiJoukkueet, paatteleLaji } from './jasenna.js';
 import { tarkistaMalli, vertaaTietokantaan } from './tarkista.js';
-import { parsiRekisteri, valitseTuotavat, onTuotavaValilehti, haeTilannekuva } from './lue.js';
+import { parsiRekisteri, valitseTuotavat, onTuotavaValilehti, haeTilannekuva, rajaaSarakkeet } from './lue.js';
 
 const speksitUusi = [
   ['', '', '', '', '', 'Asema', 'Maks', 'Toiseksi paras'],
@@ -166,7 +166,7 @@ test('rekisteri ja valinta: ranking, testi ja tulevat jätetään pois', () => {
 });
 
 test('henkilötietovälilehtiä ei haeta', () => {
-  for (const nimi of ['Suomisport Import', 'Maksut', 'KITI_DATA', 'Vastauksista 1', 'MOBIILI_LOKI', 'MOBIILI_LAITTEET', 'SAAPUMISET', 'ILMOITTAUTUMISET']) {
+  for (const nimi of ['Maksut', 'KITI_DATA', 'Vastauksista 1', 'MOBIILI_LOKI', 'MOBIILI_LAITTEET', 'SAAPUMISET', 'ILMOITTAUTUMISET']) {
     assert.equal(onTuotavaValilehti(nimi), false, nimi);
   }
   for (const nimi of ['OSALLISTUJAT+TULOKSET', 'Osallistujat+Tulokset', 'Tulokset Y', 'KISANSPEKSIT', 'Aikataulu La', 'MOBIILI Rata 2', 'LOPPUTULOKSET']) {
@@ -194,4 +194,14 @@ test('mobiilikirjauksen kiekot ryhmäkortilta', () => {
     'MOBIILI Layout 1': [['NRO', 'NIMI', 'PÄIVITETTY', 'RYHMÄ', 'ASEMA 1', '1/1', '1/2', '2/1'], ['1', 'Testaaja Aino', '', '1', '1', 'X', 'O', 'X']]
   }));
   assert.deepEqual(m.kiekot, [{ numero: 1, asema: 1, merkit: 'XO' }, { numero: 1, asema: 2, merkit: 'X' }]);
+});
+
+test('Suomisport Importista jää vain nimi ja Sportti-ID, ja ID liitetään osallistujaan nimellä', () => {
+  const raaka = [['Sportti-ID', 'NIMI', 'SARJA', 'HUOM', 'Lisätietoja'], ['111', 'Aino Testaaja', 'Y', 'maksu kesken', 'puh 000']];
+  const rajattu = rajaaSarakkeet('Suomisport Import', raaka);
+  assert.deepEqual(rajattu, [['Sportti-ID', 'NIMI'], ['111', 'Aino Testaaja']]);
+  assert.equal(rajaaSarakkeet('Tulokset Y', raaka), raaka);
+  const m = jasennaKilpailu(kuva({ 'OSALLISTUJAT+TULOKSET': paa, 'Suomisport Import': rajattu }));
+  assert.equal(m.osallistujat[0].sporttiId, '111');
+  assert.equal(m.osallistujat[1].sporttiId, undefined);
 });

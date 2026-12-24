@@ -192,6 +192,22 @@ export function parsiKiekot(valilehdet) {
   return tulos.sort((a, b) => a.numero - b.numero || a.asema - b.asema);
 }
 
+// Sportti-ID:t Suomisport Importista nimen mukaan (sanajärjestys ohitetaan). Sama nimi kahdella eri ID:llä: ei kumpaakaan.
+export function sporttiIdt(rivit) {
+  const otsikko = (rivit?.[0] || []).map(normalisoiOtsikko);
+  const iId = otsikko.indexOf('SPORTTIID');
+  const iNimi = otsikko.indexOf('NIMI');
+  const idt = new Map();
+  if (iId === -1 || iNimi === -1) return idt;
+  for (const r of rivit.slice(1)) {
+    const id = siisti(r?.[iId]);
+    const avain = nimiAvain(r?.[iNimi]);
+    if (!id || !avain) continue;
+    idt.set(avain, idt.has(avain) && idt.get(avain) !== id ? null : id);
+  }
+  return idt;
+}
+
 const onTuloksia = (ampujat) => ampujat.some((a) => Object.keys(a.tulokset).length > 0 || (a.tulos?.osumat ?? 0) > 0);
 
 // NEW_Joukkue: joukkueen rivi (SIJA + JOUKKUE) ja sen alla jäsenet (AMPUJA). Jäsenet tunnistetaan nimellä.
@@ -279,6 +295,7 @@ export function jasennaKilpailu(kuva) {
   const laji = paatteleLaji({ asetusArvot, rekisteri, nimet: [rekisteri.nimi, kuva.taulukko?.nimi] });
   if (!laji.laji) varoitukset.push('Lajia ei voitu päätellä (KILPAILUTYYPPI, rekisterin J-sarake tai nimi)');
 
+  const sportti = sporttiIdt(etsiValilehti(v, 'Suomisport Import')?.rivit);
   const joukkueTab = etsiValilehti(v, 'NEW_Joukkue');
   const finaaliTab = etsiValilehti(v, 'FINAALI');
   const aikataulut = Object.keys(v).filter((n) => AIKATAULU.test(n.trim())).map((n) => ({ nimi: n.trim(), rivit: v[n] }));
@@ -319,6 +336,8 @@ export function jasennaKilpailu(kuva) {
     osallistujat: (osallistujaLahde?.ampujat || []).map((a) => {
       const kopio = { ...a };
       delete kopio.sija;
+      const sporttiId = sportti.get(nimiAvain(a.nimi));
+      if (sporttiId) kopio.sporttiId = sporttiId;
       return kopio;
     }),
     joukkueet: joukkueTab ? parsiJoukkueet(joukkueTab.rivit) : [],

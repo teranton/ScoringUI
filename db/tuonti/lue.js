@@ -2,10 +2,10 @@
 // GOOGLE_CLIENT_EMAIL, GOOGLE_PRIVATE_KEY). Taulukoihin ei kirjoiteta.
 //
 // Yksi tilannekuva per kilpailu: rekisterin rivi, taulukon nimi ja tuotavat välilehdet riveinä (FORMATTED_VALUE kuten
-// api/kisa.js). Välilehdet, joissa on henkilötietoja, joita ei tuoda (Suomisport Import: Sportti-ID ja yhteystiedot,
+// api/kisa.js). Välilehdet, joissa on henkilötietoja, joita ei tuoda (Suomisport Importista vain nimi ja Sportti-ID,
 // Maksut, lomakevastaukset, KITI-välilehdet, MOBIILI_LOKI ja laitteiden tunnukset), jätetään hakematta.
 import { REKISTERI_SHEET_ID } from '../../api/_lib/sheetAllowlist.js';
-import { siisti } from './taulukko.js';
+import { siisti, normalisoiOtsikko } from './taulukko.js';
 import { tulkitseRekisterinTotuusarvo, onkoRankingTyyppi, onkoTestiTyyppi } from '../../src/utils/kilpailurekisteri.js';
 
 export const TUOTAVAT_VALILEHDET = [
@@ -17,7 +17,18 @@ export const TUOTAVAT_VALILEHDET = [
   /^mobiili rata \d{1,3}$/i, /^mobiili layout \d{1,2}$/i
 ];
 
-export const onTuotavaValilehti = (nimi) => TUOTAVAT_VALILEHDET.some((m) => m.test(String(nimi || '').trim()));
+// Suomisport Import haetaan vain Sportti-ID:n takia (henkilo.sportti_id): tilannekuvaan jäävät vain nimi ja Sportti-ID,
+// muut sarakkeet (huomautukset, lisätiedot, tuomarikortti, yhteystiedot) poistetaan heti haun jälkeen.
+const SPORTTI_VALILEHTI = /^suomisport import$/i;
+const SPORTTI_SARAKKEET = new Set(['SPORTTIID', 'NIMI']);
+
+export const onTuotavaValilehti = (nimi) => [...TUOTAVAT_VALILEHDET, SPORTTI_VALILEHTI].some((m) => m.test(String(nimi || '').trim()));
+
+export function rajaaSarakkeet(nimi, rivit) {
+  if (!SPORTTI_VALILEHTI.test(String(nimi || '').trim()) || !rivit?.length) return rivit;
+  const pidettavat = (rivit[0] || []).map((o, i) => (SPORTTI_SARAKKEET.has(normalisoiOtsikko(o)) ? i : -1)).filter((i) => i !== -1);
+  return rivit.map((r) => pidettavat.map((i) => r?.[i] ?? ''));
+}
 
 // Rekisterin rivit (A id, B nimi, C alku, D loppu, E sheet id, F joukkuekisa, G piilotettu, H tyyppi, I paikka, J laji).
 export function parsiRekisteri(rivit) {
@@ -69,7 +80,7 @@ export async function haeTilannekuva(pyynto, kisa, { nyt = () => new Date() } = 
     const haku = new URLSearchParams({ valueRenderOption: 'FORMATTED_VALUE' });
     for (const n of nimet) haku.append('ranges', alue(n));
     const vastaus = await pyynto(`https://sheets.googleapis.com/v4/spreadsheets/${kisa.sheetId}/values:batchGet?${haku}`);
-    (vastaus.valueRanges || []).forEach((vr, i) => { valilehdet[nimet[i]] = vr.values || []; });
+    (vastaus.valueRanges || []).forEach((vr, i) => { valilehdet[nimet[i]] = rajaaSarakkeet(nimet[i], vr.values || []); });
   }
   return {
     versio: 1,
