@@ -1,0 +1,69 @@
+# Importing old competitions from Google Sheets
+
+Reads every finished competition in the registry sheet, turns each into one normalized model, loads it into the
+Neon database and checks the loaded results against the sheet's own results tab. The sheets are only read, with
+the same read-only service account as `api/`. The import is repeatable: running it again replaces the competition's
+rows (matched by the sheet id), so a sheet fixed later can be imported again.
+
+## Steps
+
+| Step | Command | Needs |
+|---|---|---|
+| Read | `node db/tuonti/aja.js lue [--kisa 2025_3,2025_4] [--kaikki]` | `GOOGLE_CLIENT_EMAIL`, `GOOGLE_PRIVATE_KEY` |
+| Check | `node db/tuonti/aja.js tarkista [--raportti raportti.md]` | snapshots from Read |
+| Load | `node db/tuonti/aja.js lataa` | `DATABASE_URL` |
+| All three | `node db/tuonti/aja.js kaikki …` | all of the above |
+
+- `lue` writes one snapshot per competition to `db/tuonti/data/<registry id>.json` (git-ignored). Only the tabs the import
+  uses are fetched (`TUOTAVAT_VALILEHDET` in `lue.js`); `Suomisport Import` (Sportti-ID, contact details), `Maksut`,
+  form responses, `KITI_*`, `MOBIILI_LOKI` and `MOBIILI_LAITTEET` are never read. Without `--kisa` it takes every registry
+  row that is not `RANKING` or `TESTI` and whose last day is before today; `--kaikki` adds upcoming ones.
+- `tarkista` parses each snapshot (`jasenna.js`) into `<id>.malli.json` and compares it with the results tab
+  (`tarkista.js`): each shooter's station sum against the total, scores against the station maximum, and every shooter of
+  `Tulokset Y` against the main tab (name, class, total, each station).
+- `lataa` writes each model into the database in one transaction per competition and reads the results back for the same
+  comparison (`vertaaTietokantaan`).
+
+The report (`raportti.js`) has registry ids, tab names, counts and sheet row numbers only, never names, because it goes
+to the Actions log and to a PR comment. The process exits with 1 when any competition has a difference.
+
+## Running it for real
+
+This repository's cloud sessions cannot reach Neon or the service account key, so the real run is the
+**Tuonti** workflow (`.github/workflows/tuonti.yml`). `workflow_dispatch` only appears once the file is on `main`, so on
+the `neon` branch (and `claude/**` branches) a push that changes `db/tuonti/ajo.json` starts it:
+
+```json
+{ "kisat": ["2025_3"], "lataa": true, "ajo": 2 }
+```
+
+`kisat` empty = every finished competition; `lataa: false` = read and check only. Bump `ajo` to rerun with the same
+choices. Repository secrets: `GOOGLE_CLIENT_EMAIL`, `GOOGLE_PRIVATE_KEY` (the reader account) and `NEON_DATABASE_URL`
+(direct, non-pooled connection string). The report is the run summary and a comment on the branch's open PR.
+
+## Sheet variants (inventory 2026-12-24, 34 registry rows)
+
+| Variant | Sheets | Main tab | Results tab |
+|---|---|---|---|
+| Current master (2026 copies) | SM and AM 2026, NoSA, kinkkukisat | `OSALLISTUJAT+TULOKSET`, header on row 1 | `Tulokset Y` |
+| 2025 template | Compak SM 2025, ESP SM 2025, Nokia, Laukaa, Jaakko Kolehmainen | `Osallistujat+Tulokset` / `OSALLISTUJAT+TULOKSET`, header on row 1–3, extra columns (shuffle key, `Maksu`) | `Tulokset Y` (copy of `Tulokset Y(OPEN)`) |
+| OMAS club sheets 2025–2026 | OMAS ESP, Sportrap, Compak 50k | `OSALLISTUJAT+TULOKSET` empty; data on `OSALLISTUJAT` (header row 1, squad column E) | `Tulokset Y` / `LOPPUTULOKSET` / `TULOKSET`, header on row 2, from column B |
+| Knockout final | Jahtiaitta 2025 | `OSALLISTUJAT+TULOKSET`, header on row 3, `Finaali` column | `Tulokset Y` + `FINAALI` tab |
+
+Parsing rules for all of them (`jasenna.js`):
+- Header row: the first of the first 8 rows with a name column (`NIMI`) and a station column `1`. Stations are the
+  consecutive headers `1`, `2`, … from there. A name that is only a number is a free place; a row without a name is skipped
+  (the averages row of `Tulokset Y`). A name ending in U+200B is a starting referee (the mark is removed).
+- Total: `TULOS YHT.` after the stations, else `TULOS` before them. `Ratko1` / `Ratko2` (or `Ratko`) after the stations.
+  A non-numeric cell (`DNS`, `DNF`, `HYL` …) is kept as a status, not a score.
+- Main tab: the first of `OSALLISTUJAT+TULOKSET`, `OSALLISTUJAT` with results; if neither has results, the results tab is
+  the source (shooter numbers and squads are then missing).
+- `KISANSPEKSIT`: keys from the Avain column (current master) or anywhere on the tab (old sheets), the station table with
+  ScoringUI's own parser (`parseAsemaSpeksitRows`), layout names `RATAn_NIMI`, `LOGO:` / `OHJE:` rows.
+- Discipline: `KILPAILUTYYPPI`, else registry column J, else the name (`compak`/`comppi`, `ESP`/`English Sporting`,
+  `FITASC`, `sport…` incl. Sportrap). Ruutikarkelot 2025 has none of these and is reported.
+- Teams from `NEW_Joukkue`, the knockout final from `FINAALI` (ScoringUI's `parsiFinaalit`), mobile targets from
+  `MOBIILI Rata N` / `MOBIILI Layout N` (ScoringUI's `lueMobiiliKortit`), timetable tabs as raw rows.
+
+Not imported: the season ranking sheet (`2026_R`, computed from the competitions), the permanent test competition
+(`TESTI`), payment and check-in data, and Sportti-IDs (the sheets keep them only on `Suomisport Import`).
