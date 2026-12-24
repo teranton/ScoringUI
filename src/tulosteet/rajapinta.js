@@ -1,7 +1,6 @@
 // Neon-rajapinnan kilpailumalli (GET /api/hallinta?toiminto=kisa, db/API.md) tulostedataksi (malli.js).
 // Tulokset lasketaan samalla laskeTulokset-funktiolla kuin julkinen Tulokset Y.
 import { laskeTulokset, onVapaaPaikka } from '../tietokanta/tuloslaskenta.js';
-import { onkoLuokkakisa } from '../utils/openSarja.js';
 
 const teksti = (v) => String(v ?? '').trim();
 const luku = (v) => {
@@ -32,6 +31,13 @@ export function paivanPvm(alku, paiva) {
 
 // FITASCin RATAn_OHJELMA on asemien ohjelmat pilkuilla (4S+2D, 4S+1D, …); Compakin SSSD koskee koko rataa.
 const asemienOhjelmat = (ohjelma) => (teksti(ohjelma).includes('+') ? teksti(ohjelma).split(',').map((s) => s.trim()) : []);
+
+// Luokkakilpailu (A–F), sama sääntö kuin src/utils/openSarja.js onkoLuokkakisa. Ei tuoda sieltä, koska yhteinen moduuli
+// julkisen sovelluksen kanssa muuttaa Viten pakettijakoa ja kasvattaa julkisia sivuja.
+function onkoLuokkakisa(sarjat) {
+  const tunnukset = (sarjat || []).map((s) => teksti(s).toUpperCase()).filter((s) => s && !/^\d*HG$/.test(s));
+  return tunnukset.length > 0 && tunnukset.every((s) => /^[A-F](?![A-ZÄÖÅ])/.test(s));
+}
 
 function yhteinenSarja(asetus, sarjat) {
   const a = teksti(asetus).toUpperCase();
