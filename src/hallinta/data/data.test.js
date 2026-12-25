@@ -187,3 +187,17 @@ test('vain pääkäyttäjän hyväksymä järjestäjä luo kilpailuja, ja kirjau
   const { id } = await v.luoKilpailu(uusi);
   assert.equal((await v.kilpailu(id)).rooli, 'omistaja');
 });
+
+test('vain testikilpailun voi poistaa, ja vahvistus on kilpailun nimi', async () => {
+  const v = await kirjautunut();
+  const { id } = await v.luoKilpailu({ kilpailu: { nimi: 'Koe', tyyppi: 'COMPAK', alku: '2027-01-01' }, layoutit: [], asemat: [] });
+  await assert.rejects(() => v.poistaKilpailu(id, 'Koe'), /Vain testikilpailun/);
+  await v.paivitaKilpailu(id, { testi: true }, 1);
+  await assert.rejects(() => v.poistaKilpailu(id, 'Ko'), /kilpailun nimi/);
+  await v.tallennaJasen(id, { sahkoposti: 'toimisto@example.com', rooli: 'toimisto' });
+  await v.kirjaudu({ sahkoposti: 'toimisto@example.com' });
+  await assert.rejects(() => v.poistaKilpailu(id, 'Koe'), OikeusVirhe);
+  await v.kirjaudu({ sahkoposti: 'tero@example.com' });
+  assert.equal((await v.poistaKilpailu(id, ' Koe ')).poistettu, id);
+  assert.ok(!(await v.kilpailut()).some((k) => k.id === id));
+});

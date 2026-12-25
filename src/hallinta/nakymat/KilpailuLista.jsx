@@ -59,6 +59,7 @@ export default function KilpailuLista({ varasto, istunto }) {
                       {Number.isFinite(k.osallistujia) ? <Merkki>{k.osallistujia} osallistujaa</Merkki> : null}
                       {k.rooli ? <Merkki>{ROOLIT[k.rooli]?.nimi || k.rooli}</Merkki> : null}
                       {k.piilotettu ? <Merkki vari="keltainen">Piilotettu</Merkki> : null}
+                      {k.testi ? <Merkki vari="oranssi">Testi</Merkki> : null}
                     </p>
                   </a>
                 </li>

@@ -408,6 +408,12 @@ export function luoApiVarasto() {
 
     // API ei tarkista kilpailun versiota; versio kulkee mukana, jos se lisätään.
     paivitaKilpailu: (id, muutos) => pyynto('tallennaKisa', { runko: { id, muutokset: muutos } }).then((d) => d.kilpailu),
+    // Vain testikilpailu; vahvistus = kilpailun nimi (api/hallinta.js poistaKisa).
+    async poistaKilpailu(id, vahvistus) {
+      const d = await pyynto('poistaKisa', { runko: { id, vahvistus } });
+      kisat.delete(String(id));
+      return d;
+    },
 
     async tallennaRakenne(id, { layoutit, asemat }) {
       await pyynto('tallennaRakenne', { runko: { id, layoutit, asemat: asemat.map((a) => ({ nro: a.nro, layout_nro: a.layoutNro, maks: a.maks, toiseksi_paras: !!a.toinenParas })) } });
