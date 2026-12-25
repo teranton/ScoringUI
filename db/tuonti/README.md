@@ -19,7 +19,8 @@ rows (matched by the sheet id), so a sheet fixed later can be imported again.
   (cut right after the fetch, `rajaaSarakkeet`); the Sportti-ID is attached to the participant by name. `Maksut`,
   form responses, `KITI_*` and `MOBIILI_LOKI` are never read; of `MOBIILI_LAITTEET` / `MOBIILI_RYHMAT` only the public
   columns are kept (no device ids or hand-over marks). Without `--kisa` it takes every registry
-  row that is not `RANKING` or `TESTI` and whose last day is before today; `--kaikki` adds upcoming ones.
+  row that is not `TESTI` and whose last day is before today; `--kaikki` adds upcoming ones. A season ranking
+  (`RANKING`) snapshot holds only `KISAT`, `TULOKSET`, `RANKING_vvvv` and `KISANSPEKSIT`.
 - `tarkista` parses each snapshot (`jasenna.js`) into `<id>.malli.json` and compares it with the results tab
   (`tarkista.js`): each shooter's station sum against the total, scores against the station maximum, and every shooter of
   `Tulokset Y` against the main tab (name, class, total, each station). Only the competitions of the last `lue` (or `--kisa`)
@@ -52,6 +53,19 @@ again: every row must match. Mobile tabs (`MOBIILI Rata N`, `MOBIILI Layout N`, 
 `kirjaus_valilehti` (tab ids from 1001, clear of the ids 1–5 `kirjausTietokanta.js` gives the tabs it builds) with their public columns only, which is what Radat live and the target view read.
 Each station's day comes from the sheet's day columns (LA/SU …)
 and goes to `asema.paiva` (migration 002), so day results also work for Sporting / ESP, whose stations have no layout.
+
+Season ranking (`ranking.js`, migration `005_ranking.sql`): the ranking sheet's input tabs become `ranking_kisa` (`KISAT`: code,
+name, discipline, level, SM group `K`, targets, place, organiser, date, manual winner score, manual class counts) and
+`ranking_tulos` (`TULOKSET`: code, name, class, club, score, sheet row); the three settings beside `KISAT` (mandatory SM
+results, other results, tie-break competition) go to `kilpailu.asetukset` as `RANKING_SM_PAKOLLISET`, `RANKING_MUUT` and
+`RANKING_RATKAISEVA`. Points, counted results and ranks are computed by `src/tietokanta/ranking.js` (the sheet's
+`LASKENTA` formulas), which builds the public `RANKING_vvvv` and `KISAT` tabs. The check builds `RANKING_vvvv` from the
+model, and after the load from the database, parses it with ScoringUI's own `parsiRanking` and compares every row with the
+sheet's `RANKING_vvvv` in order: rank, class, club, total, number of results, status, each competition's points and
+whether it counts. Rows with an unknown code, no score or a repeated score are skipped and listed (the sheet ignores them too). The
+ranking's `KISANSPEKSIT` keys (e.g. `KILPAILUNSTATUS`) are kept in `asetukset`. A re-import refuses a ranking edited in the
+database (a `ranking_kisa` or `ranking_tulos` row whose `muokkaaja` isn't `tuonti`, or change log rows) unless `korvaa` is
+set, and never turns a non-ranking competition with the same id into a ranking.
 
 The report (`raportti.js`) has registry ids, tab names, counts and sheet row numbers only, never names, because it goes
 to the Actions log and to a PR comment. The process exits with 1 when any competition has a difference.

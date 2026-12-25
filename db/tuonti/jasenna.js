@@ -42,7 +42,7 @@ const RATA_OHJELMA = /^RATA(\d)OHJELMA$/;
 
 export const LAJIT = ['COMPAK', 'SPORTING', 'FITASC', 'ESP'];
 
-function asetukset(speksiRivit) {
+export function asetukset(speksiRivit) {
   const arvot = {};
   for (const [rivi, i] of avainOsumat(speksiRivit, (s) => {
     const n = normalisoiOtsikko(siisti(s));
