@@ -260,6 +260,11 @@ export function luoApiVarasto() {
       return lista.map((x) => ({ nimi: x.nimi, lyhenne: x.lyhenne || '' }));
     },
 
+    // Ampujan tulokset kisojen yli (Ampujat-sivu) ja ampujarekisterin päivitys (pääkäyttäjä).
+    ampujahaku: (haku) => pyynto('ampujahaku', { kysely: { haku } }),
+    ampujarekisteri: () => pyynto('ampujarekisteri').then((d) => d.rekisteri),
+    paivitaAmpujarekisteri: () => pyynto('paivitaAmpujarekisteri', { runko: {} }).then((d) => d.rekisteri),
+
     // Pääkäyttäjä hyväksyy järjestäjät, jotka saavat luoda omia kisoja (luontioikeus).
     jarjestajat: () => pyynto('jarjestajat').then((d) => d.jarjestajat || []),
     tallennaJarjestaja: (sahkoposti, luontioikeus) => pyynto('tallennaJarjestaja', { runko: { sahkoposti, luontioikeus } }).then((d) => d.jarjestaja),

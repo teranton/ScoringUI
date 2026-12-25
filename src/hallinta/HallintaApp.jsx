@@ -29,6 +29,7 @@ import Kayttajat from './nakymat/Kayttajat.jsx';
 import Muutosloki from './nakymat/Muutosloki.jsx';
 import Seurat from './nakymat/Seurat.jsx';
 import Jarjestajat from './nakymat/Jarjestajat.jsx';
+import Ampujat from './nakymat/Ampujat.jsx';
 import KutsunVastaanotto from './nakymat/KutsunVastaanotto.jsx';
 import Mobiilikirjaus from './nakymat/Mobiilikirjaus.jsx';
 import Kiti from './nakymat/Kiti.jsx';
@@ -159,6 +160,7 @@ export default function HallintaApp() {
             : r.sivu === 'uusi' ? (istunto.saaLuoda ? <UusiKilpailu varasto={varasto} /> : <Viesti tyyppi="virhe">Kilpailun luonti vaatii pääkäyttäjän hyväksynnän.</Viesti>)
               : r.sivu === 'seurat' ? <Seurat varasto={varasto} istunto={istunto} />
               : r.sivu === 'jarjestajat' ? <Jarjestajat varasto={varasto} istunto={istunto} />
+              : r.sivu === 'ampujat' ? <Ampujat key={r.haku} varasto={varasto} istunto={istunto} haku={r.haku} />
               : r.sivu === 'kilpailu' ? <KilpailuTyotila key={r.kilpailuId} varasto={varasto} istunto={istunto} kilpailuId={r.kilpailuId} osio={r.osio} />
                 : <KilpailuLista varasto={varasto} istunto={istunto} />}
       </div>

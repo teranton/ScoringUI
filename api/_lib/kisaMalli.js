@@ -82,7 +82,9 @@ export async function lueKisa(kysy, tunnus, { yksityinen = false } = {}) {
 
   if (yksityinen) {
     const [henkilot, ilmoittautumiset, saapumiset, jasenyydet] = await Promise.all([
-      kysy(`select h.id, h.sportti_id from henkilo h join osallistuja o on o.henkilo_id = h.id where o.kilpailu_id = $1`, [id]),
+      // Vain varma linkki (Sportti-ID tai käsin): ampujarekisterin päättelemä ID ei mene kisan tietoihin eikä Kitiin.
+      kysy(`select o.id, h.sportti_id from henkilo h join osallistuja o on o.henkilo_id = h.id
+            where o.kilpailu_id = $1 and o.henkilo_paatelty is null`, [id]),
       kysy(`select id, lahde, nimi, sarja, seura, sportti_id, sahkoposti, puhelin, lisatiedot, tuomarikortti,
               maksu_tarkistettava, varasija, siirretty, osallistuja_id, luotu
             from ilmoittautuminen where kilpailu_id = $1 order by luotu, id`, [id]),
@@ -91,8 +93,8 @@ export async function lueKisa(kysy, tunnus, { yksityinen = false } = {}) {
       kysy(`select k.sahkoposti, k.nimi, j.rooli, (k.kirjautunut is not null) as kirjautunut from kilpailu_jasen j join kayttaja k on k.id = j.kayttaja_id
             where j.kilpailu_id = $1 order by j.rooli, k.sahkoposti`, [id])
     ]);
-    const sportti = new Map(henkilot.map((h) => [h.id, h.sportti_id]));
-    for (const o of malli.osallistujat) o.sportti_id = o.henkilo_id ? sportti.get(o.henkilo_id) || null : null;
+    const sportti = new Map(henkilot.map((h) => [String(h.id), h.sportti_id]));
+    for (const o of malli.osallistujat) o.sportti_id = sportti.get(String(o.id)) || null;
     Object.assign(malli, { ilmoittautumiset, saapumiset, jasenet: jasenyydet });
   }
   return malli;

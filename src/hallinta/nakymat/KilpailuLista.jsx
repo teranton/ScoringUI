@@ -1,6 +1,6 @@
 // src/hallinta/nakymat/KilpailuLista.jsx
 import { useEffect, useState } from 'react';
-import { Plus, Shield, UserCog } from 'lucide-react';
+import { Plus, Shield, UserCog, UserSearch } from 'lucide-react';
 import { Button } from '../../components/ui/button';
 import { KILPAILUTYYPIT } from '../logiikka/kilpailuTyypit.js';
 import { ROOLIT } from '../logiikka/oikeudet.js';
@@ -26,6 +26,8 @@ export default function KilpailuLista({ varasto, istunto }) {
       kuvaus="Kilpailut, joissa olet järjestäjänä."
       toiminnot={(
         <>
+          {istunto?.paakayttaja || (kisat || []).some((k) => ['omistaja', 'toimisto'].includes(k.rooli))
+            ? <Button asChild variant="outline"><a href={reitti('ampujat')}><UserSearch className="h-4 w-4" aria-hidden /> Ampujat</a></Button> : null}
           <Button asChild variant="outline"><a href={reitti('seurat')}><Shield className="h-4 w-4" aria-hidden /> Seurojen lyhenteet</a></Button>
           {istunto?.paakayttaja ? <Button asChild variant="outline"><a href={reitti('jarjestajat')}><UserCog className="h-4 w-4" aria-hidden /> Järjestäjät</a></Button> : null}
           {istunto?.saaLuoda ? <Button asChild><a href={reitti('uusi')}><Plus className="h-4 w-4" aria-hidden /> Uusi kilpailu</a></Button> : null}
