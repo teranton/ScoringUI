@@ -35,7 +35,8 @@ function laske(kisa, valinnat) {
       alkuaika: a.ALOITUS_AIKA || '09:00',
       ryhmaVali: parseInt(a.RYHMAVALI, 10) || 15,
       tauko: parseInt(a.ISTUNTOTAUKO, 10) >= 0 ? parseInt(a.ISTUNTOTAUKO, 10) : 60,
-      aloitustapa: a.ALOITUSTAPA === 'ASEMILTA' ? 'ASEMILTA' : 'PERAKKAIN',
+      // Compak ryhmittäin ampuu aina peräkkäin (ScoringLib: PERAKKAIN only), joten ALOITUSTAPA ei koske sitä.
+      aloitustapa: a.ALOITUSTAPA === 'ASEMILTA' && kisa.kilpailu.tyyppi !== 'COMPAK' ? 'ASEMILTA' : 'PERAKKAIN',
       rinnakkain: parseInt(a.RATOJA_RINNAKKAIN, 10) || 0,
       paivienNimet: paivienNimet(a.ALKUPAIVA || kisa.kilpailu.alku, paivia)
     });

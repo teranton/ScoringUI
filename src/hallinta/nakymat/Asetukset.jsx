@@ -2,7 +2,7 @@
 // Kilpailun perustiedot ja asetukset (korvaa KISANSPEKSIT-välilehden ja kilpailurekisterin rivin).
 // Avaimet ovat samat kuin taulukossa, joten julkisen puolen jäsentimet lukevat ne sellaisinaan.
 // Asetukset tasoittain (logiikka/asetukset.js TASOT): taso näkyy värinä ja nimenä, tasot 3 ja 4 ovat suljettuina.
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Button } from '../../components/ui/button';
 import { asetustenVirheet, tasotTyypille } from '../logiikka/asetukset.js';
 import { RistiriitaVirhe } from '../data/virheet.js';
@@ -27,6 +27,8 @@ function TasonOtsikko({ taso }) {
 }
 
 function Taso({ taso, children, virheita }) {
+  const [auki, setAuki] = useState(!!virheita);
+  useEffect(() => { if (virheita) setAuki(true); }, [virheita]);
   const kaista = `rounded-t-xl px-4 py-2 ${TASON_KAISTA[taso.taso]}`;
   const runko = <div className="space-y-5 p-4">{children}</div>;
   if (taso.auki) {
@@ -37,9 +39,11 @@ function Taso({ taso, children, virheita }) {
       </section>
     );
   }
-  // Suljettu taso avautuu napista; virheellinen arvo avaa sen, jotta virhe näkyy.
+  // Suljettu taso avautuu napista; virheellinen arvo avaa sen, jotta virhe näkyy. Tila pidetään Reactissa, jotta
+  // taso ei sulkeudu kesken muokkauksen, kun virhe korjataan.
   return (
-    <details className="group rounded-xl border border-[hsl(var(--border))] bg-white shadow-sm" open={virheita || undefined}>
+    <details className="group rounded-xl border border-[hsl(var(--border))] bg-white shadow-sm" open={auki}
+      onToggle={(e) => setAuki(e.currentTarget.open)}>
       <summary className={`${kaista} cursor-pointer list-none rounded-b-xl group-open:rounded-b-none`}>
         <span className="flex items-center gap-2"><span aria-hidden className="inline-block w-3 group-open:hidden">+</span><span aria-hidden className="hidden w-3 group-open:inline-block">−</span><TasonOtsikko taso={taso} /></span>
       </summary>
@@ -78,7 +82,9 @@ export default function Asetukset({ varasto, kisa, setKisa }) {
   const [ok, setOk] = useState('');
   const { kiireinen, virhe, setVirhe, aja } = useToiminto();
   const tasot = useMemo(() => tasotTyypille(kilpailu.tyyppi), [kilpailu.tyyppi]);
-  const virheet = asetustenVirheet(asetukset);
+  // Vain tälle lajille näkyvät asetukset tarkistetaan: piilotetun avaimen vanha arvo ei saa estää tallennusta näkymättä.
+  const naytetyt = useMemo(() => new Set(tasot.flatMap((t) => t.osiot.flatMap((o) => o.asetukset.map((a) => a.avain)))), [tasot]);
+  const virheet = Object.fromEntries(Object.entries(asetustenVirheet(asetukset)).filter(([k]) => naytetyt.has(k)));
   const muuttuneet = Object.keys(asetukset).filter((k) => (asetukset[k] ?? '') !== (kilpailu.asetukset[k] ?? ''));
   const perusMuuttui = Object.keys(perus).some((k) => perus[k] !== (k === 'paikka' || k === 'jarjestaja' ? kilpailu[k] || '' : kilpailu[k] ?? (typeof perus[k] === 'boolean' ? false : '')));
 
