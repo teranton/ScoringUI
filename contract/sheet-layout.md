@@ -161,21 +161,24 @@ Any other key or value is ignored and the default applies.
 
 ### Sections
 
-The master template groups the keys into sections by function (heading rows in the Selite column; ScoringLib's
-`KilpailuPohja.SPEKSIT_OSIOT`). The sections are never read, only the keys (plus the old fallback cells noted below, such as B20 and J:L), so the order is for people.
+The master template groups the keys into four levels (band rows `N · name` in the Selite column, ScoringLib's
+`KilpailuPohja.SPEKSIT_OSIOT` `taso`), most with sub-sections. Levels 3 and 4 are collapsed row groups; the Sheets API
+still serves collapsed rows, so nothing changes for the UI. Levels, sections and colours are never read, only the keys (plus
+the old fallback cells noted below, such as B20 and J:L), so the order is for people. Old sheets keep the older section names.
 "UI" = ScoringUI reads it, "Lib" = only ScoringLib does; details in the tables below and in the feature sections.
 
-| Section | Keys | Read by |
+| Level · section | Keys | Read by |
 |---|---|---|
-| Kisan aikana | `KILPAILUNSTATUS`, `AIKATAULU_NAKYVYYS`, `LOGOT_NAKYVYYS` | UI |
-| Kilpailun rakenne | `KILPAILUTYYPPI`, `OSALLISTUJAT`, `LAYOUT/KISA`, `Asemien määrä`, `Päivätuloksia kpl` | `LAYOUT/KISA` UI and Lib, `KILPAILUTYYPPI` Lib and the squad phone (default `TOIMINTAHAIRIOT`), others Lib |
-| Radat ja asemat | `RATAn_NIMI`, `RATAn_OHJELMA`, the station table (columns F:I) | UI and Lib |
-| Ilmoittautuminen ja saapuminen | `ILMOITTAUTUMISTAPA`, `ILMOITTAUTUMINEN_PAATTYY`, `ILMOITTAUTUMISEN_SARJAT`, `ILMOITTAUTUMISEN_MAKSIMI`, `ILMOITTAUTUMISEN_VARASIJAT`; `MAKSU_KISAPAIKALLA`, `OSALLISTUMISMAKSU` | sign-up keys UI and Lib, payment keys Lib |
-| Aikataulu ja ryhmät | `ALOITUS_AIKA`, `AMPUJAN_AIKA`, `LAYOUT/PÄIVÄ`, `AIKATAULU_MALLI`, `AIKATAULURYHMAKOKO`, `ALKUPAIVA`, `RYHMAVALI`, `ISTUNTOTAUKO`, `ALOITUSTAPA`, `RATOJA_RINNAKKAIN` | `LAYOUT/PÄIVÄ`, `AIKATAULU_MALLI`, `AIKATAULURYHMAKOKO`, `RATOJA_RINNAKKAIN` UI, all Lib |
-| Tuomarointi ja korostukset | `Ei tuomaroivat:`, `Bib tuomaroivat`, `Korostukset päällä`, `Syötössä korostukset`, `Isäntäseura`, `Järjestävät seurat:` | `Ei tuomaroivat:` UI (squad editor), all Lib or sheet formulas |
-| Mobiilikirjaus ja tuloskortit | `MOBIILI_TULOKSET`, `TOIMINTAHAIRIOT`, `POISTETUT_KIEKOT`, `MOBIILI_NOLLATTU`, `Tyhjän ruudun symboli` | `MOBIILI_TULOKSET` and `POISTETUT_KIEKOT` UI and Lib, `TOIMINTAHAIRIOT` UI, `MOBIILI_NOLLATTU` written by Lib and read by UI, the symbol Lib |
-| Tulokset ja palkintojako | `RATKO_PALKINTO_SIJA`, `OPEN_SARJA`, `HIGH_GUN`, `HIGH_GUN_POIS_SARJOISTA` | UI and Lib (`RATKO_PALKINTO_SIJA` UI only) |
-| Tuonnit | `Vain päivätulokset` | Lib |
+| 1 · Kisainfo | `Järjestävät seurat:` (and the Info page keys) | Lib or sheet formulas |
+| 1 · Ilmoittautuminen ja saapuminen | `ILMOITTAUTUMISTAPA`, `ILMOITTAUTUMINEN_PAATTYY`, `ILMOITTAUTUMISEN_SARJAT`, `ILMOITTAUTUMISEN_MAKSIMI`, `ILMOITTAUTUMISEN_VARASIJAT`; `MAKSU_KISAPAIKALLA`, `OSALLISTUMISMAKSU` | sign-up keys UI and Lib, payment keys Lib |
+| 1 · Radat ja aloitus (Radat ja asemat) | `RATAn_NIMI`, `RATAn_OHJELMA`, `ALOITUS_AIKA`, the station table (columns F:I) | UI and Lib (`ALOITUS_AIKA` Lib) |
+| 2 · Kisan aikana | `KILPAILUNSTATUS`, `AIKATAULU_NAKYVYYS`, `LOGOT_NAKYVYYS`, `MOBIILI_TULOKSET` | UI (`MOBIILI_TULOKSET` UI and Lib) |
+| 3 · Aikataulu ja ryhmät | `AMPUJAN_AIKA`, `LAYOUT/PÄIVÄ`, `AIKATAULURYHMAKOKO`, `RYHMAVALI`, `ISTUNTOTAUKO`, `ALOITUSTAPA`, `RATOJA_RINNAKKAIN` | `LAYOUT/PÄIVÄ`, `AIKATAULURYHMAKOKO`, `RATOJA_RINNAKKAIN` UI, all Lib |
+| 3 · Tuomarointi ja korostukset | `Ei tuomaroivat:`, `Bib tuomaroivat`, `Korostukset päällä`, `Syötössä korostukset`, `Isäntäseura` | `Ei tuomaroivat:` UI (squad editor), all Lib or sheet formulas |
+| 3 · Mobiilikirjaus ja tuloskortit | `TOIMINTAHAIRIOT`, `Tyhjän ruudun symboli` | `TOIMINTAHAIRIOT` UI, the symbol Lib |
+| 3 · Tulokset ja palkintojako | `RATKO_PALKINTO_SIJA`, `OPEN_SARJA`, `HIGH_GUN`, `HIGH_GUN_POIS_SARJOISTA` | UI and Lib (`RATKO_PALKINTO_SIJA` UI only) |
+| 3 · Tuonnit | `Vain päivätulokset` | Lib |
+| 4 · Järjestelmä (Kilpailun rakenne) | `KILPAILUTYYPPI`, `OSALLISTUJAT`, `LAYOUT/KISA`, `Asemien määrä`, `Päivätuloksia kpl`, `AIKATAULU_MALLI`, `ALKUPAIVA`, `MOBIILI_NOLLATTU`, `POISTETUT_KIEKOT` | `LAYOUT/KISA`, `AIKATAULU_MALLI` UI and Lib, `KILPAILUTYYPPI` Lib and the squad phone (default `TOIMINTAHAIRIOT`), `MOBIILI_NOLLATTU` written by Lib and read by UI, `POISTETUT_KIEKOT` UI and Lib, others Lib |
 | Logot ja ohjeet | `LOGO:` / `OHJE:` rows, always last | UI |
 
 Because keys are read only from the Avain column, a Selite or help text equal to a key (the master had "Ilmoittautumistapa"
@@ -402,7 +405,7 @@ the card. Each belongs to a target of the card (the device shows it as a shaded 
   (English Sporting), where the limit is per stand. Without the key: 1 for `COMPAK` and `FITASC` (FITASC rules: one per
   25-target layout; the Compak device reads it as `COMPAK`) and 2 otherwise (ESP: 2 per stand). The device asks before
   the next one is scored lost (`N`).
-- `KISANSPEKSIT` key `POISTETUT_KIEKOT` (section "Mobiilikirjaus ja tuloskortit", text): targets removed from every card,
+- `KISANSPEKSIT` key `POISTETUT_KIEKOT` (section "4 · Järjestelmä", text): targets removed from every card,
   e.g. when a trap breaks or a target's trajectory changes too much. Comma separated `<result column>/<target>`
   (`3/12, 3/13, 7/4`): on a Compak sheet the result column is the layout (`MOBIILI Rata N`, targets 1..25; by squads
   `MOBIILI Layout N`), on a squad card station k (`MOBIILI Layout N` header `k/<target>`). Unknown parts are ignored, and
@@ -476,7 +479,7 @@ targets (hidden by default): from the squad phone's card (Sporting / FITASC / ES
 
 ### Reset (`MOBIILI_NOLLATTU`)
 
-`KISANSPEKSIT` key `MOBIILI_NOLLATTU` (section "Mobiilikirjaus ja tuloskortit"): the time of the office's last reset as
+`KISANSPEKSIT` key `MOBIILI_NOLLATTU` (section "4 · Järjestelmä"): the time of the office's last reset as
 text, written by ScoringLib's 📱 Mobiilikirjaus › Tyhjennä mobiilikirjauksen tiedot, which also empties the data rows of
 `MOBIILI Rata N`, `MOBIILI Layout N`, `MOBIILI_LOKI`, `MOBIILI_LAITTEET` and `MOBIILI_RYHMAT` (headers stay).
 Every open (`avaa`, layout, squad and layout phone) returns it as `nollattu`. A device that sees a value it hasn't seen

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `KISANSPEKSIT` in four levels (ScoringLib PR 49): 1 Perusasetukset, 2 Kisan aikana, 3 Lisäasetukset, 4 Järjestelmä, each
+  with a band row and its own colours; levels 3 and 4 are collapsed row groups. Some keys moved section (`MOBIILI_TULOKSET`
+  to Kisan aikana, `ALOITUS_AIKA` to Radat ja aloitus, `POISTETUT_KIEKOT`, `MOBIILI_NOLLATTU`, `AIKATAULU_MALLI`, `ALKUPAIVA`
+  to Järjestelmä). No key, value or tab changes: keys are read by name and collapsed rows are served, so no UI change.
+
 - New `KISANSPEKSIT` key `POISTETUT_KIEKOT` (section "Mobiilikirjaus ja tuloskortit"): targets removed from every card
   (`<result column>/<target>`, comma separated), written by ScoringLib's 📱 Mobiilikirjaus › Poista kiekko kaikilta.
   The Compak device and the squad phone skip them and mark them `O`, and every mobile save writes them as `O`.
