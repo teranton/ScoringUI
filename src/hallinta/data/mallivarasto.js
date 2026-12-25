@@ -71,6 +71,12 @@ export function luoMallivarasto({ tallennus = selainTallennus(), viive = 0, nyt 
     return k;
   }
 
+  // Jäsenlista ja tieto, onko jäsen kirjautunut (tietokannassa kayttaja.kirjautunut).
+  function jasenetTiloineen(k) {
+    const kirjautuneet = new Set(tila.kirjautuneet || []);
+    return k.jasenet.map((j) => ({ ...j, kirjautunut: kirjautuneet.has(j.sahkoposti) }));
+  }
+
   function kirjaa(k, taulu, kohde, vanha, uusi) {
     k.loki.unshift({ aika: nyt(), kuka: kayttaja().sahkoposti, taulu, kohde, vanha: syvakopio(vanha) ?? null, uusi: syvakopio(uusi) ?? null });
     if (k.loki.length > 2000) k.loki.length = 2000;
@@ -97,7 +103,9 @@ export function luoMallivarasto({ tallennus = selainTallennus(), viive = 0, nyt 
       const s = String(sahkoposti || '').trim().toLowerCase();
       if (!s.includes('@')) throw new Error('Anna sähköpostiosoite.');
       if (!tila.paakayttajat.length) tila.paakayttajat.push(s);
-      tila.istunto = { sahkoposti: s, nimi, paakayttaja: tila.paakayttajat.includes(s) };
+      const paakayttaja = tila.paakayttajat.includes(s);
+      tila.istunto = { sahkoposti: s, nimi, paakayttaja, saaLuoda: paakayttaja || (tila.jarjestajat || []).includes(s) };
+      tila.kirjautuneet = [...new Set([...(tila.kirjautuneet || []), s])];
       // Esimerkkikilpailut näkyvät kirjautujalle omistajana, jotta mallia voi kokeilla heti.
       for (const k of Object.values(tila.kilpailut)) {
         if (k.kilpailu.id.startsWith('esim-') && !k.jasenet.some((j) => j.sahkoposti === s)) k.jasenet.push({ sahkoposti: s, rooli: 'omistaja' });
@@ -122,6 +130,7 @@ export function luoMallivarasto({ tallennus = selainTallennus(), viive = 0, nyt 
     kilpailu: (id) => toimi(() => {
       const k = kisa(id);
       const { loki, ...muut } = k;
+      muut.jasenet = jasenetTiloineen(k);
       return { ...muut, rooli: rooli(k) || 'omistaja', lokia: loki.length, seuraLyhenteet: seuraLyhenteet(tila.seurat || []) };
     }),
 
@@ -145,8 +154,29 @@ export function luoMallivarasto({ tallennus = selainTallennus(), viive = 0, nyt 
       return tila.seurat.slice().sort((a, b) => a.nimi.localeCompare(b.nimi, 'fi'));
     }),
 
+    // Pääkäyttäjän hyväksymät järjestäjät (luontioikeus), kuten tietokannan kayttaja.luontioikeus.
+    jarjestajat: () => toimi(() => {
+      if (!kayttaja().paakayttaja) throw new OikeusVirhe('Vain pääkäyttäjä näkee järjestäjät.');
+      const kirjautuneet = new Set(tila.kirjautuneet || []);
+      const kaikki = [...new Set([...tila.paakayttajat, ...(tila.jarjestajat || [])])].sort();
+      return kaikki.map((s) => ({
+        sahkoposti: s, nimi: null, paakayttaja: tila.paakayttajat.includes(s), luontioikeus: (tila.jarjestajat || []).includes(s),
+        kirjautunut: kirjautuneet.has(s) ? nyt() : null,
+        omistaja: Object.values(tila.kilpailut).filter((k) => k.jasenet.some((j) => j.sahkoposti === s && j.rooli === 'omistaja')).length
+      }));
+    }),
+
+    tallennaJarjestaja: (sahkoposti, luontioikeus) => toimi(() => {
+      if (!kayttaja().paakayttaja) throw new OikeusVirhe('Vain pääkäyttäjä hyväksyy järjestäjiä.');
+      const s = String(sahkoposti || '').trim().toLowerCase();
+      if (!s.includes('@')) throw new Error('Anna sähköpostiosoite.');
+      tila.jarjestajat = (tila.jarjestajat || []).filter((x) => x !== s).concat(luontioikeus ? [s] : []);
+      return { sahkoposti: s, nimi: null, paakayttaja: tila.paakayttajat.includes(s), luontioikeus: !!luontioikeus, kirjautunut: null };
+    }),
+
     luoKilpailu: ({ kilpailu, layoutit, asemat }) => toimi(() => {
       const i = kayttaja();
+      if (!i.paakayttaja && !(tila.jarjestajat || []).includes(i.sahkoposti)) throw new OikeusVirhe('Kisan luonti vaatii pääkäyttäjän hyväksynnän.');
       const id = uusiId('k');
       tila.kilpailut[id] = {
         kilpailu: { ...kilpailu, id, versio: 1 },
@@ -361,6 +391,24 @@ export function luoMallivarasto({ tallennus = selainTallennus(), viive = 0, nyt 
       return k.saapumiset[osallistujaId] || null;
     }),
 
+    // Logot ja ohjeet. Mallissa tiedosto tallentuu data-osoitteena selaimeen (tietokannassa Vercel Blobiin).
+    lataaMateriaali: (id, { tyyppi, nimi, tiedosto, mime }) => toimi(() => {
+      const k = kisa(id, 'asetukset');
+      k.materiaalit ||= [];
+      const rivi = { id: uusiId('m'), tyyppi, nimi: String(nimi || '').trim() || tyyppi, url: `data:${mime || 'application/octet-stream'};base64,${tiedosto}`, jarjestys: k.materiaalit.length };
+      k.materiaalit.push(rivi);
+      kirjaa(k, 'materiaali', rivi.id, null, { ...rivi, url: '(tiedosto)' });
+      return k.materiaalit;
+    }),
+
+    tallennaMateriaalit: (id, materiaalit) => toimi(() => {
+      const k = kisa(id, 'asetukset');
+      const vanha = k.materiaalit || [];
+      k.materiaalit = materiaalit.map((m, i) => ({ id: m.id ?? uusiId('m'), tyyppi: m.tyyppi, nimi: m.nimi, url: m.url, jarjestys: i }));
+      kirjaa(k, 'materiaali', id, vanha.map((m) => m.nimi), k.materiaalit.map((m) => m.nimi));
+      return k.materiaalit;
+    }),
+
     tallennaJasen: (id, { sahkoposti, rooli: r }) => toimi(() => {
       const k = kisa(id, 'kayttajat');
       const s = String(sahkoposti || '').trim().toLowerCase();
@@ -369,7 +417,7 @@ export function luoMallivarasto({ tallennus = selainTallennus(), viive = 0, nyt 
       k.jasenet = k.jasenet.filter((j) => j.sahkoposti !== s).concat([{ sahkoposti: s, rooli: r }]);
       if (!k.jasenet.some((j) => j.rooli === 'omistaja')) throw new Error('Kilpailulla pitää olla omistaja.');
       kirjaa(k, 'jasen', s, vanha, { sahkoposti: s, rooli: r });
-      return k.jasenet;
+      return jasenetTiloineen(k);
     }),
 
     poistaJasen: (id, sahkoposti) => toimi(() => {
@@ -378,7 +426,7 @@ export function luoMallivarasto({ tallennus = selainTallennus(), viive = 0, nyt 
       if (!jaljelle.some((j) => j.rooli === 'omistaja')) throw new Error('Viimeistä omistajaa ei voi poistaa.');
       kirjaa(k, 'jasen', sahkoposti, k.jasenet.find((j) => j.sahkoposti === sahkoposti), null);
       k.jasenet = jaljelle;
-      return k.jasenet;
+      return jasenetTiloineen(k);
     }),
 
     // ---------- mobiilikirjaus (Mobiilikirjaus.js) ----------
@@ -470,7 +518,7 @@ export function luoMallivarasto({ tallennus = selainTallennus(), viive = 0, nyt 
 
     /** Vain mallissa: palauttaa esimerkkitiedot. */
     async nollaa() {
-      tila = { kilpailut: Object.fromEntries(esimerkkiKilpailut().map((k) => [k.kilpailu.id, k])), istunto: tila.istunto, paakayttajat: tila.paakayttajat, seurat: tila.seurat };
+      tila = { kilpailut: Object.fromEntries(esimerkkiKilpailut().map((k) => [k.kilpailu.id, k])), istunto: tila.istunto, paakayttajat: tila.paakayttajat, jarjestajat: tila.jarjestajat, kirjautuneet: tila.kirjautuneet, seurat: tila.seurat };
       tallenna();
     }
   };

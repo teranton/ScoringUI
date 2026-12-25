@@ -120,7 +120,8 @@ export function muunnaKisa(m) {
       id: i.id, lahde: i.lahde, nimi: i.nimi, sarja: i.sarja || '', seura: i.seura || '', aika: i.luotu, siirretty: i.siirretty || '', varasija: !!i.varasija
     })),
     saapumiset,
-    jasenet: (m.jasenet || []).map((j) => ({ sahkoposti: j.sahkoposti, rooli: ROOLI[j.rooli] || j.rooli })),
+    jasenet: (m.jasenet || []).map((j) => ({ sahkoposti: j.sahkoposti, rooli: ROOLI[j.rooli] || j.rooli, kirjautunut: !!j.kirjautunut })),
+    materiaalit: m.materiaalit || [],
     ranking: m.ranking || null,
     seuraLyhenteet: {},
     _ilmoittautumisetApi: ilmoittautumiset
@@ -221,6 +222,10 @@ export function luoApiVarasto() {
       for (const m of kisat.values()) m.seuraLyhenteet = lyhenteet;
       return lista.map((x) => ({ nimi: x.nimi, lyhenne: x.lyhenne || '' }));
     },
+
+    // Pääkäyttäjä hyväksyy järjestäjät, jotka saavat luoda omia kisoja (luontioikeus).
+    jarjestajat: () => pyynto('jarjestajat').then((d) => d.jarjestajat || []),
+    tallennaJarjestaja: (sahkoposti, luontioikeus) => pyynto('tallennaJarjestaja', { runko: { sahkoposti, luontioikeus } }).then((d) => d.jarjestaja),
 
     async luoKilpailu({ kilpailu, layoutit, asemat }) {
       const { id } = await pyynto('luoKisa', { runko: kilpailu });
@@ -530,7 +535,8 @@ export function luoApiVarasto() {
     async tallennaJasen(id, { sahkoposti, rooli }) {
       const malli = await muisti(id);
       const s = String(sahkoposti || '').trim().toLowerCase();
-      const jasenet = malli.jasenet.filter((j) => j.sahkoposti !== s).concat([{ sahkoposti: s, rooli }]);
+      const jasenet = malli.jasenet.filter((j) => j.sahkoposti !== s)
+        .concat([{ sahkoposti: s, rooli, kirjautunut: !!malli.jasenet.find((j) => j.sahkoposti === s)?.kirjautunut }]);
       await pyynto('tallennaJasenet', { runko: { id, jasenet: jasenet.map((j) => ({ sahkoposti: j.sahkoposti, rooli: ROOLI_API[j.rooli] || j.rooli })) } });
       malli.jasenet = jasenet;
       return jasenet;
@@ -542,6 +548,23 @@ export function luoApiVarasto() {
       await pyynto('tallennaJasenet', { runko: { id, jasenet: jasenet.map((j) => ({ sahkoposti: j.sahkoposti, rooli: ROOLI_API[j.rooli] || j.rooli })) } });
       malli.jasenet = jasenet;
       return jasenet;
+    },
+
+    // Logot ja ohjeet: lataus lisää rivin listan loppuun, tallennus korvaa koko listan (järjestys ja poistot).
+    async lataaMateriaali(id, { tyyppi, nimi, tiedosto }) {
+      const v = await pyynto('lataaMateriaali', { runko: { id, tyyppi, nimi, tiedosto } });
+      const malli = kisat.get(String(id));
+      if (malli) malli.materiaalit = v.materiaalit;
+      return v.materiaalit;
+    },
+
+    async tallennaMateriaalit(id, materiaalit) {
+      // tunnetut: rivit, jotka tämä näkymä näki. Toisen järjestäjän sillä välin lataama rivi säilyy palvelimella.
+      const malli = kisat.get(String(id));
+      const tunnetut = (malli?.materiaalit || []).map((m) => m.id).filter((x) => x != null);
+      const v = await pyynto('tallennaMateriaalit', { runko: { id, tunnetut, materiaalit: materiaalit.map(({ tyyppi, nimi, url }) => ({ tyyppi, nimi, url })) } });
+      if (malli) malli.materiaalit = v.materiaalit;
+      return v.materiaalit;
     },
 
     muutosloki: (id) => pyynto('loki', { kysely: { id } }).then((d) => (d.loki || []).map((r) => ({

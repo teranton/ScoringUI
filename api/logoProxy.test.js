@@ -45,6 +45,12 @@ const pyyda = async (url) => {
   return res;
 };
 
+const materiaali = async (polku) => {
+  const res = vastaus();
+  await handler({ method: 'GET', query: { materiaali: polku } }, res);
+  return res;
+};
+
 const drive = (n) => `https://drive.google.com/thumbnail?id=${n}&sz=w1000`;
 
 test('oletuksena vain Drive-osoitteet sallitaan', async () => {
@@ -95,4 +101,30 @@ test('virhevastaus ei kerro upstream-virheen yksityiskohtia', async () => {
   const res = await pyyda(drive('virhe'));
   assert.equal(res.status, 502);
   assert.deepEqual(res.body, { error: 'Logo proxy fetch failed' });
+});
+
+test('hallinnassa ladattu materiaali tulee Blobista omin otsakkein, ilman ulkoista hakua', async () => {
+  const { asetaBlob, tallennaMateriaali, tarkistaTiedosto } = await import('./_lib/materiaalit.js');
+  const { PDF, PNG, muistiBlob } = await import('./_lib/materiaalitTesti.js');
+  asetaBlob(muistiBlob());
+  process.env.BLOB_READ_WRITE_TOKEN = 'testi';
+  try {
+    const logo = await tallennaMateriaali('k1', tarkistaTiedosto(PNG.toString('base64'), 'LOGO'));
+    const ohje = await tallennaMateriaali('k1', tarkistaTiedosto(PDF.toString('base64'), 'OHJE'));
+    const hautEnnen = haut.length;
+    const kuva = await materiaali(logo.split('=')[1]);
+    assert.equal(kuva.status, 200);
+    assert.equal(kuva.headers['content-type'], 'image/png');
+    assert.match(kuva.headers['content-security-policy'], /sandbox/);
+    assert.deepEqual(kuva.body, PNG);
+    const pdf = await materiaali(ohje.split('=')[1]);
+    assert.equal(pdf.headers['content-type'], 'application/pdf');
+    assert.equal(pdf.headers['x-content-type-options'], 'nosniff');
+    assert.equal(haut.length, hautEnnen);
+    assert.equal((await materiaali(`k1/${'0'.repeat(32)}.png`)).status, 404);
+    assert.equal((await materiaali('../../kisat/x.json')).status, 404);
+  } finally {
+    delete process.env.BLOB_READ_WRITE_TOKEN;
+    asetaBlob(null);
+  }
 });

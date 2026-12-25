@@ -117,6 +117,9 @@ timetables for competitions run on Google Sheets. Deployed on Vercel.
   ajettua ei muuteta; ajo Neoniin pushista, `.github/workflows/neon-migraatiot.yml`).
 - `api/hallinta.js` (järjestäjien API, `?toiminto=`), kirjautuminen Googlen ID-tokenilla → allekirjoitettu eväste
   (`api/_lib/hallintaIstunto.js`), roolit omistaja / toimisto / kirjuri + pääkäyttäjät.
+  Pääkäyttäjä hyväksyy järjestäjiä (`kayttaja.luontioikeus`, Järjestäjät-sivu), jotka luovat omia kisoja ja ovat niiden
+  omistajia ilman oikeuksia muihin kisoihin. Omistajan kutsulinkki (`src/hallinta/logiikka/kutsu.js`) ei anna oikeuksia:
+  jäsenyys on sähköpostilla, joten edelleen lähetetty linkki ei avaa kisaa muille.
 - Tulokset lasketaan koodissa (`src/tietokanta/tuloslaskenta.js`, master-pohjan kaavojen säännöt).
 - Julkinen puoli: `NEON_LUKU=1` → `api/rekisteri.js` ja `api/kisa.js` lukevat tietokannan kisat ja muodostavat välilehdet
   taulukon muodossa (`api/_lib/tietokantaValilehdet.js`), joten näkymät eivät muutu.
@@ -125,12 +128,18 @@ timetables for competitions run on Google Sheets. Deployed on Vercel.
   `src/hallinta`:n julkisessa CSS:ssä (`src/index.css` `@source not`, yhteinen teema `src/teemaTyylit.css`). Näkymät
   (`nakymat/`) korvaavat taulukon ja ScoringLibin valikot: luonti, asetukset, radat, osallistujat ja Suomisport-tuonti,
   arvonta ja ryhmät, aikataulu, tulossyöttö (offline-jono `data/tulosjono.js`), ratkot, joukkueet, saapuminen,
-  mobiilikirjaus (koodit, vaihto-PIN:t, laitteiden tila, paperille, poistetut kiekot, nollaus; `logiikka/mobiili.js`,
+  logot ja ohjeet (tiedostot Vercel Blobiin `api/_lib/materiaalit.js`, tarjoilu `/api/logoProxy?materiaali=`,
+  tunnistus `src/utils/omatMateriaalit.js`), mobiilikirjaus (koodit, vaihto-PIN:t, laitteiden tila, paperille, poistetut kiekot, nollaus; `logiikka/mobiili.js`,
   koodit ja PIN:t allekirjoittaa palvelin), Kiti, käyttöoikeudet, muutosloki, sekä seurojen lyhenteet (`#/seurat`,
   ScoringLibin lista `data/seuraluettelo.js`). Tiedot `data/varasto.js`: `VITE_HALLINTA_DATA=api` → `data/apiVarasto.js` (`api/hallinta.js`),
   muuten `data/mallivarasto.js` (esimerkkikisat selaimen localStoragessa). ScoringLibistä siirretty logiikka on
   `logiikka/` (kilpailuTyypit = KilpailuPohja.suunnittele, arvonta = Distributor, aikataulu = ryhmaAikataulu, tuonti =
   SuomiSport, mobiili = Mobiilikirjaus, kiti = Kiti.js): pidä samat säännöt, kunnes taulukkoversio poistuu.
+- Excel-vienti (Yleiskatsaus › Vienti, `komponentit/VientiNappi.jsx`): koko kisa .xlsx-tiedostona varaventtiiliksi
+  (`logiikka/vienti.js`: Kilpailu ja KISANSPEKSIT, Osallistujat pääsivun muodossa asemat 1..N ja TULOS-kaava, tulokset ja
+  joukkueet `laskeTulokset`-moduulista, aikataulu, radat; toimistolle ilmoittautumiset, saapuminen ja kassa, omistajalle
+  käyttöoikeudet). Tulossyöttö ei saa Sportti-ID:tä, huomioita eikä maksuja. Kirjoitin `logiikka/xlsx.js` ilman riippuvuuksia
+  (zip + deflate `CompressionStream`illa), ladataan vasta painettaessa.
 - Kiti (`api/_lib/kiti.js`, `api/hallinta.js` `kitiTuomarit` / `kitiLahetys`): tunnukset `KITI_USERNAME`, `KITI_PASSWORD`
   palvelimella. Tuomarikortit luetaan tuotannosta (`KITI_TUOMARIT_URL`), tulokset lähtevät oletuksena testipalveluun
   (`KITI_TULOKSET_URL`, oletus kiti-testi); tuotantoon lähettäminen on Teron päätös. Muita osoitteita ei hyväksytä.

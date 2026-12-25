@@ -8,6 +8,7 @@ import { reitti } from '../reititys.js';
 import { saa } from '../logiikka/oikeudet.js';
 import { Merkki, Paneeli, Sivu, Viesti } from '../komponentit/Yhteiset.jsx';
 import { useToiminto } from '../komponentit/apu.js';
+import VientiNappi from '../komponentit/VientiNappi.jsx';
 
 const TULOSTEET = (k) => {
   const osoite = (tuloste, kortti) => `/tulosteet.html?${new URLSearchParams({ kisa: k.id, tuloste, ...(kortti ? { kortti } : {}) })}`;
@@ -76,6 +77,9 @@ export default function Yleiskatsaus({ varasto, kisa, setKisa, istunto }) {
               <li key={nimi}><a className="text-[hsl(var(--primary))] hover:underline" href={osoite} target="_blank" rel="noopener">{nimi}</a></li>
             ))}
           </ul>
+        </Paneeli>
+        <Paneeli otsikko="Vienti" className="lg:col-start-2">
+          <VientiNappi varasto={varasto} kisa={kisa} setKisa={setKisa} istunto={istunto} />
         </Paneeli>
       </div>
     </Sivu>
