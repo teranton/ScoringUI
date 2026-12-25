@@ -157,7 +157,7 @@ export default function HallintaApp() {
         {istunto === undefined ? <Latautuu />
           : !istunto ? <Kirjautuminen varasto={varasto} onKirjautunut={setIstunto} kutsu={r.sivu === 'kutsu' ? r : null} />
             : r.sivu === 'kutsu' ? <KutsunVastaanotto istunto={istunto} kutsu={r} onUlos={ulos} />
-            : r.sivu === 'uusi' ? (istunto.saaLuoda ? <UusiKilpailu varasto={varasto} /> : <Viesti tyyppi="virhe">Kilpailun luonti vaatii pääkäyttäjän hyväksynnän.</Viesti>)
+            : r.sivu === 'uusi' ? (istunto.saaLuoda ? <UusiKilpailu key={r.lahde} varasto={varasto} istunto={istunto} lahde={r.lahde} /> : <Viesti tyyppi="virhe">Kilpailun luonti vaatii pääkäyttäjän hyväksynnän.</Viesti>)
               : r.sivu === 'seurat' ? <Seurat varasto={varasto} istunto={istunto} />
               : r.sivu === 'jarjestajat' ? <Jarjestajat varasto={varasto} istunto={istunto} />
               : r.sivu === 'ampujat' ? <Ampujat key={r.haku} varasto={varasto} istunto={istunto} haku={r.haku} />

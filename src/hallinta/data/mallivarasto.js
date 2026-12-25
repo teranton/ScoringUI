@@ -10,6 +10,7 @@ import { seuraLyhenteet } from '../logiikka/tuonti.js';
 import { koodiKohteet, poistetutArvoksi, poistetutListana } from '../logiikka/mobiili.js';
 import { rankingLahde, tarkistaRankingSyote } from '../../tietokanta/ranking.js';
 import { jasennaHaku, ryhmitteleAmpujat } from '../../tietokanta/ampujat.js';
+import { kopionAsetukset } from '../logiikka/kisaKopio.js';
 
 const AVAIN = 'tt-hallinta-malli-v1';
 
@@ -223,6 +224,48 @@ export function luoMallivarasto({ tallennus = selainTallennus(), viive = 0, nyt 
       return { id };
     }),
 
+    // Kuten api/hallinta.js kopioiKisa: radat, asemat, asetukset ja valinnoilla materiaalit ja järjestäjät, ei ampujia.
+    kopioiKilpailu: (lahdeId, v) => toimi(() => {
+      const i = kayttaja();
+      if (!i.paakayttaja && !(tila.jarjestajat || []).includes(i.sahkoposti)) throw new OikeusVirhe('Kisan luonti vaatii pääkäyttäjän hyväksynnän.');
+      const lahde = kisa(lahdeId, 'asetukset');
+      if (lahde.kilpailu.tyyppi === 'RANKING') throw new Error('Ranking-kausi jatkuu Ranking-sivun Seuraava kausi -toiminnolla.');
+      if (v.jasenet && !i.paakayttaja && rooli(lahde) !== 'omistaja') throw new OikeusVirhe('Järjestäjät kopioi vanhan kisan omistaja.');
+      // Ampujat uusin id:in; tuloksineen myös asematulokset, ratkot, joukkueet ja finaali (api/hallinta.js kopioiAmpujat).
+      const testinAmpujat = (l, { ampujat, tulokset }) => {
+        if (!ampujat) return { osallistujat: [], tulokset: {}, ratkot: {}, joukkueet: [] };
+        const idt = new Map(l.osallistujat.map((o) => [String(o.id), uusiId('o')]));
+        const uusi = (x) => (x == null ? x : idt.get(String(x)) ?? null);
+        const osallistujat = l.osallistujat.map((o) => ({ ...syvakopio(o), id: uusi(o.id), huom: '', versio: 1, ...(tulokset ? {} : { tulostila: '' }) }));
+        if (!tulokset) return { osallistujat, tulokset: {}, ratkot: {}, joukkueet: [] };
+        const kopioTulokset = Object.fromEntries(Object.entries(l.tulokset || {}).map(([solu, t]) => {
+          const [o, a] = solu.split(':');
+          return [`${uusi(o)}:${a}`, { ...t, versio: 1 }];
+        }));
+        const ratkot = Object.fromEntries(Object.entries(l.ratkot || {}).map(([o, r]) => [uusi(o), syvakopio(r)]));
+        const joukkueet = (l.joukkueet || []).map((j) => ({ ...syvakopio(j), id: uusiId('j'), jasenet: (j.jasenet || []).map(uusi) }));
+        const finaali = (l.finaali || []).map((f) => ({ ...syvakopio(f), osallistujaA: uusi(f.osallistujaA), osallistujaB: uusi(f.osallistujaB) }));
+        return { osallistujat, tulokset: kopioTulokset, ratkot, joukkueet, finaali };
+      };
+      if ((v.ampujat || v.tulokset) && !v.testi) throw new Error('Ampujat ja tulokset kopioidaan vain testikilpailuun.');
+      const id = uusiId('k');
+      const muut = v.jasenet ? lahde.jasenet.filter((j) => j.sahkoposti !== i.sahkoposti) : [];
+      const yhteiset = new Set(lahde.kilpailu.asetukset?.NUMEROLAPPU_POHJA ? [String(lahde.kilpailu.asetukset.NUMEROLAPPU_POHJA)] : []);
+      const kilpailu = {
+        ...syvakopio(lahde.kilpailu), id, versio: 1, nimi: v.nimi, alku: v.alku, loppu: v.loppu || v.alku, paikka: v.paikka ?? lahde.kilpailu.paikka,
+        piilotettu: v.piilotettu !== false, testi: !!v.testi, sheet_id: null, testikopio: v.ampujat || v.tulokset ? lahdeId : null,
+        asetukset: kopionAsetukset(lahde.kilpailu.asetukset, { alku: v.alku, yhteisetPohjat: yhteiset, tulokset: !!v.tulokset })
+      };
+      tila.kilpailut[id] = {
+        kilpailu, layoutit: syvakopio(lahde.layoutit), asemat: syvakopio(lahde.asemat),
+        ...testinAmpujat(lahde, { ampujat: v.ampujat || v.tulokset, tulokset: !!v.tulokset }), aikataulu: [],
+        ilmoittautumiset: [], saapumiset: {}, materiaalit: v.materiaalit ? syvakopio(lahde.materiaalit || []).map((m) => ({ ...m, id: uusiId('m') })) : [],
+        jasenet: [{ sahkoposti: i.sahkoposti, rooli: 'omistaja' }, ...syvakopio(muut)], loki: []
+      };
+      kirjaa(tila.kilpailut[id], 'kilpailu', id, null, { kopio: lahdeId, nimi: v.nimi });
+      return { id, varoitukset: [] };
+    }),
+
     // Kauden ranking kuten api/hallinta.js tallennaRanking: vain tietokantakausi, kisat ja tulokset korvataan.
     tallennaRanking: (id, syote) => toimi(() => {
       const k = kisa(id, 'asetukset');
@@ -254,6 +297,7 @@ export function luoMallivarasto({ tallennus = selainTallennus(), viive = 0, nyt 
     paivitaKilpailu: (id, muutos, versio) => toimi(() => {
       const k = kisa(id, 'asetukset');
       if (versio !== k.kilpailu.versio) throw new RistiriitaVirhe('Joku muu muutti kilpailun tietoja. Lataa uudelleen.', k.kilpailu);
+      if ('testi' in muutos && !muutos.testi && k.kilpailu.testikopio) throw new Error('Kilpailuun on kopioitu toisen kilpailun ampujat, joten se pysyy testikilpailuna.');
       const vanha = { ...k.kilpailu };
       k.kilpailu = { ...k.kilpailu, ...muutos, asetukset: { ...k.kilpailu.asetukset, ...(muutos.asetukset || {}) }, versio: versio + 1 };
       kirjaa(k, 'kilpailu', id, vanha, k.kilpailu);

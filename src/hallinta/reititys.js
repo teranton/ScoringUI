@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 
 export function jasennaReitti(hash) {
   const osat = String(hash || '').replace(/^#\/?/, '').split('/').filter(Boolean).map(decodeURIComponent);
-  if (osat[0] === 'uusi') return { sivu: 'uusi' };
+  if (osat[0] === 'uusi') return { sivu: 'uusi', lahde: osat[1] || '' };
   if (osat[0] === 'seurat') return { sivu: 'seurat' };
   if (osat[0] === 'jarjestajat') return { sivu: 'jarjestajat' };
   if (osat[0] === 'ampujat') return { sivu: 'ampujat', haku: osat[1] || '' };

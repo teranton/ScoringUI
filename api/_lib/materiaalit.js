@@ -136,3 +136,18 @@ export async function poistaKisanMateriaalit(kilpailuId) {
     return [];
   }
 }
+
+/**
+ * Kopioi hallinnassa ladatun tiedoston toisen kisan kansioon (kisan kopio): sama tiiviste ja pääte, uusi kisa.
+ * Palauttaa uuden osoitteen, tai null, jos tiedostoa ei löydy. Kopio on oma tiedostonsa, joten alkuperäisen kisan
+ * poisto tai materiaalien siivous ei vie sitä.
+ */
+export async function kopioiMateriaali(url, kilpailuId) {
+  const polku = blobPolku(url);
+  const osat = polku && jasennaMateriaalipolku(polku.slice(ETULIITE.length));
+  if (!osat) return null;
+  const luettu = await lueMateriaali(polku.slice(ETULIITE.length));
+  if (!luettu) return null;
+  const tavut = Buffer.from(await new Response(luettu.stream).arrayBuffer());
+  return tallennaMateriaali(kilpailuId, { tavut, paate: osat.paate, tiiviste: osat.tiiviste });
+}

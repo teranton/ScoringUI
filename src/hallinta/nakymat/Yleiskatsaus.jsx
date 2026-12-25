@@ -28,6 +28,8 @@ export default function Yleiskatsaus({ varasto, kisa, setKisa, istunto }) {
   const kirjattu = Object.keys(tulokset).length;
   const odottavat = ilmoittautumiset.filter((i) => !i.siirretty && !i.varasija).length;
   const voiMuokata = saa(kisa.rooli, 'asetukset', { paakayttaja: istunto.paakayttaja });
+  // Uusi kisa tämän pohjalta (radat, asetukset, materiaalit; ei ampujia): luontioikeus ja tämän kisan toimisto.
+  const voiKopioida = istunto.saaLuoda && kilpailu.tyyppi !== 'RANKING' && (istunto.paakayttaja || ['toimisto', 'omistaja'].includes(kisa.rooli));
 
   const vaiheet = [
     { nimi: 'Osallistujat', valmis: mukana.length > 0, tieto: `${mukana.length} osallistujaa${odottavat ? `, ${odottavat} ilmoittautumista siirtämättä` : ''}`, osio: 'osallistujat' },
@@ -44,7 +46,8 @@ export default function Yleiskatsaus({ varasto, kisa, setKisa, istunto }) {
   });
 
   return (
-    <Sivu otsikko={kilpailu.nimi} kuvaus={`${KILPAILUTYYPIT[kilpailu.tyyppi]?.nimi} · ${pvm(kilpailu.alku)}${kilpailu.loppu !== kilpailu.alku ? `–${pvm(kilpailu.loppu)}` : ''} · ${kilpailu.paikka || ''}`}>
+    <Sivu otsikko={kilpailu.nimi} kuvaus={`${KILPAILUTYYPIT[kilpailu.tyyppi]?.nimi} · ${pvm(kilpailu.alku)}${kilpailu.loppu !== kilpailu.alku ? `–${pvm(kilpailu.loppu)}` : ''} · ${kilpailu.paikka || ''}`}
+      toiminnot={voiKopioida ? <Button asChild size="sm" variant="outline"><a href={reitti('uusi', kilpailu.id)}>Kopioi uudeksi kilpailuksi…</a></Button> : null}>
       <div className="grid gap-4 lg:grid-cols-[1fr_20rem]">
         <Paneeli otsikko="Valmistelu">
           <ul className="divide-y divide-[hsl(var(--border))]">

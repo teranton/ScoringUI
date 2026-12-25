@@ -201,3 +201,43 @@ test('vain testikilpailun voi poistaa, ja vahvistus on kilpailun nimi', async ()
   assert.equal((await v.poistaKilpailu(id, ' Koe ')).poistettu, id);
   assert.ok(!(await v.kilpailut()).some((k) => k.id === id));
 });
+
+test('kilpailun kopio: radat ja asetukset mukaan, ampujat ja tulokset eivät', async () => {
+  const v = await kirjautunut();
+  const lahde = await v.kilpailu('esim-compak');
+  const { id } = await v.kopioiKilpailu('esim-compak', { nimi: 'Kopio 2027', alku: '2027-08-01', loppu: '', materiaalit: true, jasenet: false });
+  const k = await v.kilpailu(id);
+  assert.equal(k.kilpailu.nimi, 'Kopio 2027');
+  assert.equal(k.kilpailu.loppu, '2027-08-01');
+  assert.equal(k.kilpailu.tyyppi, lahde.kilpailu.tyyppi);
+  assert.equal(k.kilpailu.asetukset.KILPAILUNSTATUS, 'UPCOMING');
+  assert.equal(k.kilpailu.asetukset.ALKUPAIVA, '2027-08-01');
+  assert.deepEqual(k.layoutit, lahde.layoutit);
+  assert.deepEqual(k.asemat, lahde.asemat);
+  assert.equal(k.osallistujat.length, 0);
+  assert.deepEqual(k.jasenet.map((j) => j.sahkoposti), ['tero@example.com']);
+  assert.ok(lahde.osallistujat.length > 0);
+});
+
+test('kilpailun kopio: ampujat vain testikilpailuun', async () => {
+  const v = await kirjautunut();
+  const lahde = await v.kilpailu('esim-compak');
+  await assert.rejects(() => v.kopioiKilpailu('esim-compak', { nimi: 'X', alku: '2027-08-01', ampujat: true }), /testikilpailuun/);
+  const { id } = await v.kopioiKilpailu('esim-compak', { nimi: 'Testi', alku: '2027-08-01', testi: true, ampujat: true });
+  const k = await v.kilpailu(id);
+  assert.deepEqual(k.osallistujat.map((o) => o.nimi), lahde.osallistujat.map((o) => o.nimi));
+  assert.deepEqual(k.tulokset, {});
+});
+
+test('kilpailun kopio tuloksineen testikilpailuun', async () => {
+  const v = await kirjautunut();
+  const lahde = await v.kilpailu('esim-compak');
+  await assert.rejects(() => v.kopioiKilpailu('esim-compak', { nimi: 'X', alku: '2027-08-01', tulokset: true }), /testikilpailuun/);
+  const { id } = await v.kopioiKilpailu('esim-compak', { nimi: 'Tulokset', alku: '2027-08-01', testi: true, tulokset: true });
+  const k = await v.kilpailu(id);
+  assert.equal(Object.keys(k.tulokset).length, Object.keys(lahde.tulokset).length);
+  const [solu, t] = Object.entries(k.tulokset)[0];
+  assert.ok(k.osallistujat.some((o) => solu.startsWith(`${o.id}:`)));
+  assert.equal(typeof t.osumat, 'number');
+  await assert.rejects(() => v.paivitaKilpailu(id, { testi: false }, k.kilpailu.versio), /pysyy testikilpailuna/);
+});

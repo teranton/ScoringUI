@@ -126,7 +126,9 @@ export default function Asetukset({ varasto, kisa, setKisa, istunto }) {
               <div className="flex flex-col justify-end gap-2 text-sm">
                 <label className="flex items-center gap-2"><input type="checkbox" checked={perus.piilotettu} onChange={asetaPerus('piilotettu')} /> Piilotettu yleisöltä</label>
                 <label className="flex items-center gap-2"><input type="checkbox" checked={perus.joukkuekisa} onChange={asetaPerus('joukkuekisa')} /> Joukkuekilpailu</label>
-                <label className="flex items-center gap-2"><input type="checkbox" checked={perus.testi} onChange={asetaPerus('testi')} /> Testikilpailu</label>
+                <label className="flex items-center gap-2" title={kilpailu.testikopio ? 'Kilpailuun on kopioitu toisen kilpailun ampujat, joten se pysyy testikilpailuna.' : undefined}>
+                  <input type="checkbox" checked={perus.testi} onChange={asetaPerus('testi')} disabled={!!kilpailu.testikopio && perus.testi} /> Testikilpailu{kilpailu.testikopio ? ' (kopio ampujineen)' : ''}
+                </label>
               </div>
             </Osio>
           ) : null}
