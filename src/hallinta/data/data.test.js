@@ -239,4 +239,5 @@ test('kilpailun kopio tuloksineen testikilpailuun', async () => {
   const [solu, t] = Object.entries(k.tulokset)[0];
   assert.ok(k.osallistujat.some((o) => solu.startsWith(`${o.id}:`)));
   assert.equal(typeof t.osumat, 'number');
+  await assert.rejects(() => v.paivitaKilpailu(id, { testi: false }, k.kilpailu.versio), /pysyy testikilpailuna/);
 });

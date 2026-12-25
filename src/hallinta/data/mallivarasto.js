@@ -253,7 +253,7 @@ export function luoMallivarasto({ tallennus = selainTallennus(), viive = 0, nyt 
       const yhteiset = new Set(lahde.kilpailu.asetukset?.NUMEROLAPPU_POHJA ? [String(lahde.kilpailu.asetukset.NUMEROLAPPU_POHJA)] : []);
       const kilpailu = {
         ...syvakopio(lahde.kilpailu), id, versio: 1, nimi: v.nimi, alku: v.alku, loppu: v.loppu || v.alku, paikka: v.paikka ?? lahde.kilpailu.paikka,
-        piilotettu: v.piilotettu !== false, testi: !!v.testi, sheet_id: null,
+        piilotettu: v.piilotettu !== false, testi: !!v.testi, sheet_id: null, testikopio: v.ampujat || v.tulokset ? lahdeId : null,
         asetukset: kopionAsetukset(lahde.kilpailu.asetukset, { alku: v.alku, yhteisetPohjat: yhteiset, tulokset: !!v.tulokset })
       };
       tila.kilpailut[id] = {
@@ -297,6 +297,7 @@ export function luoMallivarasto({ tallennus = selainTallennus(), viive = 0, nyt 
     paivitaKilpailu: (id, muutos, versio) => toimi(() => {
       const k = kisa(id, 'asetukset');
       if (versio !== k.kilpailu.versio) throw new RistiriitaVirhe('Joku muu muutti kilpailun tietoja. Lataa uudelleen.', k.kilpailu);
+      if ('testi' in muutos && !muutos.testi && k.kilpailu.testikopio) throw new Error('Kilpailuun on kopioitu toisen kilpailun ampujat, joten se pysyy testikilpailuna.');
       const vanha = { ...k.kilpailu };
       k.kilpailu = { ...k.kilpailu, ...muutos, asetukset: { ...k.kilpailu.asetukset, ...(muutos.asetukset || {}) }, versio: versio + 1 };
       kirjaa(k, 'kilpailu', id, vanha, k.kilpailu);

@@ -9,7 +9,7 @@ export async function etsiKisanId(kysy, tunnus) {
   return rivit[0]?.id || null;
 }
 
-const KILPAILU_SARAKKEET = 'id, nimi, tyyppi, alku, loppu, paikka, jarjestaja, piilotettu, testi, joukkuekisa, sheet_id, asetukset, versio, muokattu';
+const KILPAILU_SARAKKEET = 'id, nimi, tyyppi, alku, loppu, paikka, jarjestaja, piilotettu, testi, testikopio, joukkuekisa, sheet_id, asetukset, versio, muokattu';
 
 export async function lueKisa(kysy, tunnus, { yksityinen = false } = {}) {
   const id = await etsiKisanId(kysy, tunnus);

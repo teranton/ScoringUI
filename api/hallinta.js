@@ -609,10 +609,10 @@ const kirjoitusToiminnot = {
       await transaktio(async (db) => {
         const piilotettu = runko.piilotettu === undefined ? true : totuus(runko.piilotettu);
         await db.query(
-          `insert into kilpailu (id, nimi, tyyppi, alku, loppu, paikka, jarjestaja, piilotettu, joukkuekisa, testi)
-           values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+          `insert into kilpailu (id, nimi, tyyppi, alku, loppu, paikka, jarjestaja, piilotettu, joukkuekisa, testi, testikopio)
+           values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
           [id, nimi, lahde.tyyppi, alku, loppu, runko.paikka === undefined ? lahde.paikka : teksti(runko.paikka, 200), lahde.jarjestaja,
-            piilotettu, lahde.joukkuekisa, totuus(runko.testi)]
+            piilotettu, lahde.joukkuekisa, totuus(runko.testi), kopioi.ampujat ? lahdeId : null]
         );
         // Kisan omat numerolappupohjat kopioina; asetus NUMEROLAPPU_POHJA osoittaa kopioon (yhteinen pohja säilyy).
         const pohjaKartta = new Map();
@@ -671,6 +671,10 @@ const kirjoitusToiminnot = {
     for (const lippu of ['piilotettu', 'joukkuekisa', 'testi']) if (lippu in m) aseta(lippu, totuus(m[lippu]));
     return kisanTransaktio(kilpailuId, async (db) => {
       const [vanha] = (await db.query('select * from kilpailu where id = $1 for update', [kilpailuId])).rows;
+      // Toisen kisan ampujat (ja tulokset) saanut kopio pysyy testikisana (010_testikopio.sql).
+      if ('testi' in m && !totuus(m.testi) && vanha.testikopio) {
+        throw new Virhe(409, 'Kilpailuun on kopioitu toisen kilpailun ampujat, joten se pysyy testikilpailuna');
+      }
       if (m.asetukset) {
         // Osittainen päivitys: null poistaa avaimen.
         const uudet = { ...vanha.asetukset };
