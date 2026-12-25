@@ -112,4 +112,6 @@ test('hallinnan syöte: tarkistus, tyhjät rivit pois, virheet suomeksi', () => 
   assert.throws(() => tarkistaRankingSyote({ kisat: [{ koodi: 'A' }], tulokset: [{ koodi: 'B', nimi: 'X', tulos: 1 }] }), /kisaa B/);
   assert.throws(() => tarkistaRankingSyote({ kisat: [{ koodi: 'A' }], tulokset: [{ koodi: 'A', nimi: 'X', tulos: 1 }, { koodi: 'A', nimi: 'x', tulos: 2 }] }), /kahdesti/);
   assert.throws(() => tarkistaRankingSyote({ kisat: [{ koodi: 'A', paiva: '1.6.2027' }] }), /VVVV-KK-PP/);
+  assert.throws(() => tarkistaRankingSyote({ kisat: [{ koodi: 'A', kiekot: 0 }] }), /kiekot/);
+  assert.throws(() => tarkistaRankingSyote({ kisat: [{ koodi: 'A', naiset_kasin: 'abc' }] }), /naiset/);
 });

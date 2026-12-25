@@ -221,13 +221,22 @@ test('aikataulun paikat käyttävät layoutien todellisia päivänumeroita', () 
   assert.ok(paikat.every((p) => p.paiva === 2 && [1, 2].includes(p.layoutNro)));
 });
 
-test('ranking: liitetyt tulosrivit ja luonnos mallista', async () => {
-  const { jasennaLiitetyt, luonnosMallista } = await import('./ranking.js');
-  const rivit = jasennaLiitetyt('Nimi\tSarja\tSeura\tTulos\nTesti Ampuja\tY\tS1\t190\n\nKoe Ampuja;N;S2;95,5\nIlman Tulosta\tY\tS1\t', 'SM');
+test('ranking: liitetyt tulosrivit, luonnos ja koodin vaihto', async () => {
+  const { jasennaLiitetyt, luonnosMallista, luonnosApiksi } = await import('./ranking.js');
+  const rivit = jasennaLiitetyt('Nimi\tSarja\tSeura\tTulos\nTesti Ampuja\tY\tS1\t190\n\nKoe Ampuja;N;S2;95,5\nIlman Tulosta\tY\tS1\t', 'a1');
   assert.deepEqual(rivit, [
-    { koodi: 'SM', nimi: 'Testi Ampuja', sarja: 'Y', seura: 'S1', tulos: '190' },
-    { koodi: 'SM', nimi: 'Koe Ampuja', sarja: 'N', seura: 'S2', tulos: '95.5' }
+    { kisa: 'a1', nimi: 'Testi Ampuja', sarja: 'Y', seura: 'S1', tulos: '190' },
+    { kisa: 'a1', nimi: 'Koe Ampuja', sarja: 'N', seura: 'S2', tulos: '95.5' }
   ]);
-  const l = luonnosMallista({ kisat: [{ koodi: 'SM', nimi: 'SM', sm_ryhma: true, kiekot: 200, viitetulos: null }], tulokset: [{ koodi: 'SM', nimi: 'A', sarja: null, tulos: 190 }] });
+  const l = luonnosMallista({
+    kisat: [{ koodi: 'SM', nimi: 'SM', sm_ryhma: true, kiekot: 200, viitetulos: null }, { koodi: 'R1', nimi: 'R1' }],
+    tulokset: [{ koodi: 'SM', nimi: 'A', sarja: null, tulos: 190 }, { koodi: 'R1', nimi: 'A', tulos: 90 }]
+  });
   assert.deepEqual([l.kisat[0].kiekot, l.kisat[0].viitetulos, l.kisat[0].sm_ryhma, l.tulokset[0].tulos, l.tulokset[0].sarja], ['200', '', true, '190', '']);
+  // Koodin vaihto (myös hetkellisesti tyhjäksi tai toisen kisan koodiksi) ei siirrä tuloksia kisasta toiseen.
+  l.kisat[1].koodi = 'SM';
+  l.kisat[1].koodi = 'R2';
+  const api = luonnosApiksi(l);
+  assert.deepEqual(api.tulokset.map((t) => [t.koodi, t.tulos, t.rivi]), [['SM', '190', 1], ['R2', '90', 2]]);
+  assert.ok(api.kisat.every((k) => !('_avain' in k)));
 });

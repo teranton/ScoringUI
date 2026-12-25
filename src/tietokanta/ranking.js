@@ -161,14 +161,14 @@ export function tarkistaRankingSyote({ kisat = [], tulokset = [] } = {}) {
       laji: tekstiKentta(k.laji, 50, `${koodi} laji`),
       taso: tekstiKentta(k.taso, 50, `${koodi} taso`),
       sm_ryhma: k.sm_ryhma === true || k.sm_ryhma === 'true',
-      kiekot: lukuKentta(k.kiekot, `${koodi} kiekot`, { kokonais: true }),
+      kiekot: lukuKentta(k.kiekot, `${koodi} kiekot`, { kokonais: true, positiivinen: true }),
       paikka: tekstiKentta(k.paikka, 200, `${koodi} paikka`),
       jarjestaja: tekstiKentta(k.jarjestaja, 200, `${koodi} järjestäjä`),
       paiva,
       viitetulos: lukuKentta(k.viitetulos, `${koodi} viitetulos`, { positiivinen: true }),
-      naiset_kasin: tekstiKentta(k.naiset_kasin, 200, `${koodi} naiset`),
-      nuoret_kasin: tekstiKentta(k.nuoret_kasin, 200, `${koodi} nuoret`),
-      ikamiehet_kasin: tekstiKentta(k.ikamiehet_kasin, 200, `${koodi} ikämiehet`),
+      naiset_kasin: lukuKentta(k.naiset_kasin, `${koodi} naiset`, { kokonais: true }),
+      nuoret_kasin: lukuKentta(k.nuoret_kasin, `${koodi} nuoret`, { kokonais: true }),
+      ikamiehet_kasin: lukuKentta(k.ikamiehet_kasin, `${koodi} ikämiehet`, { kokonais: true }),
       jarjestys: i
     };
   });

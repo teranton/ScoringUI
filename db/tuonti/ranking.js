@@ -243,16 +243,21 @@ export async function lataaRanking(asiakas, malli, { korvaa = false } = {}) {
   try {
     const toinen = await asiakas.query('select id from kilpailu where sheet_id = $1 and id <> $2', [kilpailu.sheet_id, kilpailu.id]);
     if (toinen.rows[0]) throw new Error(`taulukko on jo kisalla ${toinen.rows[0].id}`);
+    // Rivi lukitaan: hallinnan tallennukset (tallennaKisa, tallennaRanking) lukitsevat saman rivin, joten lähteen vaihto
+    // ei voi jäädä tämän tuonnin alle.
+    const { rows: [nyky] } = await asiakas.query('select tyyppi, sheet_id, asetukset from kilpailu where id = $1 for update', [kilpailu.id]);
     // Sama id kisalla, joka ei ole ranking: ei muuteta rankingiksi (sen osallistujat ja tulokset jäisivät irralleen).
-    const olemassa = await asiakas.query('select tyyppi from kilpailu where id = $1', [kilpailu.id]);
-    if (olemassa.rows[0] && olemassa.rows[0].tyyppi !== 'RANKING') {
-      throw new Error(`id on tietokannassa kisalla, jonka tyyppi on ${olemassa.rows[0].tyyppi}: ei korvata rankingilla`);
+    if (nyky && nyky.tyyppi !== 'RANKING') {
+      throw new Error(`id on tietokannassa kisalla, jonka tyyppi on ${nyky.tyyppi}: ei korvata rankingilla`);
     }
-    const nyky = olemassa.rows[0] ? (await asiakas.query('select sheet_id, asetukset from kilpailu where id = $1', [kilpailu.id])).rows[0] : null;
     // Kausi, jonka lähde on tietokanta, muokataan hallinnassa: tuonti ei koske siihen ilman korvaa-valintaa.
     if (nyky && rankingLahde(nyky) === 'TIETOKANTA' && !korvaa) {
       await asiakas.query('rollback');
       return { kilpailuId: kilpailu.id, osallistujia: 0, tuloksia: 0, varoitukset: [], ohitettu: 'kauden lähde on tietokanta (RANKING_LAHDE)' };
+    }
+    // Osittainen luku (välilehti nimetty uudelleen, otsikkorivi muutettu) ei saa tyhjentää kautta.
+    if (!malli.ranking.kisat.length || !malli.lahde.paavalilehti) {
+      throw new Error(`taulukosta ei saatu ${malli.ranking.kisat.length ? 'TULOKSET-välilehteä' : 'yhtään kisaa (KISAT)'}: tietokannan kopiota ei korvata`);
     }
     // Ennen lähdeasetusta tuodun kauden muokkauksia ei korvata. Kun RANKING_LAHDE = TAULUKKO, taulukko on muokkauspaikka.
     if (nyky && nyky.asetukset?.RANKING_LAHDE !== 'TAULUKKO' && !korvaa) {

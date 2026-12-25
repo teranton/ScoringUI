@@ -6,7 +6,7 @@ import { useMemo, useState } from 'react';
 import { Button } from '../../components/ui/button';
 import { laskeRanking, rankingAsetukset, rankingLahde, rankingProsentti } from '../../tietokanta/ranking.js';
 import { siirry } from '../reititys.js';
-import { jasennaLiitetyt, luonnosMallista, tyhjaKisa } from '../logiikka/ranking.js';
+import { jasennaLiitetyt, luonnosApiksi, luonnosMallista, tyhjaKisa } from '../logiikka/ranking.js';
 import { Kentta, Merkki, Paneeli, Sivu, Viesti } from '../komponentit/Yhteiset.jsx';
 import { kenttaLuokka, pieniKentta, thLuokka, tdLuokka, useToiminto } from '../komponentit/apu.js';
 
@@ -19,23 +19,34 @@ const KISAN_SARAKKEET = [
 function Saannot({ varasto, kisa, setKisa, muokattava, smKoodit }) {
   const k = kisa.kilpailu;
   const a = rankingAsetukset(k.asetukset);
-  const [s, setS] = useState({ pakolliset: String(a.smPakolliset), muut: String(a.muut), ratkaiseva: a.ratkaiseva });
+  const alussa = { nimi: k.nimi || '', alku: k.alku || '', loppu: k.loppu || '', piilotettu: !!k.piilotettu, pakolliset: String(a.smPakolliset), muut: String(a.muut), ratkaiseva: a.ratkaiseva };
+  const [s, setS] = useState(alussa);
+  const kentta = (avain) => (e) => setS((x) => ({ ...x, [avain]: e.target.type === 'checkbox' ? e.target.checked : e.target.value }));
   const { kiireinen, virhe, aja } = useToiminto();
   const lahde = rankingLahde(k);
-  const tallenna = (asetukset) => aja(async () => {
-    const kilpailu = await varasto.paivitaKilpailu(k.id, { asetukset }, k.versio);
+  const tallenna = (muutos) => aja(async () => {
+    const kilpailu = await varasto.paivitaKilpailu(k.id, muutos, k.versio);
     setKisa((x) => ({ ...x, kilpailu }));
   });
   const vaihdaLahde = (uusi) => {
     const ohje = uusi === 'TAULUKKO'
       ? 'Seuraava päivitys korvaa kauden kisat ja tulokset taulukosta. Tässä tehdyt muutokset katoavat. Jatketaanko?'
       : 'Kauden kisat ja tulokset muokataan jatkossa täällä, eikä taulukkoa enää tuoda. Jatketaanko?';
-    if (window.confirm(ohje)) tallenna({ RANKING_LAHDE: uusi });
+    if (window.confirm(ohje)) tallenna({ asetukset: { RANKING_LAHDE: uusi } });
   };
-  const muuttui = s.pakolliset !== String(a.smPakolliset) || s.muut !== String(a.muut) || s.ratkaiseva !== a.ratkaiseva;
+  const muuttui = Object.keys(alussa).some((avain) => s[avain] !== alussa[avain]);
   return (
-    <Paneeli otsikko="Lähde ja säännöt">
+    <Paneeli otsikko="Kausi, lähde ja säännöt">
       <Viesti tyyppi="virhe">{virhe}</Viesti>
+      {!muokattava ? <p className="mb-3 text-sm text-[hsl(var(--muted-foreground))]">Nimi, päivät ja näkyvyys tulevat kilpailurekisteristä ja säännöt taulukon KISAT-välilehdeltä.</p> : null}
+      <div className="mb-3 grid gap-3 sm:grid-cols-4">
+        <Kentta otsikko="Nimi" className="sm:col-span-2"><input className={kenttaLuokka} disabled={!muokattava} value={s.nimi} onChange={kentta('nimi')} /></Kentta>
+        <Kentta otsikko="Alkaa"><input type="date" className={kenttaLuokka} disabled={!muokattava} value={s.alku} onChange={kentta('alku')} /></Kentta>
+        <Kentta otsikko="Päättyy"><input type="date" className={kenttaLuokka} disabled={!muokattava} value={s.loppu} onChange={kentta('loppu')} /></Kentta>
+        <label className="flex items-center gap-2 text-sm sm:col-span-4">
+          <input type="checkbox" disabled={!muokattava} checked={s.piilotettu} onChange={kentta('piilotettu')} /> Piilotettu yleisöltä
+        </label>
+      </div>
       <div className="grid gap-3 sm:grid-cols-4">
         <Kentta otsikko="Kauden lähde" ohje={lahde === 'TAULUKKO' ? 'Muokataan taulukossa, tietokanta päivittyy tuonnilla.' : 'Muokataan täällä.'}>
           <select className={kenttaLuokka} value={lahde} disabled={kiireinen} onChange={(e) => vaihdaLahde(e.target.value)}>
@@ -57,8 +68,11 @@ function Saannot({ varasto, kisa, setKisa, muokattava, smKoodit }) {
         </Kentta>
       </div>
       {muokattava && muuttui ? (
-        <Button className="mt-3" size="sm" disabled={kiireinen || s.pakolliset === '' || s.muut === ''}
-          onClick={() => tallenna({ RANKING_SM_PAKOLLISET: s.pakolliset, RANKING_MUUT: s.muut, RANKING_RATKAISEVA: s.ratkaiseva || null })}>Tallenna säännöt</Button>
+        <Button className="mt-3" size="sm" disabled={kiireinen || s.pakolliset === '' || s.muut === '' || !s.nimi.trim()}
+          onClick={() => tallenna({
+            nimi: s.nimi.trim(), alku: s.alku || null, loppu: s.loppu || null, piilotettu: s.piilotettu,
+            asetukset: { RANKING_SM_PAKOLLISET: s.pakolliset, RANKING_MUUT: s.muut, RANKING_RATKAISEVA: s.ratkaiseva || null }
+          })}>Tallenna</Button>
       ) : null}
     </Paneeli>
   );
@@ -70,49 +84,51 @@ export default function Ranking({ varasto, kisa, setKisa, istunto }) {
   const muokattava = lahde === 'TIETOKANTA';
   const [luonnos, setLuonnos] = useState(() => luonnosMallista(kisa.ranking));
   const [muuttunut, setMuuttunut] = useState(false);
-  const [valittu, setValittu] = useState(() => kisa.ranking?.kisat?.[0]?.koodi || '');
+  const apiLuonnos = useMemo(() => luonnosApiksi(luonnos), [luonnos]);
+  const koodit = apiLuonnos.kisat.map((x) => x.koodi.trim().toLowerCase());
+  const tuplakoodit = new Set(koodit.filter((c, i) => c && koodit.indexOf(c) !== i));
+  const [valittu, setValittu] = useState(() => luonnos.kisat[0]?._avain || '');
   const [liitos, setLiitos] = useState('');
   const [paivitys, setPaivitys] = useState(null);
   const { kiireinen, virhe, aja } = useToiminto();
 
   const muuta = (fn) => { setLuonnos((x) => fn(x)); setMuuttunut(true); };
-  const asetaKisa = (i, kentta, v) => muuta((x) => {
-    const kisat = x.kisat.map((r, j) => (j === i ? { ...r, [kentta]: v } : r));
-    // Koodin muutos siirtää kisan tulokset uudelle koodille.
-    const vanha = x.kisat[i].koodi;
-    const tulokset = kentta === 'koodi' && vanha ? x.tulokset.map((t) => (t.koodi === vanha ? { ...t, koodi: v } : t)) : x.tulokset;
-    return { kisat, tulokset };
-  });
+  // Tulokset viittaavat kisan pysyvään avaimeen, joten koodin muokkaus ei siirrä niitä.
+  const asetaKisa = (i, kentta, v) => muuta((x) => ({ ...x, kisat: x.kisat.map((r, j) => (j === i ? { ...r, [kentta]: v } : r)) }));
   const poistaKisa = (i) => {
-    const koodi = luonnos.kisat[i].koodi;
-    const n = luonnos.tulokset.filter((t) => t.koodi === koodi).length;
+    const { _avain: avain, koodi } = luonnos.kisat[i];
+    const n = luonnos.tulokset.filter((t) => t.kisa === avain).length;
     if (n && !window.confirm(`Kisalla ${koodi} on ${n} tulosta. Poistetaanko kisa tuloksineen?`)) return;
-    muuta((x) => ({ kisat: x.kisat.filter((_, j) => j !== i), tulokset: x.tulokset.filter((t) => t.koodi !== koodi) }));
+    muuta((x) => ({ kisat: x.kisat.filter((_, j) => j !== i), tulokset: x.tulokset.filter((t) => t.kisa !== avain) }));
   };
   const asetaTulos = (indeksi, kentta, v) => muuta((x) => ({ ...x, tulokset: x.tulokset.map((t, j) => (j === indeksi ? { ...t, [kentta]: v } : t)) }));
 
   const lasketaan = useMemo(() => {
     try {
-      return laskeRanking({ kisat: luonnos.kisat.map((x, i) => ({ ...x, jarjestys: i })), tulokset: luonnos.tulokset.map((t, i) => ({ ...t, rivi: i + 1 })), asetukset: k.asetukset });
+      return laskeRanking({ ...apiLuonnos, asetukset: k.asetukset });
     } catch {
       return { kisat: [], ampujat: [] };
     }
-  }, [luonnos, k.asetukset]);
+  }, [apiLuonnos, k.asetukset]);
   const nimet = useMemo(() => [...new Set(luonnos.tulokset.map((t) => t.nimi).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'fi')), [luonnos.tulokset]);
-  const valitunTulokset = luonnos.tulokset.map((t, i) => ({ ...t, i })).filter((t) => t.koodi === valittu);
+  const valitunTulokset = luonnos.tulokset.map((t, i) => ({ ...t, i })).filter((t) => t.kisa === valittu);
+  const uusiLuonnos = (ranking) => {
+    const l = luonnosMallista(ranking);
+    setLuonnos(l);
+    setMuuttunut(false);
+    setValittu((v) => l.kisat.find((x) => x.koodi === luonnos.kisat.find((y) => y._avain === v)?.koodi)?._avain || l.kisat[0]?._avain || '');
+  };
 
   const tallenna = () => aja(async () => {
-    const uusi = await varasto.tallennaRanking(k.id, luonnos);
+    const uusi = await varasto.tallennaRanking(k.id, apiLuonnos);
     setKisa(uusi);
-    setLuonnos(luonnosMallista(uusi.ranking));
-    setMuuttunut(false);
+    uusiLuonnos(uusi.ranking);
   });
   const paivitaTaulukosta = () => aja(async () => {
     const { tulos, kisa: uusi } = await varasto.paivitaRankingTaulukosta(k.id);
     setPaivitys(tulos);
     setKisa(uusi);
-    setLuonnos(luonnosMallista(uusi.ranking));
-    setValittu((v) => v || uusi.ranking?.kisat?.[0]?.koodi || '');
+    uusiLuonnos(uusi.ranking);
   });
   const seuraavaKausi = () => aja(async () => {
     const vuosi = Number(String(k.alku || '').slice(0, 4)) || new Date().getFullYear();
@@ -123,7 +139,7 @@ export default function Ranking({ varasto, kisa, setKisa, istunto }) {
     const { id } = await varasto.luoRankingKausi({
       kilpailu: { nimi, tyyppi: 'RANKING', alku: siirra(k.alku), loppu: siirra(k.loppu), paikka: k.paikka || '', piilotettu: true,
         asetukset: { RANKING_LAHDE: 'TIETOKANTA', RANKING_SM_PAKOLLISET: a.RANKING_SM_PAKOLLISET ?? '2', RANKING_MUUT: a.RANKING_MUUT ?? '2', ...(a.RANKING_RATKAISEVA ? { RANKING_RATKAISEVA: a.RANKING_RATKAISEVA } : {}) } },
-      kisat: luonnos.kisat.map((x) => ({ ...x, paiva: '', viitetulos: '', naiset_kasin: '', nuoret_kasin: '', ikamiehet_kasin: '' }))
+      kisat: apiLuonnos.kisat.map((x) => ({ ...x, paiva: '', viitetulos: '', naiset_kasin: '', nuoret_kasin: '', ikamiehet_kasin: '' }))
     });
     siirry('k', id, 'ranking');
   });
@@ -155,7 +171,7 @@ export default function Ranking({ varasto, kisa, setKisa, istunto }) {
             <thead><tr>{[...KISAN_SARAKKEET.slice(0, 4).map((c) => c[1]), 'SM', ...KISAN_SARAKKEET.slice(4).map((c) => c[1]), 'Tuloksia', ''].map((h) => <th key={h} className={thLuokka}>{h}</th>)}</tr></thead>
             <tbody>
               {luonnos.kisat.map((r, i) => (
-                <tr key={i} className="border-t border-[hsl(var(--border))]">
+                <tr key={r._avain} className={`border-t border-[hsl(var(--border))] ${tuplakoodit.has(r.koodi.trim().toLowerCase()) ? 'bg-red-50' : ''}`}>
                   {KISAN_SARAKKEET.map(([kentta, otsikko, leveys], j) => (
                     <FragmentSolu key={kentta} ennen={j === 4 ? (
                       <td className={tdLuokka}><input type="checkbox" aria-label={`${r.koodi} SM-ryhmä`} disabled={!muokattava} checked={!!r.sm_ryhma} onChange={(e) => asetaKisa(i, 'sm_ryhma', e.target.checked)} /></td>
@@ -166,7 +182,7 @@ export default function Ranking({ varasto, kisa, setKisa, istunto }) {
                       </td>
                     </FragmentSolu>
                   ))}
-                  <td className={`${tdLuokka} text-right tabular-nums`}>{luonnos.tulokset.filter((t) => t.koodi === r.koodi).length}</td>
+                  <td className={`${tdLuokka} text-right tabular-nums`}>{luonnos.tulokset.filter((t) => t.kisa === r._avain).length}</td>
                   <td className={tdLuokka}>{muokattava ? <Button size="sm" variant="ghost" onClick={() => poistaKisa(i)}>Poista</Button> : null}</td>
                 </tr>
               ))}
@@ -177,7 +193,7 @@ export default function Ranking({ varasto, kisa, setKisa, istunto }) {
 
       <Paneeli otsikko="Tulokset" toiminnot={
         <select aria-label="Kisa" className={pieniKentta} value={valittu} onChange={(e) => setValittu(e.target.value)}>
-          {luonnos.kisat.filter((x) => x.koodi).map((x) => <option key={x.koodi} value={x.koodi}>{x.koodi} {x.nimi}</option>)}
+          {luonnos.kisat.map((x) => <option key={x._avain} value={x._avain}>{x.koodi || '(ei koodia)'} {x.nimi}</option>)}
         </select>}>
         <datalist id="ranking-nimet">{nimet.map((n) => <option key={n} value={n} />)}</datalist>
         <div className="overflow-x-auto">
@@ -198,14 +214,14 @@ export default function Ranking({ varasto, kisa, setKisa, istunto }) {
         </div>
         {muokattava && valittu ? (
           <div className="mt-3 space-y-2">
-            <Button size="sm" variant="outline" onClick={() => muuta((x) => ({ ...x, tulokset: [...x.tulokset, { koodi: valittu, nimi: '', sarja: '', seura: '', tulos: '' }] }))}>Lisää tulos</Button>
+            <Button size="sm" variant="outline" onClick={() => muuta((x) => ({ ...x, tulokset: [...x.tulokset, { kisa: valittu, nimi: '', sarja: '', seura: '', tulos: '' }] }))}>Lisää tulos</Button>
             <Kentta otsikko="Liitä tulokset" ohje="Rivi per ampuja: Nimi, Sarja, Seura, Tulos (sarkaimin, esim. taulukosta kopioituna, tai puolipistein). Sama nimi korvaa ampujan tuloksen.">
               <textarea className={`${kenttaLuokka} h-24 font-mono`} value={liitos} onChange={(e) => setLiitos(e.target.value)} />
             </Kentta>
             <Button size="sm" variant="outline" disabled={!jasennaLiitetyt(liitos, valittu).length} onClick={() => {
               const uudet = jasennaLiitetyt(liitos, valittu);
               const korvattavat = new Set(uudet.map((u) => u.nimi.toLowerCase()));
-              muuta((x) => ({ ...x, tulokset: [...x.tulokset.filter((t) => t.koodi !== valittu || !korvattavat.has(t.nimi.toLowerCase())), ...uudet] }));
+              muuta((x) => ({ ...x, tulokset: [...x.tulokset.filter((t) => t.kisa !== valittu || !korvattavat.has(t.nimi.toLowerCase())), ...uudet] }));
               setLiitos('');
             }}>Lisää {jasennaLiitetyt(liitos, valittu).length || ''} riviä</Button>
           </div>
@@ -214,8 +230,9 @@ export default function Ranking({ varasto, kisa, setKisa, istunto }) {
 
       {muokattava ? (
         <div className="sticky bottom-0 z-10 flex items-center gap-3 rounded-lg border border-[hsl(var(--border))] bg-white/95 p-3 shadow-sm">
-          <Button disabled={!muuttunut || kiireinen} onClick={tallenna}>Tallenna kisat ja tulokset</Button>
-          {muuttunut ? <Button variant="ghost" disabled={kiireinen} onClick={() => { setLuonnos(luonnosMallista(kisa.ranking)); setMuuttunut(false); }}>Peru muutokset</Button> : null}
+          <Button disabled={!muuttunut || kiireinen || tuplakoodit.size > 0} onClick={tallenna}>Tallenna kisat ja tulokset</Button>
+          {tuplakoodit.size ? <span className="text-sm text-red-700">Kahdella kisalla on sama koodi.</span> : null}
+          {muuttunut ? <Button variant="ghost" disabled={kiireinen} onClick={() => uusiLuonnos(kisa.ranking)}>Peru muutokset</Button> : null}
         </div>
       ) : null}
 

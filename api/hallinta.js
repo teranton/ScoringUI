@@ -198,6 +198,30 @@ async function tallennaPohjaRivi(kayttaja, { vanha, kilpailuId, nimi, lahde, lah
   });
 }
 
+// Kauden rankingin kisat ja tulokset (tarkistaRankingSyote-muodossa) korvataan; kisojen poisto poistaa tulokset kaskadina.
+async function kirjoitaRanking(db, kilpailuId, syote, muokkaaja) {
+  await db.query('delete from ranking_kisa where kilpailu_id = $1', [kilpailuId]);
+  for (const kisa of syote.kisat) {
+    const sarakkeet = Object.keys(kisa);
+    await db.query(`insert into ranking_kisa (kilpailu_id, muokkaaja, ${sarakkeet.join(', ')})
+      values ($1, $2, ${sarakkeet.map((_, i) => `$${i + 3}`).join(', ')})`, [kilpailuId, muokkaaja, ...sarakkeet.map((c) => kisa[c])]);
+  }
+  for (let alku = 0; alku < syote.tulokset.length; alku += 500) {
+    const arvot = [kilpailuId, muokkaaja];
+    const paikat = syote.tulokset.slice(alku, alku + 500).map((t) => `($1, $2, ${[t.koodi, t.nimi, t.sarja, t.seura, t.tulos, t.rivi]
+      .map((x) => { arvot.push(x); return `$${arvot.length}`; }).join(', ')})`);
+    await db.query(`insert into ranking_tulos (kilpailu_id, muokkaaja, koodi, nimi, sarja, seura, tulos, rivi) values ${paikat.join(', ')}`, arvot);
+  }
+}
+
+function rankingSyote(runko) {
+  try {
+    return tarkistaRankingSyote({ kisat: lista(runko.kisat, 'kisat'), tulokset: runko.tulokset ?? [] });
+  } catch (virhe) {
+    throw new Virhe(400, virhe.message);
+  }
+}
+
 // ---------- toiminnot ----------
 
 async function kisanSporttiIdt(kilpailuId) {
@@ -413,6 +437,8 @@ const kirjoitusToiminnot = {
     const id = uusiKisaId();
     // Rakenne samassa tapahtumassa: epäonnistunut luonti ei jätä puolivalmista kisaa.
     const rakenne = runko.layoutit || runko.asemat ? rakenteenRunko(runko) : null;
+    // Rankingkausi voi saada kisansa samassa tapahtumassa (hallinnan "Seuraava kausi").
+    const ranking = tyyppi === 'RANKING' && runko.ranking ? rankingSyote(runko.ranking) : null;
     await transaktio(async (db) => {
       await db.query(
         `insert into kilpailu (id, nimi, tyyppi, alku, loppu, paikka, jarjestaja, piilotettu, joukkuekisa, testi, asetukset)
@@ -424,6 +450,7 @@ const kirjoitusToiminnot = {
       await db.query(`insert into kilpailu_jasen (kilpailu_id, kayttaja_id, rooli) values ($1, $2, 'omistaja')`, [id, kayttaja.id]);
       await kirjaa(db, { kilpailuId: id, taulu: 'kilpailu', avain: { id }, uusi: runko, kayttaja: kayttaja.sahkoposti });
       if (rakenne) await kirjoitaRakenne(db, id, rakenne, kayttaja);
+      if (ranking) await kirjoitaRanking(db, id, ranking, kayttaja.sahkoposti);
     });
     return { id };
   },
@@ -747,31 +774,13 @@ const kirjoitusToiminnot = {
   // (RANKING_LAHDE = TIETOKANTA); taulukkokausi muokataan taulukossa ja päivitetään tuonnilla.
   async tallennaRanking({ kayttaja, runko }) {
     const { kilpailuId } = await vaadiRooli(kayttaja, runko.id, 'toimisto');
-    let syote;
-    try {
-      syote = tarkistaRankingSyote({ kisat: lista(runko.kisat, 'kisat'), tulokset: runko.tulokset ?? [] });
-    } catch (virhe) {
-      throw new Virhe(400, virhe.message);
-    }
+    const syote = rankingSyote(runko);
     return kisanTransaktio(kilpailuId, async (db) => {
       const [k] = (await db.query('select tyyppi, sheet_id, asetukset from kilpailu where id = $1', [kilpailuId])).rows;
       if (k.tyyppi !== 'RANKING') throw new Virhe(400, 'Kisa ei ole ranking');
       if (rankingLahde(k) !== 'TIETOKANTA') throw new Virhe(409, 'Kauden lähde on taulukko: muokkaa taulukkoa tai vaihda lähteeksi tietokanta');
       const vanhat = (await db.query('select count(*)::int as kisat, (select count(*)::int from ranking_tulos where kilpailu_id = $1) as tulokset from ranking_kisa where kilpailu_id = $1', [kilpailuId])).rows[0];
-      const muokkaaja = kayttaja.sahkoposti;
-      // Kisat poistetaan ensin (tulokset poistuvat kaskadina), sitten kirjoitetaan uudet.
-      await db.query('delete from ranking_kisa where kilpailu_id = $1', [kilpailuId]);
-      for (const kisa of syote.kisat) {
-        const sarakkeet = Object.keys(kisa);
-        await db.query(`insert into ranking_kisa (kilpailu_id, muokkaaja, ${sarakkeet.join(', ')})
-          values ($1, $2, ${sarakkeet.map((_, i) => `$${i + 3}`).join(', ')})`, [kilpailuId, muokkaaja, ...sarakkeet.map((c) => kisa[c])]);
-      }
-      for (let alku = 0; alku < syote.tulokset.length; alku += 500) {
-        const arvot = [kilpailuId, muokkaaja];
-        const paikat = syote.tulokset.slice(alku, alku + 500).map((t) => `($1, $2, ${[t.koodi, t.nimi, t.sarja, t.seura, t.tulos, t.rivi]
-          .map((x) => { arvot.push(x); return `$${arvot.length}`; }).join(', ')})`);
-        await db.query(`insert into ranking_tulos (kilpailu_id, muokkaaja, koodi, nimi, sarja, seura, tulos, rivi) values ${paikat.join(', ')}`, arvot);
-      }
+      await kirjoitaRanking(db, kilpailuId, syote, kayttaja.sahkoposti);
       await kirjaa(db, { kilpailuId, taulu: 'ranking', avain: { id: kilpailuId }, vanha: vanhat,
         uusi: { kisat: syote.kisat.map((x) => x.koodi), tulokset: syote.tulokset.length }, kayttaja: kayttaja.sahkoposti });
       return { kisat: syote.kisat.length, tulokset: syote.tulokset.length };
@@ -793,7 +802,13 @@ const kirjoitusToiminnot = {
     const tarkistus = tarkistaRanking(malli);
     const asiakas = await tietokanta().connect();
     try {
-      await lataaRanking(asiakas, malli);
+      let lataus;
+      try {
+        lataus = await lataaRanking(asiakas, malli);
+      } catch (virhe) {
+        throw new Virhe(409, `Taulukkoa ei tuotu: ${virhe.message}`);
+      }
+      if (lataus.ohitettu) throw new Virhe(409, `Taulukkoa ei tuotu: ${lataus.ohitettu}`);
       const vertailu = await vertaaRankingTietokantaan(asiakas, malli, kilpailuId);
       await kirjaa(asiakas, { kilpailuId, taulu: 'ranking_tuonti', avain: { id: kilpailuId },
         uusi: { kisat: malli.ranking.kisat.length, tulokset: malli.ranking.tulokset.length }, kayttaja: kayttaja.sahkoposti });

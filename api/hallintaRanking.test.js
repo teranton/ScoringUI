@@ -58,6 +58,15 @@ test('ranking: tietokantakausi tallennetaan, taulukkokausi päivitetään tauluk
   assert.equal(m.muokkaaja, 'tero@example.com');
   assert.equal((await kanta.kysy("select count(*)::int as n from muutosloki where kilpailu_id = $1 and taulu = 'ranking'", [id]))[0].n, 1);
 
+  // Seuraava kausi kisoineen yhdellä luonnilla.
+  const seuraava = await kutsu('luoKisa', { evaste: tero, runko: { nimi: 'Ranking 2028', tyyppi: 'RANKING', asetukset: { RANKING_LAHDE: 'TIETOKANTA' },
+    ranking: { kisat: [{ koodi: 'SM', sm_ryhma: true }] } } });
+  assert.equal(seuraava.statusCode, 200, JSON.stringify(seuraava.body));
+  assert.equal((await kanta.kysy('select count(*)::int as n from ranking_kisa where kilpailu_id = $1', [seuraava.body.id]))[0].n, 1);
+  const huonoKausi = await kutsu('luoKisa', { evaste: tero, runko: { nimi: 'Huono', tyyppi: 'RANKING', ranking: { kisat: [{ koodi: 'A B' }] } } });
+  assert.equal(huonoKausi.statusCode, 400);
+  assert.equal((await kanta.kysy("select count(*)::int as n from kilpailu where nimi = 'Huono'"))[0].n, 0);
+
   // Virheellinen syöte: 400, mitään ei muuteta.
   const huono = await kutsu('tallennaRanking', { evaste: tero, runko: { id, kisat: [{ koodi: 'SM' }], tulokset: [{ koodi: 'XX', nimi: 'A', tulos: 1 }] } });
   assert.equal(huono.statusCode, 400);

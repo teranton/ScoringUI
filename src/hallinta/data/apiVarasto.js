@@ -354,8 +354,8 @@ export function luoApiVarasto() {
       return { tulos, kisa: await lataa(id) };
     },
     async luoRankingKausi({ kilpailu, kisat }) {
-      const { id } = await pyynto('luoKisa', { runko: kilpailu });
-      await pyynto('tallennaRanking', { runko: { id, kisat, tulokset: [] } });
+      // Kausi ja sen kisat yhdessä tapahtumassa: epäonnistunut luonti ei jätä tyhjää kautta.
+      const { id } = await pyynto('luoKisa', { runko: { ...kilpailu, ranking: { kisat, tulokset: [] } } });
       return { id };
     },
 

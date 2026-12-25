@@ -104,6 +104,11 @@ test('lataus tietokantaan, julkiset välilehdet ja toisto', { skip: ohita }, asy
   await assert.rejects(() => lataaRanking(asiakas, malli), /1 kisaa muokattu/);
   await lataaRanking(asiakas, malli, { korvaa: true });
 
+  // Osittainen luku (KISAT-välilehti puuttuu) ei tyhjennä kautta.
+  const osittainen = jasennaRanking({ ...kuva(), valilehdet: { TULOKSET: kuva().valilehdet.TULOKSET } });
+  await assert.rejects(() => lataaRanking(asiakas, osittainen), /yhtään kisaa/);
+  assert.equal((await asiakas.query("select count(*)::int as n from ranking_kisa where kilpailu_id = '2026_RT'")).rows[0].n, 3);
+
   // Tavallista kisaa samalla id:llä ei muuteta rankingiksi.
   await asiakas.query("insert into kilpailu (id, nimi, tyyppi) values ('2026_CX', 'Compak', 'COMPAK')");
   const toinen = jasennaRanking({ ...kuva(), rekisteri: { ...kuva().rekisteri, id: '2026_CX', sheetId: 'ranking_testi_toinen_123' } });
