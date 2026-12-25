@@ -2,7 +2,7 @@
 // Kilpailun perustiedot ja asetukset (korvaa KISANSPEKSIT-välilehden ja kilpailurekisterin rivin).
 // Avaimet ovat samat kuin taulukossa, joten julkisen puolen jäsentimet lukevat ne sellaisinaan.
 // Asetukset tasoittain (logiikka/asetukset.js TASOT): taso näkyy värinä ja nimenä, tasot 3 ja 4 ovat suljettuina.
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Button } from '../../components/ui/button';
 import { asetustenVirheet, tasotTyypille } from '../logiikka/asetukset.js';
 import { RistiriitaVirhe } from '../data/virheet.js';
@@ -28,7 +28,8 @@ function TasonOtsikko({ taso }) {
 
 function Taso({ taso, children, virheita }) {
   const [auki, setAuki] = useState(!!virheita);
-  useEffect(() => { if (virheita) setAuki(true); }, [virheita]);
+  // Virhe avaa tason (tilan säätö renderöinnissä, kuten Reactin ohje neuvoo; ei efektiä).
+  if (virheita && !auki) setAuki(true);
   const kaista = `rounded-t-xl px-4 py-2 ${TASON_KAISTA[taso.taso]}`;
   const runko = <div className="space-y-5 p-4">{children}</div>;
   if (taso.auki) {
