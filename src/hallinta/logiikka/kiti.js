@@ -1,7 +1,7 @@
 // src/hallinta/logiikka/kiti.js
 // Kitin tulosrivit (ScoringLib Kiti.js runImport → KITI_DATA): yhteistulokset sarjassa Y, sarjojen tulokset ja
 // joukkueet samoilla sarakkeilla kuin Kitin tuontipohja. Palvelin (api/_lib/kiti.js) lähettää rivit Kitiin; rivit
-// voi myös ladata CSV-tiedostona.
+// voi myös ladata Excel-tiedostona Kitin tiedostotuontiin (kuten ScoringLibin downloadKITIAsXLSX: KITI_DATA .xlsx).
 
 import { laskeTulokset } from '../../tietokanta/tuloslaskenta.js';
 import { tulosData } from './tulokset.js';
@@ -86,13 +86,24 @@ export function kitiRivit(kisa) {
   return { rivit, virheet };
 }
 
-/** Rivit CSV-tiedostoksi (UTF-8, pilkku, otsikkorivi kuten KITI_DATA). */
-export function kitiCsv(rivit) {
-  const solu = (v) => {
-    const t = String(v ?? '');
-    return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
+/**
+ * Rivit Kitin tiedostotuontiin: yksi välilehti KITI_DATA, otsikkorivi KITI_OTSIKOT (lihavoitu, jäädytetty) ja rivi
+ * per tulos, kuten ScoringLibin KITI_DATA-välilehden .xlsx-vienti (downloadKITIAsXLSX). Kiti lukee vain .xlsx:ää.
+ * Sportti-ID on luku kuten taulukossa (Suomisport Import); muut arvot sellaisinaan, tyhjä solu tyhjänä.
+ * Palauttaa logiikka/xlsx.js:n välilehden (luoXlsx([kitiValilehti(rivit)])).
+ */
+export function kitiValilehti(rivit) {
+  const arvo = (h, v) => {
+    if (v === null || v === undefined || v === '') return '';
+    if (h === 'sport_id' && /^\d{1,15}$/.test(String(v))) return Number(v);
+    return v;
   };
-  return `\ufeff${[KITI_OTSIKOT.join(','), ...rivit.map((r) => KITI_OTSIKOT.map((h) => solu(r[h])).join(','))].join('\r\n')}\r\n`;
+  return {
+    nimi: 'KITI_DATA',
+    otsikot: KITI_OTSIKOT,
+    rivit: rivit.map((r) => KITI_OTSIKOT.map((h) => arvo(h, r[h]))),
+    suodatin: false
+  };
 }
 
 /** Tuomarikortin tila osallistujalle: onko voimassa oleva haulikon tuomarikortti. */

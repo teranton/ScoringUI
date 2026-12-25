@@ -167,7 +167,8 @@ test('seuralista: lyhenteet normalisoidulla nimellä, liitetty lista ilman otsik
 });
 
 test('kiti: rivit yhteistuloksesta (Y), sarjoista ja joukkueista; ratkot vain Y:n kolmelle parhaalle tulokselle', async () => {
-  const { kitiRivit, kitiCsv } = await import('./kiti.js');
+  const { kitiRivit, kitiValilehti } = await import('./kiti.js');
+  const { luoXlsx } = await import('./xlsx.js');
   const kisa = {
     kilpailu: { asetukset: {} },
     layoutit: [{ nro: 1, paiva: 1 }, { nro: 2, paiva: 1 }],
@@ -199,7 +200,19 @@ test('kiti: rivit yhteistuloksesta (Y), sarjoista ja joukkueista; ratkot vain Y:
   assert.deepEqual([j.category, j.team_members, j.organization, j.result], ['YJ', '100, , 400', 'NoSA', 97]);
   assert.ok(virheet.some((v) => v.includes('Koskinen')));
   assert.ok(virheet.some((v) => v.includes('NoSA 1')));
-  assert.match(kitiCsv(rivit).split('\r\n')[0], /^\ufeffposition,sport_id/);
+  // Kitin tiedostotuonti: .xlsx, välilehti KITI_DATA, otsikot kuten ScoringLibin KITI_DATA, Sportti-ID lukuna.
+  const lehti = kitiValilehti(rivit);
+  assert.equal(lehti.nimi, 'KITI_DATA');
+  assert.equal(lehti.otsikot[0], 'position');
+  assert.equal(lehti.otsikot.length, 20);
+  assert.deepEqual(lehti.rivit[0].slice(0, 2), [1, 100]);
+  assert.equal(lehti.rivit.find((r) => r[3] === 'NoSA 1')[2], '100, , 400');
+  const tavut = await luoXlsx([lehti], { pakkaus: false });
+  const teksti = new TextDecoder().decode(tavut);
+  assert.equal(teksti.slice(0, 2), 'PK');
+  assert.match(teksti, /<sheet name="KITI_DATA"/);
+  assert.match(teksti, /<c r="B2"[^>]*><v>100<\/v><\/c>/);
+  assert.doesNotMatch(teksti, /autoFilter/);
   kisa.kilpailu.asetukset['Vain päivätulokset'] = 'TRUE';
   assert.equal(kitiRivit(kisa).rivit[0]['part-1'], 47);
 });
