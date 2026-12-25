@@ -228,3 +228,15 @@ test('kilpailun kopio: ampujat vain testikilpailuun', async () => {
   assert.deepEqual(k.osallistujat.map((o) => o.nimi), lahde.osallistujat.map((o) => o.nimi));
   assert.deepEqual(k.tulokset, {});
 });
+
+test('kilpailun kopio tuloksineen testikilpailuun', async () => {
+  const v = await kirjautunut();
+  const lahde = await v.kilpailu('esim-compak');
+  await assert.rejects(() => v.kopioiKilpailu('esim-compak', { nimi: 'X', alku: '2027-08-01', tulokset: true }), /testikilpailuun/);
+  const { id } = await v.kopioiKilpailu('esim-compak', { nimi: 'Tulokset', alku: '2027-08-01', testi: true, tulokset: true });
+  const k = await v.kilpailu(id);
+  assert.equal(Object.keys(k.tulokset).length, Object.keys(lahde.tulokset).length);
+  const [solu, t] = Object.entries(k.tulokset)[0];
+  assert.ok(k.osallistujat.some((o) => solu.startsWith(`${o.id}:`)));
+  assert.equal(typeof t.osumat, 'number');
+});

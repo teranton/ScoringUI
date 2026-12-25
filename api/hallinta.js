@@ -242,6 +242,45 @@ function rankingSyote(runko) {
   }
 }
 
+// Testikisan kopioon ampujat (ja valinnalla tulokset, ratkot, tulostila, joukkueet ja finaali) vanhoista id:istä uusiin.
+async function kopioiAmpujat(db, lahdeId, kilpailuId, { tulokset = false } = {}) {
+  const { rows: ampujat } = await db.query(`select id, henkilo_id, henkilo_paatelty, numero, nimi, sarja, seura, ryhma, aloitusasema, tila,
+      tuomari, tulostila, ratko1, ratko2 from osallistuja where kilpailu_id = $1 order by numero nulls last, id`, [lahdeId]);
+  const uudet = new Map();
+  for (const o of ampujat) {
+    const { rows: [u] } = await db.query(`insert into osallistuja (kilpailu_id, henkilo_id, henkilo_paatelty, numero, nimi, sarja, seura, ryhma,
+        aloitusasema, tila, tuomari, tulostila, ratko1, ratko2) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) returning id`,
+    [kilpailuId, o.henkilo_id, o.henkilo_paatelty, o.numero, o.nimi, o.sarja, o.seura, o.ryhma, o.aloitusasema, o.tila, o.tuomari,
+      tulokset ? o.tulostila : null, tulokset ? o.ratko1 : null, tulokset ? o.ratko2 : null]);
+    uudet.set(String(o.id), u.id);
+  }
+  if (!tulokset) return;
+  const uusi = (vanha) => (vanha == null ? null : uudet.get(String(vanha)) ?? null);
+  const { rows: rivit } = await db.query(`select t.osallistuja_id, t.asema_nro, t.osumat from tulos t join osallistuja o on o.id = t.osallistuja_id
+    where o.kilpailu_id = $1 and t.osumat is not null`, [lahdeId]);
+  if (rivit.length) {
+    await db.query(`insert into tulos (osallistuja_id, asema_nro, osumat, muokkaaja)
+      select o, a, n, 'kopio' from unnest($1::bigint[], $2::int[], $3::int[]) as x(o, a, n)`,
+    [rivit.map((r) => uusi(r.osallistuja_id)), rivit.map((r) => r.asema_nro), rivit.map((r) => r.osumat)]);
+  }
+  const { rows: joukkueet } = await db.query('select id, nimi, sarja, jarjestys from joukkue where kilpailu_id = $1 order by jarjestys, id', [lahdeId]);
+  for (const j of joukkueet) {
+    const { rows: [u] } = await db.query('insert into joukkue (kilpailu_id, nimi, sarja, jarjestys) values ($1, $2, $3, $4) returning id',
+      [kilpailuId, j.nimi, j.sarja, j.jarjestys]);
+    const { rows: jasenet } = await db.query('select osallistuja_id, jarjestys from joukkue_jasen where joukkue_id = $1', [j.id]);
+    await db.query(`insert into joukkue_jasen (joukkue_id, osallistuja_id, jarjestys)
+      select $1, o, n from unnest($2::bigint[], $3::int[]) as x(o, n)`, [u.id, jasenet.map((x) => uusi(x.osallistuja_id)), jasenet.map((x) => x.jarjestys)]);
+  }
+  const { rows: ottelut } = await db.query(`select sarja, kierros, ottelu_nro, siemen_a, siemen_b, osallistuja_a, osallistuja_b, nimi_a, nimi_b,
+      tulos_a, tulos_b, voittaja, ratko from finaali_ottelu where kilpailu_id = $1`, [lahdeId]);
+  for (const f of ottelut) {
+    await db.query(`insert into finaali_ottelu (kilpailu_id, sarja, kierros, ottelu_nro, siemen_a, siemen_b, osallistuja_a, osallistuja_b,
+        nimi_a, nimi_b, tulos_a, tulos_b, voittaja, ratko) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
+    [kilpailuId, f.sarja, f.kierros, f.ottelu_nro, f.siemen_a, f.siemen_b, uusi(f.osallistuja_a), uusi(f.osallistuja_b), f.nimi_a, f.nimi_b,
+      f.tulos_a, f.tulos_b, f.voittaja, f.ratko]);
+  }
+}
+
 // ---------- toiminnot ----------
 
 async function hakuKisat(kayttaja) {
@@ -526,7 +565,8 @@ const kirjoitusToiminnot = {
   // Uusi kisa vanhan pohjalta (src/hallinta/logiikka/kisaKopio.js): laji, radat, asemat ja asetukset; valinnoilla
   // materiaalit (ladatut tiedostot kopioidaan uuden kisan kansioon, joten vanhan kisan poisto ei vie niitä), kisan omat
   // numerolappupohjat, järjestäjät (vain vanhan kisan omistaja) ja ampujat (vain testikisaan: nimi, sarja, seura, numero,
-  // ryhmä, ampujarekisterin linkki; ei tuloksia, huomautuksia, saapumisia eikä ilmoittautumisia). Lähteeseen riittää toimiston oikeus. Ranking-kausi
+  // ryhmä, ampujarekisterin linkki; ei huomautuksia, saapumisia eikä ilmoittautumisia) ja niiden tulokset (vain testikisaan:
+  // asematulokset, ratkot, tulostila, joukkueet ja finaali, esim. tasatilanteiden kokeiluun). Lähteeseen riittää toimiston oikeus. Ranking-kausi
   // jatkuu Ranking-sivun "Seuraava kausi" -toiminnolla.
   async kopioiKisa({ kayttaja, runko }) {
     if (!kayttaja.saaLuoda) throw new Virhe(403, 'Kisan luonti vaatii pääkäyttäjän hyväksynnän');
@@ -538,8 +578,11 @@ const kirjoitusToiminnot = {
     if (alku && loppu && loppu < alku) throw new Virhe(400, 'loppu ennen alkua');
     const [lahde] = await kysy('select * from kilpailu where id = $1', [lahdeId]);
     if (lahde.tyyppi === 'RANKING') throw new Virhe(409, 'Ranking-kausi jatkuu Ranking-sivun Seuraava kausi -toiminnolla');
-    const kopioi = { materiaalit: totuus(runko.materiaalit), pohjat: totuus(runko.pohjat), jasenet: totuus(runko.jasenet), ampujat: totuus(runko.ampujat) };
-    if (kopioi.ampujat && !totuus(runko.testi)) throw new Virhe(400, 'Ampujat kopioidaan vain testikilpailuun');
+    const kopioi = {
+      materiaalit: totuus(runko.materiaalit), pohjat: totuus(runko.pohjat), jasenet: totuus(runko.jasenet),
+      ampujat: totuus(runko.ampujat) || totuus(runko.tulokset), tulokset: totuus(runko.tulokset)
+    };
+    if (kopioi.ampujat && !totuus(runko.testi)) throw new Virhe(400, 'Ampujat ja tulokset kopioidaan vain testikilpailuun');
     if (kopioi.jasenet && ROOLIEN_TASO[rooli] < ROOLIEN_TASO.omistaja) throw new Virhe(403, 'Järjestäjät kopioi vanhan kisan omistaja');
     const id = uusiKisaId();
     const varoitukset = [];
@@ -583,7 +626,7 @@ const kirjoitusToiminnot = {
           }
         }
         const yhteisetPohjat = new Set(pohjat.filter((x) => !x.kilpailu_id).map((x) => String(x.id)));
-        const asetukset = tarkistaAsetukset(kopionAsetukset(lahde.asetukset, { alku, pohjaKartta, yhteisetPohjat }));
+        const asetukset = tarkistaAsetukset(kopionAsetukset(lahde.asetukset, { alku, pohjaKartta, yhteisetPohjat, tulokset: kopioi.tulokset }));
         await db.query('update kilpailu set asetukset = $2 where id = $1', [id, JSON.stringify(asetukset)]);
         await db.query(`insert into kilpailu_jasen (kilpailu_id, kayttaja_id, rooli) values ($1, $2, 'omistaja')`, [id, kayttaja.id]);
         if (kopioi.jasenet) {
@@ -594,11 +637,7 @@ const kirjoitusToiminnot = {
           select $1, nro, nimi, paiva, ohjelma from layout where kilpailu_id = $2`, [id, lahdeId]);
         await db.query(`insert into asema (kilpailu_id, nro, layout_nro, paiva, nimi, maks, toiseksi_paras, valiaika)
           select $1, nro, layout_nro, paiva, nimi, maks, toiseksi_paras, valiaika from asema where kilpailu_id = $2`, [id, lahdeId]);
-        if (kopioi.ampujat) {
-          await db.query(`insert into osallistuja (kilpailu_id, henkilo_id, henkilo_paatelty, numero, nimi, sarja, seura, ryhma, aloitusasema, tila, tuomari)
-            select $1, henkilo_id, henkilo_paatelty, numero, nimi, sarja, seura, ryhma, aloitusasema, tila, tuomari
-            from osallistuja where kilpailu_id = $2 order by numero nulls last, id`, [id, lahdeId]);
-        }
+        if (kopioi.ampujat) await kopioiAmpujat(db, lahdeId, id, { tulokset: kopioi.tulokset });
         for (const [i, m] of materiaalit.entries()) {
           await db.query('insert into materiaali (kilpailu_id, tyyppi, nimi, url, jarjestys) values ($1, $2, $3, $4, $5)',
             [id, m.tyyppi, m.nimi, m.url, i]);

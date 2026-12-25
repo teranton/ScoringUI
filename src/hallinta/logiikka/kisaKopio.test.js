@@ -40,3 +40,10 @@ test('kopion asetukset: taulukkotuonnin SIJAKAAVA ja LOGO:-rivit pois', () => {
   assert.equal('LOGO: Seura' in uudet, false);
   assert.equal(uudet.HIGH_GUN, 'TRUE');
 });
+
+test('kopion asetukset tuloksineen: tila ja sijakaava säilyvät', () => {
+  const uudet = kopionAsetukset({ KILPAILUNSTATUS: 'FINISHED', SIJAKAAVA: 'COUNTIFS', POISTETUT_KIEKOT: '1/2' }, { tulokset: true });
+  assert.equal(uudet.KILPAILUNSTATUS, 'FINISHED');
+  assert.equal(uudet.SIJAKAAVA, 'COUNTIFS');
+  assert.equal('POISTETUT_KIEKOT' in uudet, false);
+});

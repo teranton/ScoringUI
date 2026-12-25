@@ -14,11 +14,14 @@ export const KISAKOHTAISET_ASETUKSET = [
   'MOBIILI_NOLLATTU', 'POISTETUT_KIEKOT', 'KITI_KILPAILU', 'NUMEROLAPPU_POHJA', 'SIJAKAAVA'
 ];
 
+// Tuloksineen kopioitu testikisa toistaa alkuperäisen sijoitukset: tila ja sijakaava säilyvät.
+const TULOSTEN_ASETUKSET = ['KILPAILUNSTATUS', 'SIJAKAAVA'];
+
 /**
- * Uuden kisan asetukset vanhan pohjalta. pohjaKartta: vanhan kisan oman numerolappupohjan id → kopion id
+ * Uuden kisan asetukset vanhan pohjalta. tulokset = testikopio tuloksineen (TULOSTEN_ASETUKSET säilyvät). pohjaKartta: vanhan kisan oman numerolappupohjan id → kopion id
  * (yhteinen pohja säilyy sellaisenaan, kisan oma pohja vain jos se kopioitiin).
  */
-export function kopionAsetukset(asetukset, { alku = '', pohjaKartta = new Map(), yhteisetPohjat = new Set() } = {}) {
+export function kopionAsetukset(asetukset, { alku = '', pohjaKartta = new Map(), yhteisetPohjat = new Set(), tulokset = false } = {}) {
   const uudet = {};
   for (const [avain, arvo] of Object.entries(asetukset || {})) {
     if (KISAKOHTAISET_ASETUKSET.includes(avain) || /^RANKING_/.test(avain) || /^(LOGO|OHJE):/i.test(avain)) continue;
@@ -26,6 +29,7 @@ export function kopionAsetukset(asetukset, { alku = '', pohjaKartta = new Map(),
   }
   Object.assign(uudet, { KILPAILUNSTATUS: 'UPCOMING', AIKATAULU_NAKYVYYS: 'TRUE', LOGOT_NAKYVYYS: 'TRUE' });
   if (alku) uudet.ALKUPAIVA = alku;
+  if (tulokset) for (const avain of TULOSTEN_ASETUKSET) if (asetukset?.[avain] != null) uudet[avain] = asetukset[avain];
   const pohja = asetukset?.NUMEROLAPPU_POHJA;
   if (pohja != null && pohja !== '') {
     const id = String(pohja);

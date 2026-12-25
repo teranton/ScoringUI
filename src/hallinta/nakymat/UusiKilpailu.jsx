@@ -39,7 +39,7 @@ function PohjanValinta({ varasto, lahde }) {
         <option value="">Tyhjä kilpailu</option>
         {(kisat || []).map((k) => <option key={k.id} value={k.id}>{k.nimi}{k.alku ? ` (${naytaPvm(k.alku)})` : ''}</option>)}
       </select>
-      <span className="text-[hsl(var(--muted-foreground))]">Aiempi kilpailu antaa radat, asetukset ja materiaalit, ei tuloksia (ampujat vain testikilpailuun).</span>
+      <span className="text-[hsl(var(--muted-foreground))]">Aiempi kilpailu antaa radat, asetukset ja materiaalit, ampujat ja tulokset vain testikilpailuun.</span>
     </div>
   );
 }
@@ -60,7 +60,7 @@ function KopioLomake({ varasto, istunto, lahdeId }) {
       setLahde(k);
       setT({
         nimi: kopionNimi(k.kilpailu.nimi, k.kilpailu.alku, alku), alku, loppu: loppu && loppu !== alku ? loppu : '', paikka: k.kilpailu.paikka || '',
-        piilotettu: true, testi: false, materiaalit: true, pohjat: true, jasenet: false, ampujat: false
+        piilotettu: true, testi: false, materiaalit: true, pohjat: true, jasenet: false, ampujat: false, tulokset: false
       });
     }).catch((e) => { if (voimassa) setLatausVirhe(e.message); });
     return () => { voimassa = false; };
@@ -82,14 +82,14 @@ function KopioLomake({ varasto, istunto, lahdeId }) {
   const luo = () => aja(async () => {
     const { id, varoitukset } = await varasto.kopioiKilpailu(lahdeId, {
       nimi: t.nimi.trim(), alku: t.alku, loppu: t.loppu || t.alku, paikka: t.paikka.trim(), piilotettu: t.piilotettu, testi: t.testi,
-      materiaalit: t.materiaalit && materiaaleja > 0, pohjat: t.pohjat, jasenet: omistaja && t.jasenet, ampujat: t.testi && t.ampujat
+      materiaalit: t.materiaalit && materiaaleja > 0, pohjat: t.pohjat, jasenet: omistaja && t.jasenet, ampujat: t.testi && t.ampujat, tulokset: t.testi && t.ampujat && t.tulokset
     });
     if (varoitukset?.length) window.alert(`Kilpailu luotiin.\n${varoitukset.join('\n')}`);
     siirry('k', id, 'yleiskatsaus');
   });
 
   return (
-    <Sivu otsikko="Uusi kilpailu aiemman pohjalta" kuvaus={`Pohja: ${k.nimi}. Tulokset, aikataulu, ilmoittautumiset ja mobiilikirjaus eivät siirry; ampujat vain testikilpailuun.`}
+    <Sivu otsikko="Uusi kilpailu aiemman pohjalta" kuvaus={`Pohja: ${k.nimi}. Aikataulu, ilmoittautumiset ja mobiilikirjaus eivät siirry; ampujat ja tulokset vain testikilpailuun.`}
       toiminnot={<a className="text-sm hover:underline" href={reitti()}>Peruuta</a>}>
       <div className="grid gap-4 lg:grid-cols-2">
         <Paneeli otsikko="Uusi kilpailu">
@@ -107,6 +107,11 @@ function KopioLomake({ varasto, istunto, lahdeId }) {
               <span>Kopioi myös ampujat ({ampujia}): nimet, sarjat, seurat, numerot ja ryhmät ilman tuloksia.
                 <span className="block text-[hsl(var(--muted-foreground))]">Vain testikilpailuun, esim. arvonnan, aikataulun tai mobiilikirjauksen kokeiluun.</span></span>
             </label>
+            <label className="flex items-start gap-2 pl-6 text-sm sm:col-span-2">
+              <input type="checkbox" className="mt-0.5" checked={t.testi && t.ampujat && t.tulokset} onChange={aseta('tulokset')} disabled={!t.testi || !t.ampujat} />
+              <span>Myös alkuperäiset tulokset: asematulokset, ratkot, tulostilat, joukkueet ja finaali.
+                <span className="block text-[hsl(var(--muted-foreground))]">Kilpailun tila ja sijoitussääntö säilyvät, joten sijat ja tasatilanteet voi verrata alkuperäiseen.</span></span>
+            </label>
           </div>
         </Paneeli>
         <Paneeli otsikko="Pohjasta mukaan">
@@ -114,7 +119,7 @@ function KopioLomake({ varasto, istunto, lahdeId }) {
             <li>{KILPAILUTYYPIT[k.tyyppi]?.nimi || k.tyyppi}{k.joukkuekisa ? ', joukkuekilpailu' : ''}</li>
             <li>Radat: {lahde.layoutit.length ? lahde.layoutit.map((l) => l.nimi).join(', ') : 'ei ratoja'} ({lahde.asemat.length} tulossaraketta)</li>
             <li>Asetukset (kilpailun tila, ilmoittautumisen päättyminen ja poistetut kiekot alusta)</li>
-            {t.testi && t.ampujat ? <li>Ampujat ilman tuloksia (testikilpailu)</li> : null}
+            {t.testi && t.ampujat ? <li>{t.tulokset ? 'Ampujat tuloksineen' : 'Ampujat ilman tuloksia'} (testikilpailu)</li> : null}
           </ul>
           <div className="space-y-2 text-sm">
             <label className="flex items-center gap-2"><input type="checkbox" checked={t.materiaalit && materiaaleja > 0} onChange={aseta('materiaalit')} disabled={!materiaaleja} /> Logot ja ohjeet ({materiaaleja})</label>

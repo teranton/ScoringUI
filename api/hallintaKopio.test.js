@@ -106,7 +106,38 @@ test('hallinta: uusi kisa vanhan pohjalta (rakenne, asetukset, materiaalit, pohj
   assert.ok(tk.osallistujat.every((o) => Object.keys(o.tulokset).length === 0));
   const lahteenJai = (await kutsu('kisa', { evaste: tero, kysely: { id: vanha } })).body.osallistujat;
   assert.equal(lahteenJai.find((o) => o.numero === 1).tulokset[1], 20);
-  // Testikopion poisto ei vie lähteen ampujia.
+  // Tuloksineen: asematulokset, ratkot, tulostila, joukkueet ja finaali uusille ampujille; tila ja sijakaava säilyvät.
+  await kanta.kysy(`update kilpailu set asetukset = asetukset || '{"SIJAKAAVA":"COUNTIFS"}'::jsonb where id = $1`, [vanha]);
+  const a1 = ennen.find((o) => o.numero === 1).id;
+  const a2 = ennen.find((o) => o.numero === 2).id;
+  await kanta.kysy('update osallistuja set ratko1 = 5, tulostila = $2 where id = $1', [a1, null]);
+  await kanta.kysy(`update osallistuja set tulostila = 'DNF' where id = $1`, [a2]);
+  await kanta.kysy(`insert into joukkue (kilpailu_id, nimi, sarja) values ($1, 'Seura A', 'Y')`, [vanha]);
+  await kanta.kysy(`insert into joukkue_jasen (joukkue_id, osallistuja_id) select id, $2 from joukkue where kilpailu_id = $1`, [vanha, a1]);
+  await kanta.kysy(`insert into finaali_ottelu (kilpailu_id, sarja, kierros, ottelu_nro, osallistuja_a, osallistuja_b, nimi_a, nimi_b, tulos_a, tulos_b, voittaja)
+    values ($1, 'Y', 'Finaali', 1, $2, $3, 'Ampuja Antti', 'Testi Tiina', 10, 9, 'A')`, [vanha, a1, a2]);
+  assert.equal((await kutsu('kopioiKisa', { evaste: tero, runko: { lahde: vanha, nimi: 'T', alku: '2027-06-01', tulokset: true } })).statusCode, 400);
+  const tuloksin = await kutsu('kopioiKisa', { evaste: tero, runko: { lahde: vanha, nimi: 'Tuloksin', alku: '2027-06-01', testi: true, tulokset: true } });
+  assert.equal(tuloksin.statusCode, 200, JSON.stringify(tuloksin.body));
+  const tt = (await kutsu('kisa', { evaste: tero, kysely: { id: tuloksin.body.id } })).body;
+  const u1 = tt.osallistujat.find((o) => o.numero === 1);
+  const u2 = tt.osallistujat.find((o) => o.numero === 2);
+  assert.notEqual(String(u1.id), String(a1));
+  assert.equal(u1.tulokset[1], 20);
+  assert.equal(u1.ratko1, 5);
+  assert.equal(u2.tulostila, 'DNF');
+  assert.deepEqual(tt.joukkueet.map((j) => [j.nimi, j.jasenet.map(String)]), [['Seura A', [String(u1.id)]]]);
+  assert.deepEqual(tt.finaali.map((f) => [String(f.osallistuja_a), String(f.osallistuja_b), f.voittaja]), [[String(u1.id), String(u2.id), 'A']]);
+  assert.equal(tt.kilpailu.asetukset.SIJAKAAVA, 'COUNTIFS');
+  assert.equal(tt.kilpailu.asetukset.KILPAILUNSTATUS, 'FINISHED');
+  // Ilman tuloksia: ratkot ja tulostila jäävät pois.
+  const ilman = (await kutsu('kisa', { evaste: tero, kysely: { id: (await kutsu('kopioiKisa', { evaste: tero,
+    runko: { lahde: vanha, nimi: 'Ilman', alku: '2027-06-01', testi: true, ampujat: true } })).body.id } })).body;
+  assert.ok(ilman.osallistujat.every((o) => o.ratko1 == null && !o.tulostila));
+  assert.equal(ilman.joukkueet.length, 0);
+  assert.equal(ilman.finaali.length, 0);
+
+
   assert.equal((await kutsu('poistaKisa', { evaste: tero, runko: { id: testi.body.id, vahvistus: 'Testi' } })).statusCode, 200);
   assert.equal((await kutsu('kisa', { evaste: tero, kysely: { id: vanha } })).body.osallistujat.length, 2);
 
