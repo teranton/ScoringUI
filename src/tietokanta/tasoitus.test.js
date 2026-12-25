@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { lisaaTasoitus, parsiTasoitukset, tasoitusSarjalle, SML_TASOITUKSET } from './tasoitus.js';
+import { lisaaTasoitus, parsiTasoitukset, tasoitusSarjalle, tasoitustenVirheet, SML_TASOITUKSET } from './tasoitus.js';
 import { laskeTulokset } from './tuloslaskenta.js';
 
 test('tasoitusten jäsennys', () => {
@@ -9,6 +9,11 @@ test('tasoitusten jäsennys', () => {
   assert.deepEqual([...parsiTasoitukset('m50 1; N:2\nS15 = 4, M=0, M70')], [['M50', 1], ['N', 2], ['S15', 4]]);
   assert.deepEqual([...parsiTasoitukset({ n50: 4 })], [['N50', 4]]);
   assert.equal(parsiTasoitukset('').size, 0);
+  // Teron listan muoto sellaisenaan.
+  const lista = 'M         ei tasoitusta\nM50     1 osuma\nM60     2 osumaa\nN50     4 osumaa';
+  assert.deepEqual([...parsiTasoitukset(lista)], [['M50', 1], ['M60', 2], ['N50', 4]]);
+  assert.deepEqual(tasoitustenVirheet(lista), []);
+  assert.deepEqual(tasoitustenVirheet('M50=1, M60 kaksi, M70'), ['M60 kaksi', 'M70']);
   assert.equal(tasoitusSarjalle(sml, ' n50 '), 4);
   assert.equal(tasoitusSarjalle(sml, 'M'), 0);
 });
@@ -18,6 +23,9 @@ test('tasoitus layoutiin enintään maksimiin, vain ammutulle layoutille', () =>
   assert.deepEqual(lisaaTasoitus([23, 10, null], [[0], [1], [2]], [25, 25, 25], 4), { arvot: [25, 14, null], lisa: 6 });
   // Usean aseman layout: lisä viimeisestä tuloksellisesta asemasta taaksepäin asemien maksimeihin asti.
   assert.deepEqual(lisaaTasoitus([8, 10, null], [[0, 1, 2]], [10, 10, 10], 4), { arvot: [10, 10, null], lisa: 2 });
+  // Asemien maksimit puuttuvat: layoutin katto 25.
+  assert.deepEqual(lisaaTasoitus([8, 8, 8], [[0, 1, 2]], [null, null, null], 4), { arvot: [8, 8, 9], lisa: 1 });
+  assert.deepEqual(lisaaTasoitus([20], [[0]], [null], 4), { arvot: [24], lisa: 4 });
 });
 
 test('OMAS kinkkukisat: tasoitetut tulokset ja sijat', () => {
@@ -65,4 +73,14 @@ test('tasoitus ei vie layoutia yli 25:n ja tasatulos ratkeaa tasoitetulla countb
     ]
   });
   assert.deepEqual(henkilot.map((r) => [r.nimi, r.tulos, r.sija, r.asemat]), [['B', 49, 1, [24, 25]], ['A', 49, 1, [25, 24]]]);
+});
+
+test('vanha Sporting ilman layout_nro:a: ei tasoitusta asemille', () => {
+  const { henkilot } = laskeTulokset({
+    kilpailu: { asetukset: { TASOITUKSET: 'M70=4' } },
+    asemat: [1, 2, 3, 4].map((nro) => ({ nro, maks: 10, paiva: 1 })),
+    layoutit: [{ nro: 1, paiva: 1 }],
+    osallistujat: [{ id: 1, numero: 1, nimi: 'A', sarja: 'M70', tulokset: { 1: 5, 2: 5, 3: 5, 4: 5 } }]
+  });
+  assert.deepEqual([henkilot[0].tulos, henkilot[0].tasoitus], [20, 0]);
 });
