@@ -200,3 +200,43 @@ test('ratko tallentuu kirjuritason toiminnolla, ja versio päivittyy', async (t)
   assert.ok(!pyynnot.some((p) => p.toiminto === 'tallennaOsallistujat'));
   assert.deepEqual(r, { ratko1: 6, ratko2: null, osallistuja: { id: 7, versio: 9 } });
 });
+
+test('Compak-linjan tauot, vapaat numerot ja aloitustuomarit säilyvät tallennuksessa ja latauksessa', async (t) => {
+  const pyynnot = [];
+  t.mock.method(globalThis, 'fetch', async (url, o) => {
+    const toiminto = new URL(url, 'http://x').searchParams.get('toiminto');
+    pyynnot.push({ toiminto, runko: o?.body ? JSON.parse(o.body) : null });
+    if (toiminto === 'kisa') return { ok: true, status: 200, json: async () => MALLI };
+    if (toiminto === 'seurat') return { ok: true, status: 200, json: async () => ({ seurat: [] }) };
+    return { ok: true, status: 200, json: async () => ({ rivit: 3 }) };
+  });
+  await luoApiVarasto().tallennaAikataulu('k1', [
+    { paiva: 1, layoutNro: 1, aika: '9.00', osallistujaId: 7, tuomari: true },
+    { paiva: 1, layoutNro: 1, aika: '9.03', osallistujaId: null, numero: 2 },
+    { paiva: 1, layoutNro: 1, aika: '9.06', tauko: true, teksti: 'TAUKO' }
+  ]);
+  const rivit = pyynnot.find((p) => p.toiminto === 'tallennaAikataulu').runko.rivit;
+  assert.equal(rivit[0].tuomari, true);
+  assert.equal(rivit[0].nimi, 'Virtanen Matti');
+  assert.deepEqual([rivit[1].numero, rivit[1].osallistuja_id, rivit[1].tuomari], [2, null, false]);
+  assert.deepEqual([rivit[2].tauko, rivit[2].teksti, rivit[2].jarjestys], [true, 'TAUKO', 2]);
+
+  const k = muunnaKisa({ ...MALLI, aikataulu: rivit.map((r) => ({ ...r, aika: `${r.aika}:00` })).reverse() });
+  assert.deepEqual(k.aikataulu.map((p) => [p.jarjestys, !!p.tauko, !!p.tuomari, p.numero ?? null]), [[0, false, true, null], [1, false, false, 2], [2, true, false, null]]);
+});
+
+test('taulukosta tuotu pelkän nimen rivi ilman aikaa säilyy, kun aikataulu tallennetaan uudelleen', async (t) => {
+  const pyynnot = [];
+  t.mock.method(globalThis, 'fetch', async (url, o) => {
+    const toiminto = new URL(url, 'http://x').searchParams.get('toiminto');
+    pyynnot.push({ toiminto, runko: o?.body ? JSON.parse(o.body) : null });
+    if (toiminto === 'kisa') return { ok: true, status: 200, json: async () => MALLI };
+    if (toiminto === 'seurat') return { ok: true, status: 200, json: async () => ({ seurat: [] }) };
+    return { ok: true, status: 200, json: async () => ({ rivit: 1 }) };
+  });
+  const k = muunnaKisa({ ...MALLI, aikataulu: [{ paiva: 1, layout_nro: 1, jarjestys: 0, aika: null, osallistuja_id: null, numero: 41, nimi: 'Vieras Ville' }] });
+  assert.deepEqual([k.aikataulu[0].aika, k.aikataulu[0].numero, k.aikataulu[0].nimi], ['', 41, 'Vieras Ville']);
+  await luoApiVarasto().tallennaAikataulu('k1', k.aikataulu.map((p) => ({ ...p, tuomari: true })));
+  const rivi = pyynnot.find((p) => p.toiminto === 'tallennaAikataulu').runko.rivit[0];
+  assert.deepEqual([rivi.aika, rivi.numero, rivi.nimi, rivi.osallistuja_id, rivi.tuomari], [null, 41, 'Vieras Ville', null, true]);
+});

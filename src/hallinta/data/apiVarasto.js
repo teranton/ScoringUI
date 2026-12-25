@@ -69,7 +69,11 @@ function osallistuja(o, lahteet) {
 
 /** Aikataulun "HH:MM" ↔ näkymien "9.15" (taulukon ryhmäaikataulun muoto). */
 const naytonAika = (a) => (a ? String(a).slice(0, 5).replace(/^0(\d)/, '$1').replace(':', '.') : '');
-const apiAika = (a) => { const [h, m] = String(a || '').split(/[.:]/); return `${String(h).padStart(2, '0')}:${String(m || '00').padStart(2, '0')}`; };
+const apiAika = (a) => {
+  if (!a) return null; // rivi ilman aikaa (taulukosta tuotu) pysyy ilman aikaa
+  const [h, m] = String(a).split(/[.:]/);
+  return `${String(h).padStart(2, '0')}:${String(m || '00').padStart(2, '0')}`;
+};
 
 export function muunnaKisa(m) {
   const ilmoittautumiset = m.ilmoittautumiset || [];
@@ -91,17 +95,19 @@ export function muunnaKisa(m) {
   for (const o of osallistujat) if (o.peruttu) saapumiset[o.id] = { ...(saapumiset[o.id] || {}), peruttu: true };
   const layoutPaiva = new Map((m.layoutit || []).map((l) => [l.nro, l.paiva || 1]));
   // Compak linjan kierros ei ole tietokannassa: ampujan vuorot aikajärjestyksessä ovat kierrokset 1, 2, …
+  // Rivit pysyvät layoutin järjestyksessä (tauot ja vapaat numerot mukana), jotta tallennus säilyttää jonon.
   const vuorot = new Map();
-  const aikataulu = (m.aikataulu || []).filter((r) => !r.tauko)
+  const kierrokset = new Map();
+  (m.aikataulu || []).filter((r) => !r.tauko && r.osallistuja_id != null)
     .slice().sort((a, b) => (a.paiva || 1) - (b.paiva || 1) || String(a.aika).localeCompare(String(b.aika)) || a.jarjestys - b.jarjestys)
-    .map((r) => {
-      let kierros;
-      if (r.osallistuja_id != null) {
-        kierros = (vuorot.get(r.osallistuja_id) || 0) + 1;
-        vuorot.set(r.osallistuja_id, kierros);
-      }
-      return { r, kierros };
+    .forEach((r) => {
+      const kierros = (vuorot.get(r.osallistuja_id) || 0) + 1;
+      vuorot.set(r.osallistuja_id, kierros);
+      kierrokset.set(r, kierros);
     });
+  const aikataulu = (m.aikataulu || []).slice()
+    .sort((a, b) => (a.paiva || 1) - (b.paiva || 1) || (a.layout_nro ?? 0) - (b.layout_nro ?? 0) || a.jarjestys - b.jarjestys)
+    .map((r) => ({ r, kierros: kierrokset.get(r) }));
   return {
     rooli: ROOLI[m.rooli] || m.rooli,
     kilpailu: m.kilpailu,
@@ -114,12 +120,18 @@ export function muunnaKisa(m) {
     aikataulu: aikataulu.map(({ r, kierros }) => ({
       paiva: r.paiva || layoutPaiva.get(r.layout_nro) || 1, layoutNro: r.layout_nro, aika: naytonAika(r.aika),
       ryhma: r.ryhma ?? null, asema: r.aloitusasema ? String(r.aloitusasema) : '', osallistujaId: r.osallistuja_id ?? null, jarjestys: r.jarjestys,
-      ...(kierros ? { kierros } : {})
+      ...(kierros ? { kierros } : {}),
+      ...(r.tauko ? { tauko: true, teksti: r.teksti || 'TAUKO' } : {}),
+      ...(r.tuomari ? { tuomari: true } : {}),
+      ...(r.osallistuja_id == null && r.numero != null ? { numero: r.numero } : {}),
+      // Taulukosta tuotu rivi pelkällä nimellä (ei osallistujaa) säilyy tallennuksessa.
+      ...(r.osallistuja_id == null && !r.tauko && r.nimi ? { nimi: r.nimi } : {})
     })),
     ilmoittautumiset: ilmoittautumiset.filter((i) => i.lahde !== 'SUOMISPORT').map((i) => ({
       id: i.id, lahde: i.lahde, nimi: i.nimi, sarja: i.sarja || '', seura: i.seura || '', aika: i.luotu, siirretty: i.siirretty || '', varasija: !!i.varasija
     })),
     saapumiset,
+    finaali: (m.finaali || []).map(finaaliOttelu),
     jasenet: (m.jasenet || []).map((j) => ({ sahkoposti: j.sahkoposti, rooli: ROOLI[j.rooli] || j.rooli, kirjautunut: !!j.kirjautunut })),
     materiaalit: m.materiaalit || [],
     ranking: m.ranking || null,
@@ -138,19 +150,44 @@ function osallistujaApi(o) {
   return r;
 }
 
+function finaaliOttelu(o) {
+  return {
+    sarja: o.sarja || '', kierros: o.kierros || '', otteluNro: o.ottelu_nro,
+    siemenA: o.siemen_a ?? null, osallistujaA: o.osallistuja_a ?? null, nimiA: o.nimi_a || '', tulosA: o.tulos_a ?? null,
+    siemenB: o.siemen_b ?? null, osallistujaB: o.osallistuja_b ?? null, nimiB: o.nimi_b || '', tulosB: o.tulos_b ?? null,
+    voittaja: o.voittaja || '', ratko: o.ratko || ''
+  };
+}
+
+function finaaliApi(o, i) {
+  return {
+    sarja: o.sarja, kierros: o.kierros, ottelu_nro: o.otteluNro ?? i + 1,
+    siemen_a: o.siemenA ?? null, osallistuja_a: o.osallistujaA ?? null, nimi_a: o.nimiA || null, tulos_a: o.tulosA ?? null,
+    siemen_b: o.siemenB ?? null, osallistuja_b: o.osallistujaB ?? null, nimi_b: o.nimiB || null, tulos_b: o.tulosB ?? null,
+    voittaja: o.voittaja || null, ratko: o.ratko || null
+  };
+}
+
 function aikataulunRivit(paikat, osallistujat = []) {
   const henkilo = new Map(osallistujat.map((o) => [String(o.id), o]));
-  // Ryhmäaikataulu: rivi per ryhmän vuoro; Compak linja: rivi per ampujan vuoro. Järjestys juoksee layoutin sisällä.
+  // Ryhmäaikataulu: rivi per ryhmän vuoro; Compak linja: rivi per ampujan vuoro, tauko tai vapaa numero.
+  // Järjestys juoksee layoutin sisällä.
   const laskurit = new Map();
   return paikat.map((p) => {
     const avain = `${p.paiva || 1}:${p.layoutNro}`;
     const jarjestys = laskurit.get(avain) || 0;
     laskurit.set(avain, jarjestys + 1);
+    const o = p.osallistujaId != null ? henkilo.get(String(p.osallistujaId)) : null;
     return {
       paiva: p.paiva || 1, layout_nro: p.layoutNro, jarjestys, aika: apiAika(p.aika),
       ryhma: p.ryhma ?? null, aloitusasema: p.asema ? Number(p.asema) || null : null, osallistuja_id: p.osallistujaId ?? null,
-      // Julkinen Compak-aikataulu (tietokantaValilehdet) lukee numeron, nimen ja tuomarin riviltä.
-      ...(p.osallistujaId != null ? { numero: henkilo.get(String(p.osallistujaId))?.numero ?? null, nimi: henkilo.get(String(p.osallistujaId))?.nimi || '', tuomari: !!henkilo.get(String(p.osallistujaId))?.tuomari } : {})
+      // Julkinen Compak-aikataulu (tietokantaValilehdet) lukee numeron ja nimen riviltä; tuomari = aloitustuomari
+      // tällä rivillä (taulukon nimen perässä oleva U+200B), ei osallistujan tuomarikortti.
+      ...(p.osallistujaId != null ? { numero: o?.numero ?? null, nimi: o?.nimi || '' } : {}),
+      ...(p.osallistujaId == null && p.numero != null && !p.tauko ? { numero: p.numero } : {}),
+      ...(p.osallistujaId == null && p.nimi && !p.tauko ? { nimi: p.nimi } : {}),
+      ...(p.tauko ? { tauko: true, teksti: p.teksti || 'TAUKO' } : {}),
+      tuomari: !!p.tuomari
     };
   });
 }
@@ -492,6 +529,12 @@ export function luoApiVarasto() {
       const malli = await muisti(id);
       await pyynto('tallennaAikataulu', { runko: { id, rivit: aikataulunRivit(paikat, malli.osallistujat) } });
       return paikat;
+    },
+
+    // Korvaa sarjan ottelut (tyhjä lista poistaa sarjan kaavion). Palauttaa kaikkien sarjojen ottelut.
+    async tallennaFinaali(id, sarja, ottelut) {
+      await pyynto('tallennaFinaali', { runko: { id, sarjat: [sarja], ottelut: ottelut.map(finaaliApi) } });
+      return (await lataa(id)).finaali;
     },
 
     async siirraIlmoittautuneet(id, idt) {

@@ -40,7 +40,9 @@ const SKENAARIOT = [
     nappi: (s) => s.getByRole('button', { name: 'Taulukko' }),
     vaihdettu: (s) => s.locator('table').first().waitFor() },
   { nimi: 'radat-live', kuvaus: 'Käynnissä: Radat live (Compak, 6 rataa)', polku: '/#kisa-C1',
-    valmis: (s) => s.getByRole('button', { name: 'Radat live' }).waitFor(),
+    // Nappi näkyy ennen kuin oletusnäkymä (Tulokset) on hakenut laiskan palansa: odotetaan verkon hiljenemistä,
+    // muuten avauksen tavut vaihtelevat ajosta toiseen (148 / 168 kt) sen mukaan, ehtiikö pala mukaan.
+    valmis: async (s) => { await s.getByRole('button', { name: 'Radat live' }).waitFor(); await s.waitForLoadState('networkidle'); },
     nappi: (s) => s.getByRole('button', { name: 'Radat live' }),
     vaihdettu: (s) => s.getByText('Rata 1', { exact: false }).first().waitFor() },
   { nimi: 'paattynyt', kuvaus: 'Päättynyt: Tulokset (Sporting, 180 ampujaa)', polku: '/#kisa-P1',

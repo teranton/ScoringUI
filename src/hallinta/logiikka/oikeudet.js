@@ -18,6 +18,7 @@ const TOIMINNOT = {
   ryhmat: ['omistaja', 'toimisto'],
   aikataulu: ['omistaja', 'toimisto'],
   joukkueet: ['omistaja', 'toimisto'],
+  finaali: ['omistaja', 'toimisto'],
   saapuminen: ['omistaja', 'toimisto'],
   mobiili: ['omistaja', 'toimisto'],
   kiti: ['omistaja', 'toimisto'],

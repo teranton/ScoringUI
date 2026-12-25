@@ -168,9 +168,9 @@ function ilmoittautumiset(kisa) {
 
 function finaali(kisa) {
   if (!kisa.finaali.length) return null;
-  const rivit = [['SARJA', 'KIERROS', 'SIJA A', 'AMPUJA A', 'TULOS A', 'SIJA B', 'AMPUJA B', 'TULOS B', 'VOITTAJA']];
+  const rivit = [['SARJA', 'KIERROS', 'SIJA A', 'AMPUJA A', 'TULOS A', 'SIJA B', 'AMPUJA B', 'TULOS B', 'VOITTAJA', 'RATKO']];
   for (const o of kisa.finaali) {
-    rivit.push([o.sarja, o.kierros, tyhja(o.siemen_a), o.nimi_a || '', tyhja(o.tulos_a), tyhja(o.siemen_b), o.nimi_b || '', tyhja(o.tulos_b), o.voittaja || '']);
+    rivit.push([o.sarja, o.kierros, tyhja(o.siemen_a), o.nimi_a || '', tyhja(o.tulos_a), tyhja(o.siemen_b), o.nimi_b || '', tyhja(o.tulos_b), o.voittaja || '', o.ratko || '']);
   }
   return csv(rivit);
 }
