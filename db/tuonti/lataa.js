@@ -6,6 +6,7 @@ import { lueKisa } from '../../api/_lib/kisaMalli.js';
 import { laskeTulokset } from '../../src/tietokanta/tuloslaskenta.js';
 import { kisanValilehdet } from '../../api/_lib/tietokantaValilehdet.js';
 import { kokonaisluku, nimiAvain, siisti } from './taulukko.js';
+import { paivitaAmpujarekisteri } from '../../api/_lib/ampujarekisteri.js';
 
 export async function avaaYhteys(url) {
   const asiakas = new pg.Client({ connectionString: url });
@@ -290,6 +291,8 @@ export async function lataaKilpailu(asiakas, malli, { korvaa = false } = {}) {
     for (const m of r.mobiili) {
       await lisaa(asiakas, 'kirjaus_valilehti', { kilpailu_id: r.kilpailu.id, nimi: m.nimi, tab_id: m.tab_id, sarakkeita: m.sarakkeita, rivit: JSON.stringify(m.rivit) });
     }
+    // Uudelleen kirjoitetut osallistujat ilman Sportti-ID:tä takaisin ampujarekisterin henkilöihin.
+    await paivitaAmpujarekisteri(asiakas, { kilpailuIdt: [r.kilpailu.id] });
     await asiakas.query('commit');
   } catch (virhe) {
     await asiakas.query('rollback').catch(() => {});

@@ -120,6 +120,11 @@ timetables for competitions run on Google Sheets. Deployed on Vercel.
   Pääkäyttäjä hyväksyy järjestäjiä (`kayttaja.luontioikeus`, Järjestäjät-sivu), jotka luovat omia kisoja ja ovat niiden
   omistajia ilman oikeuksia muihin kisoihin. Omistajan kutsulinkki (`src/hallinta/logiikka/kutsu.js`) ei anna oikeuksia:
   jäsenyys on sähköpostilla, joten edelleen lähetetty linkki ei avaa kisaa muille.
+- Ampujarekisteri (`api/_lib/ampujarekisteri.js`, migraatio 009, `db/API.md`): `henkilo` on jokainen ampuja, myös ilman
+  Sportti-ID:tä; ID:ttömät osallistujat linkitetään nimen ja seuran mukaan (`osallistuja.henkilo_paatelty`) tallennuksessa,
+  tuonnissa ja pääkäyttäjän Päivitä rekisteri -napista. Päätelty ID ei mene kisan tietoihin eikä Kitiin. Hallinnan
+  Ampujat-sivu (`#/ampujat`, `nakymat/Ampujat.jsx`, toiminto `ampujahaku`) näyttää ampujan tulokset vuosittain: pääkäyttäjälle
+  kaikista kisoista, muille kisoista, joissa he ovat toimistossa tai omistajia.
 - Tulokset lasketaan koodissa (`src/tietokanta/tuloslaskenta.js`, master-pohjan kaavojen säännöt).
 - Julkinen puoli: `NEON_LUKU=1` → `api/rekisteri.js` ja `api/kisa.js` lukevat tietokannan kisat ja muodostavat välilehdet
   taulukon muodossa (`api/_lib/tietokantaValilehdet.js`), joten näkymät eivät muutu.
