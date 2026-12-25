@@ -128,7 +128,8 @@ timetables for competitions run on Google Sheets. Deployed on Vercel.
 - Uusi kisa vanhan pohjalta (Yleiskatsaus › Kopioi uudeksi kilpailuksi tai Uusi kilpailu › Pohja, `#/uusi/<kisa>`, toiminto
   `kopioiKisa`, `src/hallinta/logiikka/kisaKopio.js`): radat, asetukset ilman kisakohtaisia, valinnoilla materiaalit (ladatut
   tiedostot kopioina), kisan numerolappupohjat ja järjestäjät; ampujat, ja halutessa alkuperäiset tulokset, ratkot, joukkueet ja finaali (tasatilanteiden kokeiluun), vain testikilpailuun. Toimii myös taulukosta tuoduille.
-- Tulokset lasketaan koodissa (`src/tietokanta/tuloslaskenta.js`, master-pohjan kaavojen säännöt).
+- Tulokset lasketaan koodissa (`src/tietokanta/tuloslaskenta.js`, master-pohjan kaavojen säännöt); tasoituskiekot sarjan mukaan
+  asetuksella `TASOITUKSET` (`src/tietokanta/tasoitus.js`, vain tietokantakisat: layoutin tulos tasoituksineen enintään maksimi).
 - Julkinen puoli: `NEON_LUKU=1` → `api/rekisteri.js` ja `api/kisa.js` lukevat tietokannan kisat ja muodostavat välilehdet
   taulukon muodossa (`api/_lib/tietokantaValilehdet.js`), joten näkymät eivät muutu.
 - Järjestäjien hallinta: oma sivu `hallinta.html` (`src/hallinta/`), käännetään omana ajonaan (`vite.hallinta.config.js`,

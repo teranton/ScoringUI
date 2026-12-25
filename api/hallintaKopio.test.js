@@ -2,6 +2,7 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { TESTIKANTA, alustaTestikanta } from '../db/testit/testikanta.js';
 import { PNG, muistiBlob } from './_lib/materiaalitTesti.js';
+import { laskeTulokset } from '../src/tietokanta/tuloslaskenta.js';
 
 process.env.HALLINTA_SALAISUUS = 'testisalaisuus-joka-on-vahintaan-32-merkkia';
 process.env.HALLINTA_PAAKAYTTAJAT = 'tero@example.com';
@@ -152,4 +153,30 @@ test('hallinta: uusi kisa vanhan pohjalta (rakenne, asetukset, materiaalit, pohj
   // Ranking-kausi ei kopioidu tällä.
   const kausi = await kutsu('luoKisa', { evaste: tero, runko: { tyyppi: 'RANKING', nimi: 'Ranking 2026' } });
   assert.equal((await kutsu('kopioiKisa', { evaste: tero, runko: { lahde: kausi.body.id, nimi: 'R', alku: '2027-01-01' } })).statusCode, 409);
+});
+
+test('hallinta: tasoituskisan testikopio tuloksineen antaa samat tasoitetut tulokset', { skip: ohita && 'TEST_DATABASE_URL puuttuu' }, async () => {
+  const tero = await kirjaudu('tero@example.com');
+  const r = await kutsu('luoKisa', { evaste: tero, runko: { tyyppi: 'COMPAK', nimi: 'Kinkkukisa', alku: '2026-12-12', loppu: '2026-12-12',
+    asetukset: { KILPAILUNSTATUS: 'FINISHED', TASOITUKSET: 'M50 1 osuma, N50 4 osumaa' } } });
+  const vanha = r.body.id;
+  await kutsu('tallennaRakenne', { evaste: tero, runko: { id: vanha, layoutit: [{ nro: 1, nimi: 'Rata 1', paiva: 1 }, { nro: 2, nimi: 'Rata 2', paiva: 1 }],
+    asemat: [{ nro: 1, layout_nro: 1, maks: 25 }, { nro: 2, layout_nro: 2, maks: 25 }] } });
+  await kutsu('tallennaOsallistujat', { evaste: tero, runko: { id: vanha, rivit: [
+    { numero: 1, nimi: 'Uutela Jouni', sarja: 'M' }, { numero: 2, nimi: 'Himanka Satu', sarja: 'N50' }, { numero: 3, nimi: 'Niemelä Erno', sarja: 'M50' }] } });
+  const ennen = (await kutsu('kisa', { evaste: tero, kysely: { id: vanha } })).body;
+  const id = (n) => ennen.osallistujat.find((o) => o.numero === n).id;
+  const t = [[1, 20, 22], [2, 11, 23], [3, 9, 20]];
+  await kutsu('tallennaTulokset', { evaste: tero, runko: { id: vanha, muutokset: t.flatMap(([n, a, b]) => [
+    { osallistuja_id: id(n), asema_nro: 1, osumat: a }, { osallistuja_id: id(n), asema_nro: 2, osumat: b }]) } });
+  const kopio = await kutsu('kopioiKisa', { evaste: tero, runko: { lahde: vanha, nimi: 'Kinkkukisa testi', alku: '2027-06-01', testi: true, tulokset: true } });
+  assert.equal(kopio.statusCode, 200, JSON.stringify(kopio.body));
+  const tulokset = async (kisa) => laskeTulokset((await kutsu('kisa', { evaste: tero, kysely: { id: kisa } })).body).henkilot
+    .map((h) => [h.nimi, h.sija, h.tulos, h.osumat, h.tasoitus, h.asemat]);
+  const alkuperainen = await tulokset(vanha);
+  // Himanka: 11 + 4 = 15, 23 + 4 → 25 (katto); Niemelä 10 + 21.
+  assert.deepEqual(alkuperainen, [
+    ['Uutela Jouni', 1, 42, 42, 0, [20, 22]], ['Himanka Satu', 2, 40, 34, 6, [15, 25]], ['Niemelä Erno', 3, 31, 29, 2, [10, 21]]
+  ]);
+  assert.deepEqual(await tulokset(kopio.body.id), alkuperainen);
 });

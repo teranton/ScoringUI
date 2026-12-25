@@ -4,7 +4,8 @@ import { useMemo, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import { Button } from '../../components/ui/button';
 import { JOUKKUEEN_KOKO, joukkueenTulos, joukkueidenVirheet } from '../logiikka/joukkueet.js';
-import { yhteistulos } from '../logiikka/tulokset.js';
+import { tulosData } from '../logiikka/tulokset.js';
+import { laskeTulokset } from '../../tietokanta/tuloslaskenta.js';
 import { RistiriitaVirhe } from '../data/virheet.js';
 import { Kentta, Paneeli, Sivu, Viesti } from '../komponentit/Yhteiset.jsx';
 import { kenttaLuokka, thLuokka, tdLuokka, useToiminto } from '../komponentit/apu.js';
@@ -50,11 +51,8 @@ export default function Joukkueet({ varasto, kisa, setKisa }) {
   const mukana = kisa.osallistujat.filter((o) => !o.peruttu).sort((a, b) => a.nimi.localeCompare(b.nimi, 'fi'));
   const nimi = new Map(kisa.osallistujat.map((o) => [o.id, o]));
   const virheet = joukkueidenVirheet(kisa.joukkueet, kisa.osallistujat.filter((o) => !o.peruttu));
-  const yhteensa = useMemo(() => new Map(kisa.osallistujat.map((o) => {
-    const t = {};
-    kisa.asemat.forEach((a) => { const v = kisa.tulokset[`${o.id}:${a.nro}`]?.osumat; if (v !== undefined && v !== null) t[a.nro] = v; });
-    return [o.id, yhteistulos(t)];
-  })), [kisa]);
+  // Ampujien tulokset samasta laskennasta kuin julkiset joukkuetulokset (tasoitus mukana, asetus TASOITUKSET).
+  const yhteensa = useMemo(() => new Map(laskeTulokset(tulosData(kisa)).henkilot.map((r) => [r.id, r.tulos])), [kisa]);
   const jarjestetyt = kisa.joukkueet.slice().sort((a, b) => String(a.sarja || '').localeCompare(String(b.sarja || '')) || joukkueenTulos(b, yhteensa) - joukkueenTulos(a, yhteensa));
 
   const tallenna = (j) => aja(async () => {

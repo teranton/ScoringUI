@@ -17,6 +17,12 @@
 // - Järjestys: sarja nousevasti, tulos laskevasti, sarakesummat viimeisestä ensimmäiseen (countback),
 //   sitten joukkueiden alkuperäinen järjestys. Sija on juokseva numero sarjan sisällä (tasatulos ei jaa sijaa,
 //   koska countback ratkaisee). Jäsenet järjestetään oman tuloksensa mukaan laskevasti.
+//
+// Tasoitus (asetus TASOITUKSET, ./tasoitus.js; taulukoissa ei vielä ole): sarjan tasoitus lisätään jokaiseen layoutiin,
+// jolla ampujalla on tulos, enintään layoutin maksimiin. Kaikki yllä (TULOS, päivät, sijat, countback, joukkueet)
+// käyttää tasoitettuja arvoja; rivin osumat = tulos ilman tasoitusta, tasoitus = lisätyt osumat.
+
+import { TASOITUS_AVAIN, lisaaTasoitus, parsiTasoitukset, tasoitusSarjalle } from './tasoitus.js';
 
 const COUNTBACK_SARAKKEITA = 7;
 
@@ -49,6 +55,25 @@ function paivaSarakkeittain(asemat, layoutit) {
     paiva.set(Number(a.nro), p);
   }
   return paiva;
+}
+
+// Tasoituksen layoutit: sarakkeiden indeksit layouteittain ja sarakkeiden maksimit (null = ei tiedossa).
+// Asema ilman layoutia on oma layoutinsa vain, kun kisassa ei ole enempää asemia kuin layouteja (Compak, FITASC:
+// sarake = layout); muuten (vanha Sporting/ESP ilman layout_nro:a) layout ei ole tiedossa eikä sarake saa tasoitusta.
+function layoutRyhmat(sarakkeet, asemat, layoutit) {
+  const asemaNrolla = new Map((asemat || []).map((a) => [Number(a.nro), a]));
+  const sarakeLayoutina = sarakkeet.length <= Math.max(1, (layoutit || []).length);
+  const ryhmat = new Map();
+  sarakkeet.forEach((nro, i) => {
+    const layout = asemaNrolla.get(nro)?.layout_nro;
+    const tiedossa = layout !== null && layout !== undefined && layout !== '';
+    if (!tiedossa && !sarakeLayoutina) return;
+    const avain = tiedossa ? `l${Number(layout)}` : `a${nro}`;
+    if (!ryhmat.has(avain)) ryhmat.set(avain, []);
+    ryhmat.get(avain).push(i);
+  });
+  const maksimit = sarakkeet.map((nro) => luku(asemaNrolla.get(nro)?.maks));
+  return { ryhmat: [...ryhmat.values()], maksimit };
 }
 
 // Sija COUNTIFS-tapaan: 1 + niiden määrä, jotka ovat parempia tuloksessa, tai samassa tuloksessa parempia
@@ -84,10 +109,14 @@ export function laskeTulokset(data) {
   const sarakkeet = sarakeNumerot(data?.asemat);
   const paivat = paivaSarakkeittain(data?.asemat, data?.layoutit);
   const countback = sarakkeet.slice(-COUNTBACK_SARAKKEITA).reverse();
+  const tasoitukset = parsiTasoitukset(data?.kilpailu?.asetukset?.[TASOITUS_AVAIN]);
+  const { ryhmat, maksimit } = layoutRyhmat(sarakkeet, data?.asemat, data?.layoutit);
 
   const kaikki = (data?.osallistujat || []).map((o) => {
     const tulokset = o.tulokset || {};
-    const asemat = sarakkeet.map((nro) => luku(tulokset[nro]));
+    const osumat = sarakkeet.map((nro) => luku(tulokset[nro]));
+    const tasoitusLayoutille = tasoitusSarjalle(tasoitukset, o.sarja);
+    const { arvot: asemat, lisa } = lisaaTasoitus(osumat, ryhmat, maksimit, tasoitusLayoutille);
     const paivaSummat = {};
     sarakkeet.forEach((nro, i) => {
       const p = paivat.get(nro) || 1;
@@ -102,6 +131,9 @@ export function laskeTulokset(data) {
       seura: String(o.seura ?? '').trim(),
       tulostila: o.tulostila ? String(o.tulostila).trim() : '',
       asemat,
+      osumat: osumat.reduce((s, v) => s + (v ?? 0), 0),
+      tasoitus: lisa,
+      tasoitusLayoutille,
       tulos: asemat.reduce((s, v) => s + (v ?? 0), 0),
       paivat: paivaSummat,
       ratko1: nolla(o.ratko1),
@@ -154,5 +186,5 @@ export function laskeTulokset(data) {
     j.sija = n;
   }
 
-  return { sarakkeet, henkilot, sarjoittain, joukkueet };
+  return { sarakkeet, henkilot, sarjoittain, joukkueet, tasoitukset: tasoitukset.size > 0 };
 }

@@ -4,6 +4,8 @@
 // (utils/kisaAsetukset.js ym.) toimivat tietokannan asetuksilla sellaisinaan. Osiot ja järjestys kuten
 // KilpailuPohja.SPEKSIT_OSIOT tasoittain (TASOT). Rakenne (radat ja asemat) on omina riveinään, ei tässä.
 
+import { tasoitustenVirheet } from '../../tietokanta/tasoitus.js';
+
 const KYLLA_EI = ['TRUE', 'FALSE'];
 
 // Tasot kuten KISANSPEKSIT-katselmoinnin ehdotuksessa ("KISANSPEKSIT review and levels", joulukuu 2026):
@@ -85,6 +87,8 @@ export const ASETUSOSIOT = [
     taso: 3,
     nimi: 'Tulokset ja palkintojako',
     asetukset: [
+      { avain: 'TASOITUKSET', selite: 'Tasoituskiekot sarjoittain (per layout)', tyyppi: 'tasoitus',
+        ohje: 'Esim. SML: M50=1, M60=2, M70=4, N=2, S20=1, S17=2, S15=4, N50=4. Layoutin tulos tasoituksineen enintään layoutin maksimi. Tyhjä = ei tasoitusta.' },
       { avain: 'RATKO_PALKINTO_SIJA', selite: 'Ratkottavat sijat', tyyppi: 'luku', ohje: 'Tasatulokset ratkotaan tähän sijaan asti.' },
       { avain: 'OPEN_SARJA', selite: 'Yhteinen sarja', valinnat: ['', 'Y', 'OPEN', 'EI'],
         nimet: { '': 'Päätellään sarjoista', Y: 'Y (kaikki)', OPEN: 'Y (OPEN)', EI: 'Ei yhteistä' } },
@@ -144,6 +148,10 @@ export function tarkistaAsetus(avain, arvo) {
   if (k.tyyppi === 'kello' && !/^([01]?\d|2[0-3])[:.][0-5]\d$/.test(v)) return 'Kellonaika, esim. 09:00.';
   if (k.tyyppi === 'pvm' && !/^\d{4}-\d{2}-\d{2}$/.test(v)) return 'Päivämäärä.';
   if (k.tyyppi === 'aika' && Number.isNaN(Date.parse(v))) return 'Päivä ja kellonaika.';
+  if (k.tyyppi === 'tasoitus') {
+    const vaarat = tasoitustenVirheet(v);
+    if (vaarat.length) return `Sarja ja osumat, esim. M50=1. Ei luettu: ${vaarat.join(', ')}.`;
+  }
   return '';
 }
 

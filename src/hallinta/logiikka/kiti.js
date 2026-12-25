@@ -31,7 +31,7 @@ function jaaNimi(nimi) {
  * @returns {{ rivit: Array<Record<string,string|number>>, virheet: string[] }} virheet: puuttuvat Sportti-ID:t
  */
 export function kitiRivit(kisa) {
-  const { henkilot, sarjoittain, joukkueet, sarakkeet } = laskeTulokset(tulosData(kisa));
+  const { henkilot, sarjoittain, joukkueet, sarakkeet, tasoitukset } = laskeTulokset(tulosData(kisa));
   const vainPaivat = String(kisa.kilpailu.asetukset?.['Vain päivätulokset'] || '').toUpperCase() === 'TRUE';
   const osallistujat = new Map(kisa.osallistujat.map((o) => [o.id, o]));
   const paivat = [...new Set(kisa.layoutit.map((l) => l.paiva || 1))].sort((a, b) => a - b);
@@ -83,7 +83,8 @@ export function kitiRivit(kisa) {
     rivi.category = `${j.sarja || 'Y'}J`;
     rivit.push(rivi);
   }
-  return { rivit, virheet };
+  // tasoitukset: Kitiin menevät samat tasoitetut tulokset ja sijat kuin tulossivulle (näkymä kertoo siitä).
+  return { rivit, virheet, tasoitukset };
 }
 
 /**

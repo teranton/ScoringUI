@@ -82,6 +82,15 @@ luku, totuusarvo tai tekstilista.
 `asemat[]`, `ratko1`, `ratko2`; joukkueella `sija` (juokseva sarjan sisällä), `tulos`, `asemat[]`, `jasenet[]`.
 Säännöt ovat tiedoston alussa. Sama funktio muodostaa julkisen `Tulokset Y`:n ja `NEW_Joukkue`:n.
 
+Tasoitus (asetus `TASOITUKSET`, `src/tietokanta/tasoitus.js`; taulukoissa ei vielä ole): sarjan ilmaiset osumat per
+layout, esim. SML `M50=1, M60=2, M70=4, N=2, S20=1, S17=2, S15=4, N50=4`. Lisä tulee jokaiseen layoutiin, jolla ampujalla
+on tulos, enintään layoutin maksimiin (Compak 25; usean aseman layoutissa viimeisestä tuloksellisesta asemasta taaksepäin).
+Tallennetut tulokset ovat aina osumia; asemasarakkeet, päivät, `tulos`, sijat, countback, joukkueet, finaali, palkintolista,
+Kiti ja Excel-vienti käyttävät tasoitettuja arvoja. Henkilörivillä lisäksi `osumat` (ilman tasoitusta) ja `tasoitus`
+(lisätyt osumat); palautuksessa `tasoitukset: true`, kun asetus on käytössä. Asema ilman `layout_nro`:a saa tasoituksen vain, kun asemia
+ei ole enempää kuin layouteja; puuttuva aseman maksimi = layoutin katto 25. Ampujat-sivun haku (`ampujahaku`) näyttää
+osumat ilman tasoitusta, jotta kisoja voi verrata.
+
 ## Kirjautuminen
 
 1. Selain hakee Googlen ID-tokenin (Google Identity Services, `VITE_GOOGLE_CLIENT_ID`).

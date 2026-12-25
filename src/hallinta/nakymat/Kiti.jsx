@@ -101,7 +101,7 @@ function Tuomarikortit({ varasto, kisa, setKisa }) {
 }
 
 function TuloksetKitiin({ varasto, kisa, setKisa, istunto }) {
-  const { rivit, virheet } = useMemo(() => kitiRivit(kisa), [kisa]);
+  const { rivit, virheet, tasoitukset } = useMemo(() => kitiRivit(kisa), [kisa]);
   const sidottu = String(kisa.kilpailu.asetukset?.KITI_KILPAILU || '');
   const [kitiKilpailu, setKitiKilpailu] = useState(sidottu);
   const saaLahettaa = saa(kisa.rooli, 'kitiLahetys', { paakayttaja: istunto.paakayttaja });
@@ -143,6 +143,11 @@ function TuloksetKitiin({ varasto, kisa, setKisa, istunto }) {
         {rivit.length} riviä: {henkiloita} henkilötulosta (yhteistulokset sarjassa Y ja sarjojen tulokset) ja {rivit.length - henkiloita} joukkuetulosta.
         Osatulokset {String(kisa.kilpailu.asetukset?.['Vain päivätulokset'] || '').toUpperCase() === 'TRUE' ? 'päivittäin' : 'asemittain (enintään 8)'}.
       </p>
+      {tasoitukset ? (
+        <Viesti tyyppi="tieto" className="mb-3">
+          Tulokset ja sijat sisältävät tasoituskiekot (asetus Tasoituskiekot sarjoittain). Poista asetus, jos Kitiin pitää lähettää pelkät osumat.
+        </Viesti>
+      ) : null}
       {virheet.length ? (
         <Viesti tyyppi="varoitus" className="mb-3">
           <div>Kiti ei hyväksy näitä rivejä ennen kuin Sportti-ID lisätään (Osallistujat):</div>
