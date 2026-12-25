@@ -17,7 +17,8 @@ export function asemiaAmmuttu(tulokset) {
 /** Näkymien kisa (tulokset avaimella "osallistuja:asema") tulosmoduulin muotoon. */
 export function tulosData(kisa) {
   return {
-    asemat: kisa.asemat.map((a) => ({ nro: a.nro, layout_nro: a.layoutNro })),
+    kilpailu: kisa.kilpailu,
+    asemat: kisa.asemat.map((a) => ({ nro: a.nro, layout_nro: a.layoutNro, maks: a.maks })),
     layoutit: kisa.layoutit,
     osallistujat: kisa.osallistujat.map((o) => {
       const tulokset = {};

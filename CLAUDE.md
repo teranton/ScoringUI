@@ -125,7 +125,8 @@ timetables for competitions run on Google Sheets. Deployed on Vercel.
   tuonnissa ja pääkäyttäjän Päivitä rekisteri -napista. Päätelty ID ei mene kisan tietoihin eikä Kitiin. Hallinnan
   Ampujat-sivu (`#/ampujat`, `nakymat/Ampujat.jsx`, toiminto `ampujahaku`) näyttää ampujan tulokset vuosittain: pääkäyttäjälle
   kaikista kisoista, muille kisoista, joissa he ovat toimistossa tai omistajia.
-- Tulokset lasketaan koodissa (`src/tietokanta/tuloslaskenta.js`, master-pohjan kaavojen säännöt).
+- Tulokset lasketaan koodissa (`src/tietokanta/tuloslaskenta.js`, master-pohjan kaavojen säännöt); tasoituskiekot sarjan mukaan
+  asetuksella `TASOITUKSET` (`src/tietokanta/tasoitus.js`, vain tietokantakisat: layoutin tulos tasoituksineen enintään maksimi).
 - Julkinen puoli: `NEON_LUKU=1` → `api/rekisteri.js` ja `api/kisa.js` lukevat tietokannan kisat ja muodostavat välilehdet
   taulukon muodossa (`api/_lib/tietokantaValilehdet.js`), joten näkymät eivät muutu.
 - Järjestäjien hallinta: oma sivu `hallinta.html` (`src/hallinta/`), käännetään omana ajonaan (`vite.hallinta.config.js`,

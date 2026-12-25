@@ -110,24 +110,26 @@ function osallistujatLehti(kisa, oik) {
   return { nimi: 'Osallistujat', otsikot, rivit, leveydet };
 }
 
-function tulosRivit(rivit, sarakkeet, paivia, sarjaSija) {
+function tulosRivit(rivit, sarakkeet, paivia, sarjaSija, tasoitus) {
   return rivit.map((r) => [
     sarjaSija ? r.sarja : r.sija, sarjaSija ? r.sarjaSija : r.sarja,
     r.numero, r.nimi, r.seura,
     ...r.asemat,
     ...(paivia > 1 ? Array.from({ length: paivia }, (_, p) => r.paivat[p + 1] ?? 0) : []),
+    ...(tasoitus ? [r.osumat, r.tasoitus] : []),
     r.tulos, r.ratko1Arvo, r.ratko2Arvo, r.tulostila
   ]);
 }
 
 function tulosLehdet(kisa) {
-  const { sarakkeet, henkilot, sarjoittain, joukkueet } = laskeTulokset({ ...tulosData(kisa), kilpailu: kisa.kilpailu });
+  const { sarakkeet, henkilot, sarjoittain, joukkueet, tasoitukset } = laskeTulokset(tulosData(kisa));
   const paivia = Math.max(1, ...(kisa.layoutit || []).map((l) => Number(l.paiva) || 1));
   const paivat = paivia > 1 ? Array.from({ length: paivia }, (_, p) => `Päivä ${p + 1}`) : [];
-  const loppu = [...paivat, 'Tulos', 'Ratko1', 'Ratko2', 'Tulostila'];
+  // Tasoituskisassa asemasarakkeet ja tulos ovat tasoituksineen; osumat ja tasoitus omina sarakkeinaan.
+  const loppu = [...paivat, ...(tasoitukset ? ['Osumat', 'Tasoitus'] : []), 'Tulos', 'Ratko1', 'Ratko2', 'Tulostila'];
   const lehdet = [
-    { nimi: 'Tulokset', otsikot: ['Sija', 'Sarja', 'NRO', 'Nimi', 'Seura', ...sarakkeet.map(String), ...loppu], rivit: tulosRivit(henkilot, sarakkeet, paivia, false) },
-    { nimi: 'Tulokset sarjoittain', otsikot: ['Sarja', 'Sija', 'NRO', 'Nimi', 'Seura', ...sarakkeet.map(String), ...loppu], rivit: tulosRivit(sarjoittain, sarakkeet, paivia, true) }
+    { nimi: 'Tulokset', otsikot: ['Sija', 'Sarja', 'NRO', 'Nimi', 'Seura', ...sarakkeet.map(String), ...loppu], rivit: tulosRivit(henkilot, sarakkeet, paivia, false, tasoitukset) },
+    { nimi: 'Tulokset sarjoittain', otsikot: ['Sarja', 'Sija', 'NRO', 'Nimi', 'Seura', ...sarakkeet.map(String), ...loppu], rivit: tulosRivit(sarjoittain, sarakkeet, paivia, true, tasoitukset) }
   ];
   if (kisa.kilpailu.joukkuekisa || joukkueet.length) {
     const jasenia = Math.max(3, ...joukkueet.map((j) => j.jasenet.length));

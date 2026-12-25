@@ -85,6 +85,8 @@ export const ASETUSOSIOT = [
     taso: 3,
     nimi: 'Tulokset ja palkintojako',
     asetukset: [
+      { avain: 'TASOITUKSET', selite: 'Tasoituskiekot sarjoittain (per layout)',
+        ohje: 'Esim. SML: M50=1, M60=2, M70=4, N=2, S20=1, S17=2, S15=4, N50=4. Layoutin tulos tasoituksineen enintään layoutin maksimi. Tyhjä = ei tasoitusta.' },
       { avain: 'RATKO_PALKINTO_SIJA', selite: 'Ratkottavat sijat', tyyppi: 'luku', ohje: 'Tasatulokset ratkotaan tähän sijaan asti.' },
       { avain: 'OPEN_SARJA', selite: 'Yhteinen sarja', valinnat: ['', 'Y', 'OPEN', 'EI'],
         nimet: { '': 'Päätellään sarjoista', Y: 'Y (kaikki)', OPEN: 'Y (OPEN)', EI: 'Ei yhteistä' } },
