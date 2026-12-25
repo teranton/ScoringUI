@@ -220,3 +220,14 @@ test('aikataulun paikat käyttävät layoutien todellisia päivänumeroita', () 
   assert.ok(paikat.length > 0);
   assert.ok(paikat.every((p) => p.paiva === 2 && [1, 2].includes(p.layoutNro)));
 });
+
+test('ranking: liitetyt tulosrivit ja luonnos mallista', async () => {
+  const { jasennaLiitetyt, luonnosMallista } = await import('./ranking.js');
+  const rivit = jasennaLiitetyt('Nimi\tSarja\tSeura\tTulos\nTesti Ampuja\tY\tS1\t190\n\nKoe Ampuja;N;S2;95,5\nIlman Tulosta\tY\tS1\t', 'SM');
+  assert.deepEqual(rivit, [
+    { koodi: 'SM', nimi: 'Testi Ampuja', sarja: 'Y', seura: 'S1', tulos: '190' },
+    { koodi: 'SM', nimi: 'Koe Ampuja', sarja: 'N', seura: 'S2', tulos: '95.5' }
+  ]);
+  const l = luonnosMallista({ kisat: [{ koodi: 'SM', nimi: 'SM', sm_ryhma: true, kiekot: 200, viitetulos: null }], tulokset: [{ koodi: 'SM', nimi: 'A', sarja: null, tulos: 190 }] });
+  assert.deepEqual([l.kisat[0].kiekot, l.kisat[0].viitetulos, l.kisat[0].sm_ryhma, l.tulokset[0].tulos, l.tulokset[0].sarja], ['200', '', true, '190', '']);
+});

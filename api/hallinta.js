@@ -7,7 +7,7 @@ import dotenv from 'dotenv';
 dotenv.config();
 
 import { randomBytes } from 'node:crypto';
-import { asiakkaanKysyja, kysy, onkoTietokanta, transaktio } from './_lib/tietokanta.js';
+import { asiakkaanKysyja, kysy, onkoTietokanta, tietokanta, transaktio } from './_lib/tietokanta.js';
 import { etsiKisanId, lueKisa } from './_lib/kisaMalli.js';
 import {
   LAITTEET, RYHMAT, aikaTeksti, asetaPaperi, kirjausKoodit, kirjausKortit, kirjausTila, kirjaustapa, onNollattava, uusiTabId
@@ -16,6 +16,7 @@ import { POISTETUT_KIEKOT_CONFIG, PoistetutKiekot, korttiTab } from './_lib/pois
 import { LOKI_OTSIKKO } from './_lib/kirjausData.js';
 import { TuontiVirhe, tuoSlidesPohja } from './_lib/slidesTuonti.js';
 import { tarkistaPohja } from '../src/tulosteet/pohja.js';
+import { RANKING_LAHTEET, rankingLahde, tarkistaRankingSyote } from '../src/tietokanta/ranking.js';
 
 async function laitevalilehdet(kysyja, kilpailuId, { lukitse = false } = {}) {
   const rivit = await kysyja(`select nimi, rivit from kirjaus_valilehti where kilpailu_id = $1 and nimi = any($2::text[]) ${lukitse ? 'for update' : ''}`,
@@ -453,6 +454,12 @@ const kirjoitusToiminnot = {
           if (arvo === null) delete uudet[avain];
           else uudet[avain] = arvo;
         }
+        if ('RANKING_LAHDE' in uudet) {
+          const lahde = String(uudet.RANKING_LAHDE).toUpperCase();
+          if (!RANKING_LAHTEET.includes(lahde)) throw new Virhe(400, `RANKING_LAHDE: ${RANKING_LAHTEET.join(' tai ')}`);
+          if (lahde === 'TAULUKKO' && !vanha.sheet_id) throw new Virhe(400, 'RANKING_LAHDE: kaudella ei ole taulukkoa');
+          uudet.RANKING_LAHDE = lahde;
+        }
         aseta('asetukset', JSON.stringify(uudet));
       }
       if (kentat.length) await db.query(`update kilpailu set ${kentat.join(', ')} where id = $1`, [kilpailuId, ...arvot]);
@@ -736,6 +743,70 @@ const kirjoitusToiminnot = {
     return { ottelut: ottelut.length };
   },
 
+  // Kauden ranking (005_ranking.sql): kisat ja tulokset korvataan kokonaan. Vain tietokantakaudelle
+  // (RANKING_LAHDE = TIETOKANTA); taulukkokausi muokataan taulukossa ja päivitetään tuonnilla.
+  async tallennaRanking({ kayttaja, runko }) {
+    const { kilpailuId } = await vaadiRooli(kayttaja, runko.id, 'toimisto');
+    let syote;
+    try {
+      syote = tarkistaRankingSyote({ kisat: lista(runko.kisat, 'kisat'), tulokset: runko.tulokset ?? [] });
+    } catch (virhe) {
+      throw new Virhe(400, virhe.message);
+    }
+    return kisanTransaktio(kilpailuId, async (db) => {
+      const [k] = (await db.query('select tyyppi, sheet_id, asetukset from kilpailu where id = $1', [kilpailuId])).rows;
+      if (k.tyyppi !== 'RANKING') throw new Virhe(400, 'Kisa ei ole ranking');
+      if (rankingLahde(k) !== 'TIETOKANTA') throw new Virhe(409, 'Kauden lähde on taulukko: muokkaa taulukkoa tai vaihda lähteeksi tietokanta');
+      const vanhat = (await db.query('select count(*)::int as kisat, (select count(*)::int from ranking_tulos where kilpailu_id = $1) as tulokset from ranking_kisa where kilpailu_id = $1', [kilpailuId])).rows[0];
+      const muokkaaja = kayttaja.sahkoposti;
+      // Kisat poistetaan ensin (tulokset poistuvat kaskadina), sitten kirjoitetaan uudet.
+      await db.query('delete from ranking_kisa where kilpailu_id = $1', [kilpailuId]);
+      for (const kisa of syote.kisat) {
+        const sarakkeet = Object.keys(kisa);
+        await db.query(`insert into ranking_kisa (kilpailu_id, muokkaaja, ${sarakkeet.join(', ')})
+          values ($1, $2, ${sarakkeet.map((_, i) => `$${i + 3}`).join(', ')})`, [kilpailuId, muokkaaja, ...sarakkeet.map((c) => kisa[c])]);
+      }
+      for (let alku = 0; alku < syote.tulokset.length; alku += 500) {
+        const arvot = [kilpailuId, muokkaaja];
+        const paikat = syote.tulokset.slice(alku, alku + 500).map((t) => `($1, $2, ${[t.koodi, t.nimi, t.sarja, t.seura, t.tulos, t.rivi]
+          .map((x) => { arvot.push(x); return `$${arvot.length}`; }).join(', ')})`);
+        await db.query(`insert into ranking_tulos (kilpailu_id, muokkaaja, koodi, nimi, sarja, seura, tulos, rivi) values ${paikat.join(', ')}`, arvot);
+      }
+      await kirjaa(db, { kilpailuId, taulu: 'ranking', avain: { id: kilpailuId }, vanha: vanhat,
+        uusi: { kisat: syote.kisat.map((x) => x.koodi), tulokset: syote.tulokset.length }, kayttaja: kayttaja.sahkoposti });
+      return { kisat: syote.kisat.length, tulokset: syote.tulokset.length };
+    });
+  },
+
+  // Taulukkokauden päivitys heti (sama tuonti kuin ajastettu ajo, db/tuonti/ranking.js). Taulukkoa vain luetaan.
+  async paivitaRankingTaulukosta({ kayttaja, runko, haeRankingKuva }) {
+    const { kilpailuId } = await vaadiRooli(kayttaja, runko.id, 'toimisto');
+    const [k] = await kysy('select id, nimi, tyyppi, alku, loppu, paikka, piilotettu, sheet_id, asetukset from kilpailu where id = $1', [kilpailuId]);
+    if (k.tyyppi !== 'RANKING') throw new Virhe(400, 'Kisa ei ole ranking');
+    if (!k.sheet_id) throw new Virhe(400, 'Kaudella ei ole taulukkoa');
+    if (rankingLahde(k) !== 'TAULUKKO') throw new Virhe(409, 'Kauden lähde on tietokanta: taulukosta ei päivitetä');
+    const { jasennaRanking, tarkistaRanking, lataaRanking, vertaaRankingTietokantaan } = await import('../db/tuonti/ranking.js');
+    const kuva = await haeRankingKuva({
+      id: k.id, nimi: k.nimi, alku: k.alku, loppu: k.loppu, sheetId: k.sheet_id, piilotettu: k.piilotettu, tyyppi: 'RANKING', paikka: k.paikka
+    });
+    const malli = jasennaRanking(kuva);
+    const tarkistus = tarkistaRanking(malli);
+    const asiakas = await tietokanta().connect();
+    try {
+      await lataaRanking(asiakas, malli);
+      const vertailu = await vertaaRankingTietokantaan(asiakas, malli, kilpailuId);
+      await kirjaa(asiakas, { kilpailuId, taulu: 'ranking_tuonti', avain: { id: kilpailuId },
+        uusi: { kisat: malli.ranking.kisat.length, tulokset: malli.ranking.tulokset.length }, kayttaja: kayttaja.sahkoposti });
+      return {
+        kisat: malli.ranking.kisat.length, tulokset: malli.ranking.tulokset.length,
+        tasmaa: vertailu.tasmaa, ok: tarkistus.ok && vertailu.ok,
+        huomiot: [...tarkistus.huomiot, ...tarkistus.virheet, ...vertailu.virheet].map((x) => (typeof x === 'string' ? x : x.kuvaus)).slice(0, 20)
+      };
+    } finally {
+      asiakas.release();
+    }
+  },
+
   async tallennaMateriaalit({ kayttaja, runko }) {
     const { kilpailuId } = await vaadiRooli(kayttaja, runko.id, 'toimisto');
     const materiaalit = lista(runko.materiaalit, 'materiaalit').map((m, i) => {
@@ -961,6 +1032,12 @@ export function tarkistaAsetukset(asetukset, { salliNull = false } = {}) {
   return tulos;
 }
 
+// Rankingtaulukon tilannekuva lukutilillä (GOOGLE_CLIENT_EMAIL), kuten tuonnissa.
+async function haeRankingTaulukosta(rekisteri) {
+  const { haeTilannekuva, luoGooglePyynto } = await import('../db/tuonti/lue.js');
+  return haeTilannekuva(await luoGooglePyynto(), rekisteri);
+}
+
 // ---------- käsittelijä ----------
 
 function lahetaJson(res, status, body) {
@@ -977,7 +1054,7 @@ async function lueRunko(req) {
   return data ? JSON.parse(data) : {};
 }
 
-export function luoKasittelija({ tarkistaToken = tarkistaGoogleToken, tuoSlides = tuoSlidesPohja } = {}) {
+export function luoKasittelija({ tarkistaToken = tarkistaGoogleToken, tuoSlides = tuoSlidesPohja, haeRankingKuva = haeRankingTaulukosta } = {}) {
   return async function handler(req, res) {
     if (!onkoTietokanta()) return lahetaJson(res, 503, { error: 'Tietokantaa ei ole määritetty (DATABASE_URL)' });
     const toiminto = String(req.query?.toiminto || '');
@@ -1013,7 +1090,7 @@ export function luoKasittelija({ tarkistaToken = tarkistaGoogleToken, tuoSlides 
       if (!fn) throw new Virhe(404, 'Tuntematon toiminto');
       const kayttaja = await istunnonKayttaja(req);
       if (!kayttaja) throw new Virhe(401, 'Kirjaudu sisään');
-      return lahetaJson(res, 200, await fn({ req, res, kayttaja, runko, tuoSlides }));
+      return lahetaJson(res, 200, await fn({ req, res, kayttaja, runko, tuoSlides, haeRankingKuva }));
     } catch (virhe) {
       if (virhe instanceof Virhe) return lahetaJson(res, virhe.status, { error: virhe.message, ...virhe.lisat });
       if (virhe?.code === '23505') return lahetaJson(res, 409, { error: 'Arvo on jo käytössä', yksityiskohta: virhe.detail });

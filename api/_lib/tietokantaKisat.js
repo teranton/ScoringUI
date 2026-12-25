@@ -21,15 +21,19 @@ const TUNNUKSET_TTL_MS = 60 * 1000;
 const MAKS_VALIMUISTISSA = 50;
 
 let tunnukset = null;
+// Taulukkokauden rankingit (RANKING_LAHDE = TAULUKKO): julkinen sivu lukee taulukkoa, tietokannassa on sen kopio.
+let taulukostaLuettavat = new Set();
 let tunnuksetHaettu = 0;
 let tunnusHaku = null;
 const valimuisti = new Map();
 
 async function tietokannanTunnukset(nyt) {
   if (tunnukset && nyt - tunnuksetHaettu < TUNNUKSET_TTL_MS) return tunnukset;
-  tunnusHaku ||= kysy('select id, sheet_id from kilpailu')
+  tunnusHaku ||= kysy(`select id, sheet_id, tyyppi = 'RANKING' and sheet_id is not null
+      and coalesce(upper(asetukset->>'RANKING_LAHDE'), 'TAULUKKO') <> 'TIETOKANTA' as taulukosta from kilpailu`)
     .then((rivit) => {
       const kartta = new Map();
+      taulukostaLuettavat = new Set(rivit.filter((r) => r.taulukosta).map((r) => r.id));
       for (const r of rivit) {
         kartta.set(r.id, r.id);
         if (r.sheet_id) kartta.set(r.sheet_id, r.id);
@@ -54,7 +58,7 @@ export async function tietokannanKisaId(tunnus, { nyt = Date.now() } = {}) {
 // Palauttaa { kilpailu, csvByName, notFound, lahde } tai null, jos kisa ei ole tietokannassa.
 export async function tietokannanValilehdet(tunnus, nimet, { nyt = Date.now() } = {}) {
   const id = (await tietokannanTunnukset(nyt)).get(tunnus);
-  if (!id) return null;
+  if (!id || taulukostaLuettavat.has(id)) return null;
   const [versio] = await kysy('select versio from kilpailu where id = $1', [id]);
   if (!versio) return null;
   const avain = `${id}|${nimet.join('|')}`;

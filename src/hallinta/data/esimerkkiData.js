@@ -81,9 +81,34 @@ function rakennaKilpailu({ id, nimi, tyyppi, kiekot, alku, loppu, paikka, ampuji
   };
 }
 
+// Esimerkkikausi tietokantarankingista: neljä kisaa, kaksi SM-ryhmässä, keksityt ampujat ja tulokset.
+function rakennaRanking() {
+  const kisat = [
+    { koodi: 'SM', nimi: 'Compak SM', laji: 'Compak', taso: 'SM', sm_ryhma: true, kiekot: 200, paiva: '2027-07-03' },
+    { koodi: 'R1', nimi: 'Ranking 1', laji: 'Compak', taso: 'Ranking', sm_ryhma: false, kiekot: 100, paiva: '2027-05-15' },
+    { koodi: 'R2', nimi: 'Ranking 2', laji: 'Compak', taso: 'Ranking', sm_ryhma: false, kiekot: 100, paiva: '2027-06-12' },
+    { koodi: 'SMJ', nimi: 'Joukkue-SM', laji: 'Compak', taso: 'SM', sm_ryhma: true, kiekot: 100, paiva: '2027-08-21' }
+  ].map((k, i) => ({ ...k, jarjestys: i, viitetulos: null, paikka: null, jarjestaja: null }));
+  const tulokset = [];
+  for (let i = 0; i < 16; i++) {
+    const nimi = `${SUKUNIMET[(i * 5) % SUKUNIMET.length]} ${ETUNIMET[(i * 7) % ETUNIMET.length]}`;
+    kisat.forEach((k, j) => {
+      if ((i + j) % 4 === 3) return;
+      tulokset.push({ koodi: k.koodi, nimi, sarja: SARJAT[i % SARJAT.length], seura: SEURAT[i % SEURAT.length], tulos: k.kiekot - ((i * 3 + j * 5) % 17), rivi: tulokset.length + 1 });
+    });
+  }
+  return {
+    kilpailu: { id: 'esim-ranking', nimi: 'Esimerkkiranking 2027', tyyppi: 'RANKING', alku: '2027-04-01', loppu: '2027-09-30', paikka: '', piilotettu: false, versio: 1,
+      asetukset: { RANKING_LAHDE: 'TIETOKANTA', RANKING_SM_PAKOLLISET: '1', RANKING_MUUT: '2', RANKING_RATKAISEVA: 'SM' } },
+    layoutit: [], asemat: [], osallistujat: [], tulokset: {}, ratkot: {}, joukkueet: [], aikataulu: [], ilmoittautumiset: [], saapumiset: {}, jasenet: [], loki: [],
+    ranking: { kisat, tulokset }
+  };
+}
+
 export function esimerkkiKilpailut() {
   return [
     rakennaKilpailu({ id: 'esim-compak', nimi: 'Esimerkki Compak 2027', tyyppi: 'COMPAK', kiekot: 100, alku: '2027-05-15', loppu: '2027-05-15', paikka: 'Hyvinkää', ampujia: 30, tila: 'RUNNING', tuloksia: 2 }),
-    rakennaKilpailu({ id: 'esim-sporting', nimi: 'Esimerkki Sporting 2027', tyyppi: 'SPORTING', kiekot: 100, alku: '2027-06-12', loppu: '2027-06-13', paikka: 'Nokia', ampujia: 24, tila: 'UPCOMING', tuloksia: 0 })
+    rakennaKilpailu({ id: 'esim-sporting', nimi: 'Esimerkki Sporting 2027', tyyppi: 'SPORTING', kiekot: 100, alku: '2027-06-12', loppu: '2027-06-13', paikka: 'Nokia', ampujia: 24, tila: 'UPCOMING', tuloksia: 0 }),
+    rakennaRanking()
   ];
 }

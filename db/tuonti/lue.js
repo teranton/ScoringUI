@@ -80,6 +80,15 @@ export function valitseTuotavat(kisat, { tanaan = new Date().toISOString().slice
   });
 }
 
+// Ajastettu rankingin päivitys: rankingkaudet, jotka eivät ole päättyneet yli 30 päivää sitten (myös käynnissä olevat ja
+// tulevat). Lataus ohittaa kaudet, joiden lähde tietokannassa on TIETOKANTA.
+export function valitseRankingit(kisat, { tanaan = new Date().toISOString().slice(0, 10), paivia = 30 } = {}) {
+  const raja = new Date(`${tanaan}T00:00:00Z`);
+  raja.setUTCDate(raja.getUTCDate() - paivia);
+  const rajaPaiva = raja.toISOString().slice(0, 10);
+  return kisat.filter((k) => k.tyyppi === 'RANKING' && String(k.loppu || k.alku || '9999') >= rajaPaiva);
+}
+
 const alue = (nimi) => `'${String(nimi).replace(/'/g, "''")}'`;
 
 // pyynto(url) → JSON (google-auth-libraryn client.request tai testin korvike).

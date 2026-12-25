@@ -5,21 +5,25 @@
 //   node db/tuonti/aja.js tarkista                                        tilannekuvat → mallit + raportti
 //   node db/tuonti/aja.js lataa                                           mallit → DATABASE_URL, luetaan takaisin ja verrataan
 //   node db/tuonti/aja.js kaikki   [--kisa …] [--kaikki]                 kaikki kolme peräkkäin
+//   node db/tuonti/aja.js kaikki --rankingit                             käynnissä olevat ja juuri päättyneet rankingkaudet
+//                                                                        (ajastettu päivitys; tietokantakaudet ohitetaan)
 //
 // Valinnat: --hakemisto <polku> (oletus db/tuonti/data, gitignoressa: tilannekuvissa on nimiä), --raportti <tiedosto.md>.
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { haeRekisteri, haeTilannekuva, luoGooglePyynto, valitseTuotavat } from './lue.js';
+import { haeRekisteri, haeTilannekuva, luoGooglePyynto, valitseRankingit, valitseTuotavat } from './lue.js';
 import { jasennaKilpailu } from './jasenna.js';
 import { tarkistaMalli, vertaaTietokantaan, vertaaAikatauluun } from './tarkista.js';
 import { muodostaRaportti } from './raportti.js';
 import { jasennaRanking, tarkistaRanking } from './ranking.js';
 
 function valinnat(argv) {
-  const tulos = { komento: argv[0], hakemisto: 'db/tuonti/data', kisat: null, kaikki: false, raportti: null, korvaa: false };
+  const tulos = { komento: argv[0], hakemisto: 'db/tuonti/data', kisat: null, kaikki: false, raportti: null, korvaa: false, rankingit: false };
   for (let i = 1; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--kaikki') tulos.kaikki = true;
+    else if (a === '--rankingit') tulos.rankingit = true;
+    else if (a === '--korvaa') tulos.korvaa = true;
     else if (a === '--kisa') tulos.kisat = String(argv[++i] || '').split(',').map((s) => s.trim()).filter(Boolean);
     else if (a === '--hakemisto') tulos.hakemisto = argv[++i];
     else if (a === '--raportti') tulos.raportti = argv[++i];
@@ -37,7 +41,7 @@ async function lue(v) {
   }
   const pyynto = await luoGooglePyynto();
   const rekisteri = await haeRekisteri(pyynto);
-  const tuotavat = valitseTuotavat(rekisteri, { kaikki: v.kaikki, idt: v.kisat });
+  const tuotavat = v.rankingit ? valitseRankingit(rekisteri) : valitseTuotavat(rekisteri, { kaikki: v.kaikki, idt: v.kisat });
   await mkdir(v.hakemisto, { recursive: true });
   const epaonnistuneet = [];
   for (const kisa of tuotavat) {
@@ -85,6 +89,7 @@ async function lataa(v, tulokset) {
       try {
         if (t.malli.kilpailu.tyyppi === 'RANKING') {
           t.lataus = await lataaRanking(yhteys, t.malli, { korvaa: v.korvaa });
+          if (t.lataus.ohitettu) continue;
           t.kanta = await vertaaRankingTietokantaan(yhteys, t.malli, t.lataus.kilpailuId);
           continue;
         }
@@ -108,7 +113,7 @@ async function lataa(v, tulokset) {
 async function main() {
   const v = valinnat(process.argv.slice(2));
   if (!['lue', 'tarkista', 'lataa', 'kaikki'].includes(v.komento)) {
-    console.error('Käyttö: node db/tuonti/aja.js lue|tarkista|lataa|kaikki [--kisa id,id] [--kaikki] [--korvaa] [--hakemisto polku] [--raportti tiedosto]');
+    console.error('Käyttö: node db/tuonti/aja.js lue|tarkista|lataa|kaikki [--kisa id,id] [--kaikki] [--rankingit] [--korvaa] [--hakemisto polku] [--raportti tiedosto]');
     process.exit(2);
   }
   if (v.komento === 'lue' || v.komento === 'kaikki') await lue(v);

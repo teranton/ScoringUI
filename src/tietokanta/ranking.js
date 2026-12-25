@@ -107,3 +107,86 @@ export function rankingProsentti(x) {
   if (x === null || x === undefined || !Number.isFinite(x)) return '';
   return `${(Math.round(x * 10000 + 1e-9) / 100).toFixed(2)}%`;
 }
+
+// Kauden lähde (asetus RANKING_LAHDE): TAULUKKO = taulukko on muokkauspaikka, tietokanta on sen kopio (tuonti päivittää,
+// hallinta ei muokkaa, julkinen sivu lukee taulukkoa); TIETOKANTA = kisat ja tulokset muokataan hallinnassa.
+// Ilman asetusta kausi, jolla on taulukko, on taulukkokausi.
+export const RANKING_LAHTEET = ['TAULUKKO', 'TIETOKANTA'];
+
+export function rankingLahde(kilpailu = {}) {
+  const arvo = String(kilpailu.asetukset?.RANKING_LAHDE ?? '').trim().toUpperCase();
+  if (RANKING_LAHTEET.includes(arvo)) return arvo;
+  return kilpailu.sheet_id || kilpailu.sheetId ? 'TAULUKKO' : 'TIETOKANTA';
+}
+
+const KOODI = /^[A-Za-z0-9_-]{1,50}$/;
+const RANKING_KISAN_KENTAT = ['koodi', 'nimi', 'laji', 'taso', 'sm_ryhma', 'kiekot', 'paikka', 'jarjestaja', 'paiva', 'viitetulos',
+  'naiset_kasin', 'nuoret_kasin', 'ikamiehet_kasin'];
+
+function tekstiKentta(arvo, maks, nimi) {
+  if (arvo === null || arvo === undefined) return null;
+  const t = String(arvo).trim();
+  if (t.length > maks) throw new Error(`${nimi}: enintään ${maks} merkkiä`);
+  return t || null;
+}
+
+function lukuKentta(arvo, nimi, { kokonais = false, positiivinen = false } = {}) {
+  if (arvo === null || arvo === undefined || String(arvo).trim() === '') return null;
+  const n = Number(String(arvo).replace(',', '.'));
+  if (!Number.isFinite(n) || (kokonais && !Number.isInteger(n)) || n < 0 || (positiivinen && n <= 0)) {
+    throw new Error(`${nimi}: ${kokonais ? 'kokonaisluku' : 'luku'}${positiivinen ? ' > 0' : ''} (${arvo})`);
+  }
+  return n;
+}
+
+/**
+ * Hallinnan tallennus: kauden kisat ja tulokset tarkistettuina (taulujen ranking_kisa ja ranking_tulos sarakkeet).
+ * Heittää Errorin suomenkielisellä viestillä. Tulosrivit ilman nimeä ohitetaan, tyhjä tulos poistaa rivin.
+ */
+export function tarkistaRankingSyote({ kisat = [], tulokset = [] } = {}) {
+  if (!Array.isArray(kisat) || !Array.isArray(tulokset)) throw new Error('kisat ja tulokset: listat');
+  if (kisat.length > 100) throw new Error('kisat: enintään 100');
+  if (tulokset.length > 20000) throw new Error('tulokset: enintään 20000 riviä');
+  const koodit = new Set();
+  const puhtaatKisat = kisat.map((k, i) => {
+    const koodi = String(k?.koodi ?? '').trim();
+    if (!KOODI.test(koodi)) throw new Error(`kisa ${i + 1}: koodi (A-Z, 0-9, _ ja -, enintään 50 merkkiä)`);
+    if (koodit.has(koodi.toLowerCase())) throw new Error(`kisa ${koodi}: koodi on jo käytössä`);
+    koodit.add(koodi.toLowerCase());
+    const paiva = tekstiKentta(k.paiva, 10, `${koodi} päivä`);
+    if (paiva && !/^\d{4}-\d{2}-\d{2}$/.test(paiva)) throw new Error(`${koodi} päivä: muoto VVVV-KK-PP`);
+    return {
+      koodi,
+      nimi: tekstiKentta(k.nimi, 200, `${koodi} nimi`) || koodi,
+      laji: tekstiKentta(k.laji, 50, `${koodi} laji`),
+      taso: tekstiKentta(k.taso, 50, `${koodi} taso`),
+      sm_ryhma: k.sm_ryhma === true || k.sm_ryhma === 'true',
+      kiekot: lukuKentta(k.kiekot, `${koodi} kiekot`, { kokonais: true }),
+      paikka: tekstiKentta(k.paikka, 200, `${koodi} paikka`),
+      jarjestaja: tekstiKentta(k.jarjestaja, 200, `${koodi} järjestäjä`),
+      paiva,
+      viitetulos: lukuKentta(k.viitetulos, `${koodi} viitetulos`, { positiivinen: true }),
+      naiset_kasin: tekstiKentta(k.naiset_kasin, 200, `${koodi} naiset`),
+      nuoret_kasin: tekstiKentta(k.nuoret_kasin, 200, `${koodi} nuoret`),
+      ikamiehet_kasin: tekstiKentta(k.ikamiehet_kasin, 200, `${koodi} ikämiehet`),
+      jarjestys: i
+    };
+  });
+  const kisanKoodi = new Map(puhtaatKisat.map((k) => [k.koodi.toLowerCase(), k.koodi]));
+  const nahdyt = new Set();
+  const puhtaatTulokset = [];
+  for (const t of tulokset) {
+    const nimi = tekstiKentta(t?.nimi, 200, 'nimi');
+    const tulos = lukuKentta(t?.tulos, `${nimi || 'rivi'} tulos`, { positiivinen: true });
+    if (!nimi || tulos === null) continue;
+    const koodi = kisanKoodi.get(String(t.koodi ?? '').trim().toLowerCase());
+    if (!koodi) throw new Error(`${nimi}: kisaa ${t.koodi} ei ole kauden kisoissa`);
+    const avain = `${koodi}|${nimi.toLowerCase()}`;
+    if (nahdyt.has(avain)) throw new Error(`${koodi}: ${nimi} on kahdesti`);
+    nahdyt.add(avain);
+    puhtaatTulokset.push({ koodi, nimi, sarja: tekstiKentta(t.sarja, 50, `${nimi} sarja`), seura: tekstiKentta(t.seura, 200, `${nimi} seura`), tulos, rivi: puhtaatTulokset.length + 1 });
+  }
+  return { kisat: puhtaatKisat, tulokset: puhtaatTulokset };
+}
+
+export { RANKING_KISAN_KENTAT };

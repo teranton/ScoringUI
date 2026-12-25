@@ -63,9 +63,16 @@ results, other results, tie-break competition) go to `kilpailu.asetukset` as `RA
 model, and after the load from the database, parses it with ScoringUI's own `parsiRanking` and compares every row with the
 sheet's `RANKING_vvvv` in order: rank, class, club, total, number of results, status, each competition's points and
 whether it counts. Rows with an unknown code, no score or a repeated score are skipped and listed (the sheet ignores them too). The
-ranking's `KISANSPEKSIT` keys (e.g. `KILPAILUNSTATUS`) are kept in `asetukset`. A re-import refuses a ranking edited in the
-database (a `ranking_kisa` or `ranking_tulos` row whose `muokkaaja` isn't `tuonti`, or change log rows) unless `korvaa` is
-set, and never turns a non-ranking competition with the same id into a ranking.
+ranking's `KISANSPEKSIT` keys (e.g. `KILPAILUNSTATUS`) are kept in `asetukset`, and the import sets `RANKING_LAHDE` =
+`TAULUKKO`: the sheet stays the editor and each import replaces the database copy. A season switched to `TIETOKANTA` in the
+admin page is edited there and skipped by the import ("ohitettu" in the report) unless `korvaa` is set. A ranking imported
+before the source setting existed and then edited in the database (`muokkaaja` isn't `tuonti`, or change log rows) is
+refused without `korvaa`. A non-ranking competition with the same id is never turned into a ranking.
+
+Scheduled refresh: `tuonti.yml` runs hourly 7-23 Finnish time (`aja.js kaikki --rankingit`): every registry ranking whose
+last day is at most 30 days ago (running and upcoming seasons too) is read and loaded. GitHub runs schedules only from the
+default branch, so this starts once the workflow is on `main`; until then the admin page's "Päivitä taulukosta nyt" button
+(`paivitaRankingTaulukosta`) does the same import for one season.
 
 The report (`raportti.js`) has registry ids, tab names, counts and sheet row numbers only, never names, because it goes
 to the Actions log and to a PR comment. The process exits with 1 when any competition has a difference.
@@ -113,5 +120,5 @@ Parsing rules for all of them (`jasenna.js`):
 - Teams from `NEW_Joukkue`, the knockout final from `FINAALI` (ScoringUI's `parsiFinaalit`), mobile targets from
   `MOBIILI Rata N` / `MOBIILI Layout N` (ScoringUI's `lueMobiiliKortit`), timetables as `aikataulu_rivi` rows.
 
-Not imported: the season ranking sheet (`2026_R`, computed from the competitions), the permanent test competition
+Not imported: the permanent test competition
 (`TESTI`), payment and check-in data, and every other `Suomisport Import` column.
