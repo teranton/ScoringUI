@@ -28,6 +28,8 @@ import Saapuminen from './nakymat/Saapuminen.jsx';
 import Kayttajat from './nakymat/Kayttajat.jsx';
 import Muutosloki from './nakymat/Muutosloki.jsx';
 import Seurat from './nakymat/Seurat.jsx';
+import Jarjestajat from './nakymat/Jarjestajat.jsx';
+import KutsunVastaanotto from './nakymat/KutsunVastaanotto.jsx';
 import Mobiilikirjaus from './nakymat/Mobiilikirjaus.jsx';
 import Kiti from './nakymat/Kiti.jsx';
 import Materiaalit from './nakymat/Materiaalit.jsx';
@@ -143,9 +145,11 @@ export default function HallintaApp() {
       <div className="mx-auto max-w-7xl px-4 py-6">
         {virhe ? <Viesti tyyppi="virhe" className="mb-4">{virhe}</Viesti> : null}
         {istunto === undefined ? <Latautuu />
-          : !istunto ? <Kirjautuminen varasto={varasto} onKirjautunut={setIstunto} />
-            : r.sivu === 'uusi' ? <UusiKilpailu varasto={varasto} />
+          : !istunto ? <Kirjautuminen varasto={varasto} onKirjautunut={setIstunto} kutsu={r.sivu === 'kutsu' ? r : null} />
+            : r.sivu === 'kutsu' ? <KutsunVastaanotto istunto={istunto} kutsu={r} onUlos={ulos} />
+            : r.sivu === 'uusi' ? (istunto.saaLuoda ? <UusiKilpailu varasto={varasto} /> : <Viesti tyyppi="virhe">Kilpailun luonti vaatii pääkäyttäjän hyväksynnän.</Viesti>)
               : r.sivu === 'seurat' ? <Seurat varasto={varasto} istunto={istunto} />
+              : r.sivu === 'jarjestajat' ? <Jarjestajat varasto={varasto} istunto={istunto} />
               : r.sivu === 'kilpailu' ? <KilpailuTyotila key={r.kilpailuId} varasto={varasto} istunto={istunto} kilpailuId={r.kilpailuId} osio={r.osio} />
                 : <KilpailuLista varasto={varasto} istunto={istunto} />}
       </div>
