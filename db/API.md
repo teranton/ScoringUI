@@ -60,6 +60,13 @@ Kauden ranking (`tyyppi` = `RANKING`, `005_ranking.sql`: taulut `ranking_kisa` (
 Säännöt `kilpailu.asetuksissa`: `RANKING_SM_PAKOLLISET` (oletus 2), `RANKING_MUUT` (oletus 2), `RANKING_RATKAISEVA`
 (koodi). `laskeRanking` (`src/tietokanta/ranking.js`) laskee pisteet, mukaan lasketut tulokset, sijat ja tilan.
 
+Kauden lähde `RANKING_LAHDE` (`rankingLahde`; ilman asetusta `TAULUKKO`, jos kaudella on `sheet_id`, muuten `TIETOKANTA`):
+- `TAULUKKO`: rankingtaulukko on muokkauspaikka. Julkinen `/api/kisa` lukee taulukkoa suoraan (`tietokantaKisat.js` ohittaa
+  kauden), ja tietokannan kopio päivittyy tuonnista (ajastettu `tuonti.yml` tunnin välein, `aja.js --rankingit`) tai
+  hallinnan napista (`paivitaRankingTaulukosta`). `tallennaRanking` hylkää (409). Tuonti asettaa tämän arvon.
+- `TIETOKANTA`: kisat ja tulokset muokataan hallinnassa (`tallennaRanking`), tuonti ohittaa kauden (ilman `korvaa`-valintaa),
+  ja julkinen sivu lukee tietokantaa. Vaihto `tallennaKisa`-toiminnon asetuksilla; `TAULUKKO` vaatii `sheet_id`:n.
+
 Aikataulu: Compak-rataruudukossa rivi = ampujan vuoro (`layout_nro`, `aika`, `numero`, `nimi`, `tuomari`), vapaa numero
 (`numero` ilman `osallistuja_id`:tä ja nimeä; taulukosta tuotu rivi voi olla pelkkä `numero` + `nimi`, `aika` tyhjä) tai
 `tauko` + `teksti`. Hallinta tallentaa Compak-lomakkeen valinnat asetukseen `COMPAK_AIKATAULU_VALINNAT` (JSON-teksti). `tuomari` = aloitustuomari tällä rivillä (taulukon
@@ -123,6 +130,8 @@ Vastaus on aina JSON. Virhe: `{ error }` ja status 400 (arvo), 401 (ei kirjautun
 | `tallennaAikataulu` | POST | `{ id, paivat?: [1], rivit: [...] }` | korvaa annetut päivät (ilman `paivat`: koko aikataulun) |
 | `tallennaIlmoittautumiset` | POST | `{ id, rivit: [{ id?, lahde, nimi, … }], poista: [id] }` | `{ ilmoittautumiset, poistetut }`. Muutoksessa vain annetut kentät muuttuvat; uusi ilman `lahde`a = `MUU` |
 | `tallennaSaapuminen` | POST | `{ id, osallistuja_id, saapunut, maksutapa, summa, maksutapa2, summa2, ennen }` tai `{ id, osallistuja_id, poista: true }` | `{ saapuminen }` |
+| `tallennaRanking` | POST | `{ id, kisat: [{ koodi, nimi, laji, taso, sm_ryhma, kiekot, paikka, jarjestaja, paiva, viitetulos, naiset_kasin, nuoret_kasin, ikamiehet_kasin }], tulokset: [{ koodi, nimi, sarja, seura, tulos }] }` | toimisto; vain `RANKING_LAHDE` = `TIETOKANTA`; korvaa kauden kisat ja tulokset (järjestys = lähetysjärjestys, rivi ilman nimeä tai tulosta ohitetaan), `muokkaaja` = käyttäjä |
+| `paivitaRankingTaulukosta` | POST | `{ id }` | toimisto; vain `TAULUKKO`-kausi, jolla on taulukko: lukee taulukon heti ja korvaa kopion → `{ kisat, tulokset, tasmaa, ok, huomiot }` |
 | `tallennaFinaali` | POST | `{ id, sarjat?: ['Y'], ottelut: [{ sarja, kierros, ottelu_nro, siemen_a, siemen_b, osallistuja_a, osallistuja_b, nimi_a, nimi_b, tulos_a, tulos_b, voittaja, ratko }] }` | korvaa annetut sarjat (tai kaikki) |
 | `tallennaMateriaalit` | POST | `{ id, materiaalit: [{ tyyppi, nimi, url }], tunnetut?: [id] }` (toimisto) | `{ materiaalit }`: korvaa kaikki (järjestys = listan järjestys). `tunnetut` = rivit, jotka selain näki: muut (toisen järjestäjän sillä välin lataamat) säilyvät listan lopussa. `url` = https-osoite tai kisan oma ladattu tiedosto (`/api/logoProxy?materiaali=…`). Listalta poistettu ladattu tiedosto poistetaan Blobista (alle 2 min sitten ladattu vasta myöhemmin) |
 | `lataaMateriaali` | POST | `{ id, tyyppi: 'LOGO'\|'OHJE', nimi, tiedosto (base64) }` (toimisto) | `{ materiaalit }`: tallentaa tiedoston Vercel Blobiin ja lisää rivin listan loppuun. Tiedosto tunnistetaan sisällöstä: logo PNG, JPEG tai WebP enintään 2 Mt, ohje myös PDF enintään 3 Mt; SVG ja muut 415, liian suuri 413, ilman `BLOB_READ_WRITE_TOKEN`ia 503 |

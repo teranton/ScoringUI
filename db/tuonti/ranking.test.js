@@ -4,38 +4,9 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { TESTIKANTA, alustaTestikanta } from '../testit/testikanta.js';
 import { jasennaRanking, lataaRanking, parsiRankingKisat, parsiRankingTulokset, tarkistaRanking, vertaaRankingTietokantaan } from './ranking.js';
-import { valitseTuotavat } from './lue.js';
+import { valitseRankingit, valitseTuotavat } from './lue.js';
 
-const KISAT = [
-  ['Koodi', 'Kisa', 'Laji', 'Taso', 'SM-ryhmä (K)', 'Kiekkomäärä', 'Paikkakunta', 'Järjestäjä', 'Päivämäärä', 'Viitetulos käsin (valinn.)', 'Voittajatulos (laskettu)', 'Naiset käsin (valinn.)', '', '', '', 'ASETUKSET'],
-  ['A_SM', 'Compak SM', 'Compak', 'SM', 'K', '200', 'Paikka', 'Seura', '', '', '100', '', '', '', '', 'SM-ryhmästä pakollisina parhaat (kpl)', '1'],
-  ['R1', 'Ranking 1', 'Compak', 'Ranking', '', '200', '', '', '12.5.2026', '', '100', '3', '', '', '', 'Muista tuloksista (myös 3. SM) parhaat (kpl)', '1'],
-  ['EM', 'Compak EM', 'Compak', 'EM', '', '200', '', '', '', '200', '200', '', '', '', '', 'Tasatilanteen ratkaiseva kisa (koodi)', 'A_SM']
-];
-const TULOKSET = [
-  ['Kisa (koodi)', 'Nimi', 'Sarja', 'Seura', 'Tulos', 'Tarkistus'],
-  ['A_SM', 'Aaltonen Testi', 'Y', 'S1', '100', 'OK'],
-  ['A_SM', 'Bertta Koe', 'N', 'S2', '80', 'OK'],
-  ['R1', 'Aaltonen Testi', '', '', '90', 'OK'],
-  ['R1', 'Bertta Koe', '', '', '100', 'OK'],
-  ['EM', 'Bertta Koe', '', '', '150', 'OK'],
-  ['XX', 'Cecilia Tuntematon', 'Y', 'S3', '50', 'Tuntematon kisakoodi'],
-  ['R1', 'Aaltonen Testi', '', '', '95', 'Duplikaatti']
-];
-// Taulukon oma laskenta: Aaltonen 1.0 + 0.9 = 1.9; Bertta 0.8 + max(1.0, 0.75) = 1.8.
-const RANKING = [
-  ['RANKING 2026'],
-  ['Selite'],
-  ['', '', '', '', '', '', 'SM ★', 'Ranking', 'EM', '', 'rivi (auto)', 'tila (auto)', 'mukana (auto)'],
-  ['Sija', 'Nimi', 'Sarja', 'Seura', 'Yhteensä', 'Tuloksia', 'A_SM', 'R1', 'EM'],
-  ['1', 'Aaltonen Testi', 'Y', 'S1', '190.00%', '2', '100.00%', '90.00%', '', '', '1', '1', '1', '1', ''],
-  ['2', 'Bertta Koe', 'N', 'S2', '180.00%', '3', '80.00%', '100.00%', '75.00%', '', '2', '1', '1', '1', '0']
-];
-const kuva = (ranking = RANKING) => ({
-  rekisteri: { id: '2026_RT', nimi: 'Testiranking', alku: '2026-04-25', loppu: '2026-09-30', sheetId: 'ranking_testi_1234567890', tyyppi: 'RANKING' },
-  taulukko: { nimi: 'Ranking' },
-  valilehdet: { KISAT, TULOKSET, RANKING_2026: ranking }
-});
+import { KISAT, RANKING, TULOKSET, kuva } from './rankingTestiaineisto.js';
 
 test('KISAT: kisat järjestyksessä, SM-ryhmä, viitetulos ja asetukset selitteen oikealta puolelta', () => {
   const { kisat, asetukset, huomiot } = parsiRankingKisat(KISAT);
@@ -66,6 +37,16 @@ test('laskettu ranking vastaa taulukon RANKING-välilehteä; ero raportoidaan', 
   assert.equal(t2.ok, false);
   assert.match(t2.virheet[0].kuvaus, /yhteensa 181\.00% \/ 180\.00%/);
   assert.ok(!/Bertta/.test(t2.virheet[0].kuvaus));
+});
+
+test('ajastettu päivitys: käynnissä olevat, tulevat ja alle 30 päivää sitten päättyneet rankingit', () => {
+  const kisat = [
+    { id: 'VANHA', tyyppi: 'RANKING', alku: '2025-04-01', loppu: '2025-09-30' },
+    { id: 'JUURI', tyyppi: 'RANKING', alku: '2026-04-01', loppu: '2026-12-01' },
+    { id: 'NYT', tyyppi: 'RANKING', alku: '2026-04-01', loppu: '2027-01-31' },
+    { id: 'KISA', tyyppi: null, alku: '2026-12-20', loppu: '2026-12-21' }
+  ];
+  assert.deepEqual(valitseRankingit(kisat, { tanaan: '2026-12-25' }).map((k) => k.id), ['JUURI', 'NYT']);
 });
 
 test('rekisterin ranking tuodaan, testikisaa ei', () => {
@@ -100,16 +81,33 @@ test('lataus tietokantaan, julkiset välilehdet ja toisto', { skip: ohita }, asy
   assert.equal(k.tyyppi, 'RANKING');
   assert.equal(k.asetukset.RANKING_RATKAISEVA, 'A_SM');
 
-  // Toisto korvaa; tietokannassa muokattua tulosta ei korvata ilman korvaa-valintaa.
-  await lataaRanking(asiakas, malli);
-  const { rows: [n] } = await asiakas.query("select count(*)::int as n from ranking_tulos where kilpailu_id = '2026_RT'");
-  assert.equal(n.n, 5);
+  assert.equal(k.asetukset.RANKING_LAHDE, 'TAULUKKO');
+
+  // Taulukkokausi: toisto korvaa, myös tietokannassa muokatun rivin (taulukko on muokkauspaikka).
   await asiakas.query("update ranking_tulos set tulos = 99, muokkaaja = 'toimisto@example.invalid' where kilpailu_id = '2026_RT' and koodi = 'R1' and rivi = 4");
-  await assert.rejects(() => lataaRanking(asiakas, malli), /muokattu tietokannassa/);
+  await lataaRanking(asiakas, malli);
+  const { rows: [n] } = await asiakas.query("select count(*)::int as n, max(tulos) filter (where rivi = 4)::int as r4 from ranking_tulos where kilpailu_id = '2026_RT'");
+  assert.deepEqual([n.n, n.r4], [5, 90]);
+
+  // Tietokantakausi ohitetaan; korvaa-valinnalla taulukko voittaa ja kausi palaa taulukkokaudeksi.
+  await asiakas.query(`update kilpailu set asetukset = asetukset || '{"RANKING_LAHDE":"TIETOKANTA"}' where id = '2026_RT'`);
+  await asiakas.query("delete from ranking_tulos where kilpailu_id = '2026_RT' and rivi = 4");
+  const ohitettu = await lataaRanking(asiakas, malli);
+  assert.match(ohitettu.ohitettu, /tietokanta/);
+  assert.equal((await asiakas.query("select count(*)::int as n from ranking_tulos where kilpailu_id = '2026_RT'")).rows[0].n, 4);
   await lataaRanking(asiakas, malli, { korvaa: true });
+  assert.equal((await asiakas.query("select asetukset->>'RANKING_LAHDE' as l from kilpailu where id = '2026_RT'")).rows[0].l, 'TAULUKKO');
+
+  // Ennen lähdeasetusta tuotu kausi: tietokannassa muokattua ei korvata ilman korvaa-valintaa.
+  await asiakas.query("update kilpailu set asetukset = asetukset - 'RANKING_LAHDE' where id = '2026_RT'");
   await asiakas.query("update ranking_kisa set viitetulos = 210, muokkaaja = 'toimisto@example.invalid' where kilpailu_id = '2026_RT' and koodi = 'EM'");
   await assert.rejects(() => lataaRanking(asiakas, malli), /1 kisaa muokattu/);
   await lataaRanking(asiakas, malli, { korvaa: true });
+
+  // Osittainen luku (KISAT-välilehti puuttuu) ei tyhjennä kautta.
+  const osittainen = jasennaRanking({ ...kuva(), valilehdet: { TULOKSET: kuva().valilehdet.TULOKSET } });
+  await assert.rejects(() => lataaRanking(asiakas, osittainen), /yhtään kisaa/);
+  assert.equal((await asiakas.query("select count(*)::int as n from ranking_kisa where kilpailu_id = '2026_RT'")).rows[0].n, 3);
 
   // Tavallista kisaa samalla id:llä ei muuteta rankingiksi.
   await asiakas.query("insert into kilpailu (id, nimi, tyyppi) values ('2026_CX', 'Compak', 'COMPAK')");

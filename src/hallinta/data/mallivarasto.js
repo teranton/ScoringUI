@@ -8,6 +8,7 @@ import { RistiriitaVirhe, OikeusVirhe } from './virheet.js';
 import { saa } from '../logiikka/oikeudet.js';
 import { seuraLyhenteet } from '../logiikka/tuonti.js';
 import { koodiKohteet, poistetutArvoksi, poistetutListana } from '../logiikka/mobiili.js';
+import { rankingLahde, tarkistaRankingSyote } from '../../tietokanta/ranking.js';
 
 const AVAIN = 'tt-hallinta-malli-v1';
 
@@ -181,6 +182,34 @@ export function luoMallivarasto({ tallennus = selainTallennus(), viive = 0, nyt 
         kilpailu: { ...kilpailu, id, versio: 1 },
         layoutit, asemat, osallistujat: [], tulokset: {}, ratkot: {}, joukkueet: [], aikataulu: [],
         ilmoittautumiset: [], saapumiset: {}, jasenet: [{ sahkoposti: i.sahkoposti, rooli: 'omistaja' }], loki: []
+      };
+      kirjaa(tila.kilpailut[id], 'kilpailu', id, null, kilpailu);
+      return { id };
+    }),
+
+    // Kauden ranking kuten api/hallinta.js tallennaRanking: vain tietokantakausi, kisat ja tulokset korvataan.
+    tallennaRanking: (id, syote) => toimi(() => {
+      const k = kisa(id, 'asetukset');
+      if (k.kilpailu.tyyppi !== 'RANKING') throw new Error('Kisa ei ole ranking.');
+      if (rankingLahde(k.kilpailu) !== 'TIETOKANTA') throw new Error('Kauden lähde on taulukko.');
+      const uusi = tarkistaRankingSyote(syote);
+      kirjaa(k, 'ranking', id, k.ranking || null, uusi);
+      k.ranking = uusi;
+      const { loki, ...muut } = k;
+      return { ...muut, rooli: rooli(k) || 'omistaja', lokia: loki.length, seuraLyhenteet: seuraLyhenteet(tila.seurat || []) };
+    }),
+    paivitaRankingTaulukosta: async () => {
+      await odota();
+      throw new Error('Esimerkkitilassa taulukkoa ei lueta.');
+    },
+    luoRankingKausi: ({ kilpailu, kisat }) => toimi(() => {
+      const i = kayttaja();
+      if (!i.paakayttaja) throw new OikeusVirhe('Vain pääkäyttäjä luo kisoja.');
+      const id = uusiId('k');
+      tila.kilpailut[id] = {
+        kilpailu: { ...kilpailu, id, versio: 1 }, layoutit: [], asemat: [], osallistujat: [], tulokset: {}, ratkot: {}, joukkueet: [], aikataulu: [],
+        ilmoittautumiset: [], saapumiset: {}, jasenet: [{ sahkoposti: i.sahkoposti, rooli: 'omistaja' }], loki: [],
+        ranking: tarkistaRankingSyote({ kisat, tulokset: [] })
       };
       kirjaa(tila.kilpailut[id], 'kilpailu', id, null, kilpailu);
       return { id };

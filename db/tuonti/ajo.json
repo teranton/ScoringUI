@@ -3,7 +3,7 @@
   "kisat": [
     "2026_R"
   ],
-  "lataa": false,
-  "ajo": 9,
+  "lataa": true,
+  "ajo": 11,
   "korvaa": false
 }

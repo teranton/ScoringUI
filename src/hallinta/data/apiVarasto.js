@@ -134,6 +134,7 @@ export function muunnaKisa(m) {
     finaali: (m.finaali || []).map(finaaliOttelu),
     jasenet: (m.jasenet || []).map((j) => ({ sahkoposti: j.sahkoposti, rooli: ROOLI[j.rooli] || j.rooli, kirjautunut: !!j.kirjautunut })),
     materiaalit: m.materiaalit || [],
+    ranking: m.ranking || null,
     seuraLyhenteet: {},
     _ilmoittautumisetApi: ilmoittautumiset
   };
@@ -384,6 +385,21 @@ export function luoApiVarasto() {
     mobiiliKortit: (id) => mobiiliPyynto('kirjausKortit', { kysely: { id } }).then((d) => (d.kortit || []).map((k) => ({
       sarake: k.sarake, nro: k.nro, nimi: k.nimi || '', tulos: k.tulos, valmis: !!k.valmis, paivitetty: k.paivitetty || ''
     }))),
+
+    // ---------- kauden ranking ----------
+    async tallennaRanking(id, { kisat, tulokset }) {
+      await pyynto('tallennaRanking', { runko: { id, kisat, tulokset } });
+      return lataa(id);
+    },
+    async paivitaRankingTaulukosta(id) {
+      const tulos = await pyynto('paivitaRankingTaulukosta', { runko: { id } });
+      return { tulos, kisa: await lataa(id) };
+    },
+    async luoRankingKausi({ kilpailu, kisat }) {
+      // Kausi ja sen kisat yhdessä tapahtumassa: epäonnistunut luonti ei jätä tyhjää kautta.
+      const { id } = await pyynto('luoKisa', { runko: { ...kilpailu, ranking: { kisat, tulokset: [] } } });
+      return { id };
+    },
 
     // API ei tarkista kilpailun versiota; versio kulkee mukana, jos se lisätään.
     paivitaKilpailu: (id, muutos) => pyynto('tallennaKisa', { runko: { id, muutokset: muutos } }).then((d) => d.kilpailu),

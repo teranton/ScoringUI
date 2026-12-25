@@ -18,6 +18,7 @@ export function muodostaRaportti(tulokset, { luku = null } = {}) {
     const l = tarkistus.laskurit;
     let kantaTila = '–';
     if (lataus?.virhe) kantaTila = `virhe: ${lataus.virhe}`;
+    else if (lataus?.ohitettu) kantaTila = `ohitettu: ${lataus.ohitettu}`;
     else if (kanta) {
       const lisat = kanta.aikataulu ? `, aikataulu ${kanta.aikataulu.rivit}, mobiili ${kanta.aikataulu.mobiili}` : '';
       kantaTila = kanta.ok && kanta.ranking ? `ok (ranking ${kanta.tasmaa})` : kanta.ok ? `ok (${kanta.tasmaa}, ${kanta.sijaKentta === 'sarjaSija' ? 'sarjasijat' : 'sijat'} ${kanta.sijatTasmaa}${lisat})` : `${kanta.virheet.length} eroa`;

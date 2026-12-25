@@ -1,7 +1,7 @@
 // Rankingin laskenta (ranking-taulukon LASKENTA-kaavat). Keksityt nimet ja tulokset.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { laskeRanking, rankingAsetukset, rankingProsentti } from './ranking.js';
+import { laskeRanking, rankingAsetukset, rankingLahde, rankingProsentti, tarkistaRankingSyote } from './ranking.js';
 
 const kisat = [
   { koodi: 'A_SM', nimi: 'A SM', taso: 'SM', sm_ryhma: true, jarjestys: 1 },
@@ -86,4 +86,32 @@ test('asetusten oletukset ja prosenttimuoto', () => {
   assert.equal(rankingProsentti(3.9684), '396.84%');
   assert.equal(rankingProsentti(1), '100.00%');
   assert.equal(rankingProsentti(null), '');
+});
+
+test('kauden lähde: asetus, oletus taulukon mukaan', () => {
+  assert.equal(rankingLahde({ sheet_id: 'x', asetukset: {} }), 'TAULUKKO');
+  assert.equal(rankingLahde({ asetukset: {} }), 'TIETOKANTA');
+  assert.equal(rankingLahde({ sheet_id: 'x', asetukset: { RANKING_LAHDE: 'tietokanta' } }), 'TIETOKANTA');
+  assert.equal(rankingLahde({ asetukset: { RANKING_LAHDE: 'muu' } }), 'TIETOKANTA');
+});
+
+test('hallinnan syöte: tarkistus, tyhjät rivit pois, virheet suomeksi', () => {
+  const { kisat, tulokset } = tarkistaRankingSyote({
+    kisat: [{ koodi: ' A_SM ', nimi: 'SM', sm_ryhma: true, kiekot: '200', paiva: '2027-06-01', viitetulos: '' }, { koodi: 'R1' }],
+    tulokset: [
+      { koodi: 'a_sm', nimi: 'Testi Ampuja', sarja: 'Y', tulos: '190' },
+      { koodi: 'R1', nimi: '', tulos: '10' },
+      { koodi: 'R1', nimi: 'Testi Ampuja', tulos: '' },
+      { koodi: 'R1', nimi: 'Koe Ampuja', tulos: '95,5' }
+    ]
+  });
+  assert.deepEqual(kisat.map((k) => [k.koodi, k.sm_ryhma, k.kiekot, k.jarjestys, k.viitetulos]), [['A_SM', true, 200, 0, null], ['R1', false, null, 1, null]]);
+  assert.deepEqual(tulokset.map((t) => [t.koodi, t.nimi, t.tulos, t.rivi]), [['A_SM', 'Testi Ampuja', 190, 1], ['R1', 'Koe Ampuja', 95.5, 2]]);
+  assert.throws(() => tarkistaRankingSyote({ kisat: [{ koodi: 'A B' }] }), /koodi/);
+  assert.throws(() => tarkistaRankingSyote({ kisat: [{ koodi: 'A' }, { koodi: 'a' }] }), /jo käytössä/);
+  assert.throws(() => tarkistaRankingSyote({ kisat: [{ koodi: 'A' }], tulokset: [{ koodi: 'B', nimi: 'X', tulos: 1 }] }), /kisaa B/);
+  assert.throws(() => tarkistaRankingSyote({ kisat: [{ koodi: 'A' }], tulokset: [{ koodi: 'A', nimi: 'X', tulos: 1 }, { koodi: 'A', nimi: 'x', tulos: 2 }] }), /kahdesti/);
+  assert.throws(() => tarkistaRankingSyote({ kisat: [{ koodi: 'A', paiva: '1.6.2027' }] }), /VVVV-KK-PP/);
+  assert.throws(() => tarkistaRankingSyote({ kisat: [{ koodi: 'A', kiekot: 0 }] }), /kiekot/);
+  assert.throws(() => tarkistaRankingSyote({ kisat: [{ koodi: 'A', naiset_kasin: 'abc' }] }), /naiset/);
 });

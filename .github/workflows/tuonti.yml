@@ -9,6 +9,10 @@ on:
   push:
     branches: [neon, 'claude/**']
     paths: ['db/tuonti/ajo.json']
+  # Taulukkokausien rankingit (RANKING_LAHDE = TAULUKKO) tietokantaan tunnin välein klo 7–23 Suomen aikaa.
+  # GitHub ajaa ajastuksen vain oletushaarasta, joten tämä alkaa, kun tiedosto on mainissa.
+  schedule:
+    - cron: '17 4-21 * * *'
   workflow_dispatch:
     inputs:
       kisat:
@@ -49,7 +53,12 @@ jobs:
           SYOTE_KISAT: ${{ inputs.kisat }}
           SYOTE_LATAA: ${{ inputs.lataa }}
         run: |
-          if [ "$TAPAHTUMA" = "workflow_dispatch" ]; then
+          RANKINGIT=false
+          if [ "$TAPAHTUMA" = "schedule" ]; then
+            KISAT=""
+            LATAA=true
+            RANKINGIT=true
+          elif [ "$TAPAHTUMA" = "workflow_dispatch" ]; then
             KISAT="$SYOTE_KISAT"
             LATAA="$SYOTE_LATAA"
           else
@@ -57,6 +66,7 @@ jobs:
             LATAA="$(node -p "Boolean(require('./db/tuonti/ajo.json').lataa)")"
           fi
           KORVAA="$(node -p "Boolean(require('./db/tuonti/ajo.json').korvaa)")"
+          [ "$TAPAHTUMA" = "schedule" ] && KORVAA=false
           # Tunnukset menevät komentoriville: vain kirjaimet, numerot, _ - ja pilkku.
           if ! [[ "$KISAT" =~ ^[A-Za-z0-9_,-]*$ ]]; then
             echo "::error::kisat: sallittuja ovat A-Z, 0-9, _, - ja pilkku"
@@ -65,6 +75,7 @@ jobs:
           echo "kisat=$KISAT" >> "$GITHUB_OUTPUT"
           echo "lataa=$LATAA" >> "$GITHUB_OUTPUT"
           echo "korvaa=$KORVAA" >> "$GITHUB_OUTPUT"
+          echo "rankingit=$RANKINGIT" >> "$GITHUB_OUTPUT"
           if [ -z "$GOOGLE_CLIENT_EMAIL" ] || [ -z "$GOOGLE_PRIVATE_KEY" ]; then
             echo "::error::Repositorion salaisuudet GOOGLE_CLIENT_EMAIL ja GOOGLE_PRIVATE_KEY puuttuvat"
             exit 1
@@ -82,6 +93,7 @@ jobs:
           DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
           KISAT: ${{ steps.valinnat.outputs.kisat }}
           KORVAA: ${{ steps.valinnat.outputs.korvaa }}
+          RANKINGIT: ${{ steps.valinnat.outputs.rankingit }}
         run: |
           if [ -z "$DATABASE_URL" ]; then echo "::error::Salaisuus NEON_DATABASE_URL puuttuu"; exit 1; fi
           # Migraatiot ajaa vain neon-haara (kuten neon-migraatiot.yml); muualta vain tarkistetaan, että kanta on ajan tasalla,
@@ -92,7 +104,11 @@ jobs:
             node scripts/db/migroi.mjs --tarkista || { echo "::error::Kannassa on ajamattomia migraatioita: ne ajetaan neon-haarasta"; exit 1; }
           fi
           # Tietokannassa muokattua kisaa ei korvata, ellei ajo.json sano "korvaa": true.
-          node db/tuonti/aja.js kaikki ${KISAT:+--kisa "$KISAT"} $([ "$KORVAA" = "true" ] && echo --korvaa) --raportti raportti.md
+          if [ "$RANKINGIT" = "true" ]; then
+            node db/tuonti/aja.js kaikki --rankingit --raportti raportti.md
+          else
+            node db/tuonti/aja.js kaikki ${KISAT:+--kisa "$KISAT"} $([ "$KORVAA" = "true" ] && echo --korvaa) --raportti raportti.md
+          fi
       - name: Raportti
         if: always()
         env:

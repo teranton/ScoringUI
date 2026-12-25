@@ -113,6 +113,21 @@ test('tuntematon kisa ei löydy tietokannasta: jatketaan rekisterin tarkistuksee
   assert.notEqual(res.headers['x-scoringui-lahde'], 'tietokanta');
 });
 
+test('ranking: taulukkokausi luetaan taulukosta, tietokantakausi tietokannasta', { skip: ohita }, async () => {
+  const { tietokannanValilehdet } = await import('./_lib/tietokantaKisat.js');
+  await kanta.kysy(`insert into kilpailu (id, nimi, tyyppi, alku, sheet_id, asetukset) values
+    ('2026_RX', 'Ranking taulukossa', 'RANKING', '2026-04-01', 'ranking_taulukko_1234567890', '{"RANKING_LAHDE":"TAULUKKO"}'),
+    ('2026_RY', 'Ranking tuotu', 'RANKING', '2026-04-01', 'ranking_tuotu_123456789012', '{"RANKING_LAHDE":"TIETOKANTA"}'),
+    ('kranking_1234567890abcdef', 'Ranking 2027', 'RANKING', '2027-04-01', null, '{}')`);
+  await kanta.kysy(`insert into ranking_kisa (kilpailu_id, koodi, nimi, sm_ryhma, jarjestys) values ('kranking_1234567890abcdef', 'SM', 'SM', true, 0)`);
+  await kanta.kysy(`insert into ranking_tulos (kilpailu_id, koodi, nimi, tulos, rivi) values ('kranking_1234567890abcdef', 'SM', 'Testi Ampuja', 190, 1)`);
+  const myohemmin = Date.now() + 120_000;
+  assert.equal(await tietokannanValilehdet('ranking_taulukko_1234567890', ['RANKING_2026'], { nyt: myohemmin }), null);
+  assert.ok(await tietokannanValilehdet('ranking_tuotu_123456789012', ['RANKING_2026'], { nyt: myohemmin }));
+  const oma = await tietokannanValilehdet('kranking_1234567890abcdef', ['RANKING_2027'], { nyt: myohemmin });
+  assert.match(oma.csvByName.RANKING_2027, /Testi Ampuja/);
+});
+
 test('rekisteri: tietokannan kisa korvaa saman taulukon rivin', () => {
   const sheets = 'ID,Nimi,Alkaa,Päättyy,Taulukko\nvanha,Vanha kisa,1.6.2025,1.6.2025,vanha_sheet_12345678901234\nk1,Tuplana,1.6.2026,,' + SHEET;
   const rivit = parseCsvRows(yhdistaRekisterit(sheets, [

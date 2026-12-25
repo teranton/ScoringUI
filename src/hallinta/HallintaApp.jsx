@@ -32,10 +32,13 @@ import Jarjestajat from './nakymat/Jarjestajat.jsx';
 import KutsunVastaanotto from './nakymat/KutsunVastaanotto.jsx';
 import Mobiilikirjaus from './nakymat/Mobiilikirjaus.jsx';
 import Kiti from './nakymat/Kiti.jsx';
+import Ranking from './nakymat/Ranking.jsx';
 import Finaali from './nakymat/Finaali.jsx';
 import Materiaalit from './nakymat/Materiaalit.jsx';
 
+// Rankingkaudella (tyyppi RANKING) ei ole ratoja, osallistujia eikä aikataulua: vain osiot, joilla on ranking: true.
 const OSIOT = [
+  { avain: 'ranking', nimi: 'Ranking', Ikoni: Trophy, toiminto: 'asetukset', Nakyma: Ranking, ranking: true, vainRanking: true },
   { avain: 'yleiskatsaus', nimi: 'Yleiskatsaus', Ikoni: LayoutGrid, toiminto: 'nayta', Nakyma: Yleiskatsaus },
   { avain: 'asetukset', nimi: 'Asetukset', Ikoni: Cog, toiminto: 'asetukset', Nakyma: Asetukset },
   { avain: 'radat', nimi: 'Radat ja asemat', Ikoni: Target, toiminto: 'asetukset', Nakyma: Radat },
@@ -50,8 +53,8 @@ const OSIOT = [
   { avain: 'joukkueet', nimi: 'Joukkueet', Ikoni: Users, toiminto: 'joukkueet', Nakyma: Joukkueet },
   { avain: 'saapuminen', nimi: 'Saapuminen', Ikoni: UserCheck, toiminto: 'saapuminen', Nakyma: Saapuminen },
   { avain: 'kiti', nimi: 'Kiti', Ikoni: Send, toiminto: 'kiti', Nakyma: Kiti },
-  { avain: 'kayttajat', nimi: 'Käyttöoikeudet', Ikoni: ListChecks, toiminto: 'kayttajat', Nakyma: Kayttajat },
-  { avain: 'loki', nimi: 'Muutosloki', Ikoni: History, toiminto: 'nayta', Nakyma: Muutosloki }
+  { avain: 'kayttajat', nimi: 'Käyttöoikeudet', Ikoni: ListChecks, toiminto: 'kayttajat', Nakyma: Kayttajat, ranking: true },
+  { avain: 'loki', nimi: 'Muutosloki', Ikoni: History, toiminto: 'nayta', Nakyma: Muutosloki, ranking: true }
 ];
 
 /** Kilpailun kaikki tiedot kerralla; näkymät päivittävät paikallista kopiota tallennuksen jälkeen. */
@@ -75,7 +78,11 @@ function useKilpailu(varasto, id) {
 
 function KilpailuTyotila({ varasto, istunto, kilpailuId, osio }) {
   const { kisa, setKisa, lataa, virhe } = useKilpailu(varasto, kilpailuId);
-  const sallitut = useMemo(() => (kisa ? OSIOT.filter((o) => saa(kisa.rooli, o.toiminto, { paakayttaja: istunto.paakayttaja })) : []), [kisa, istunto]);
+  const sallitut = useMemo(() => {
+    if (!kisa) return [];
+    const ranking = kisa.kilpailu.tyyppi === 'RANKING';
+    return OSIOT.filter((o) => (ranking ? o.ranking : !o.vainRanking) && saa(kisa.rooli, o.toiminto, { paakayttaja: istunto.paakayttaja }));
+  }, [kisa, istunto]);
   if (virhe) return <Viesti tyyppi="virhe">{virhe}</Viesti>;
   if (!kisa) return <Latautuu />;
   const valittu = sallitut.find((o) => o.avain === osio) || sallitut[0];

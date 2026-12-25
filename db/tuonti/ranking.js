@@ -9,6 +9,7 @@ import { parsiRanking } from '../../src/utils/rankingTulokset.js';
 import { parseCsvRows } from '../../src/utils/csv.js';
 import { kisanValilehdet, rankingVuosi } from '../../api/_lib/tietokantaValilehdet.js';
 import { lueKisa } from '../../api/_lib/kisaMalli.js';
+import { rankingLahde } from '../../src/tietokanta/ranking.js';
 
 const MALLIN_VERSIO = 1;
 
@@ -218,8 +219,9 @@ export function tarkistaRanking(malli) {
   };
 }
 
-// Kirjoitus: kauden kilpailurivi päivitetään paikallaan, rankingin kisat ja tulokset korvataan. Tietokannassa muokattu
-// ranking (tulos, jonka muokkaaja ei ole tuonti, tai muutosloki) ohitetaan ilman korvaa-valintaa.
+// Kirjoitus: kauden kilpailurivi päivitetään paikallaan, rankingin kisat ja tulokset korvataan, ja kaudesta tulee
+// taulukkokausi (RANKING_LAHDE = TAULUKKO). Tietokantakausi (RANKING_LAHDE = TIETOKANTA) ohitetaan ilman korvaa-valintaa
+// ({ ohitettu }); ennen lähdeasetusta tuotu ja tietokannassa muokattu kausi (muokkaaja ei tuonti, tai muutosloki) on virhe.
 export async function lataaRanking(asiakas, malli, { korvaa = false } = {}) {
   const k = malli.kilpailu;
   if (!k.rekisteriId) throw new Error('Rekisterin id puuttuu');
@@ -234,18 +236,31 @@ export async function lataaRanking(asiakas, malli, { korvaa = false } = {}) {
     testi: false,
     joukkuekisa: false,
     sheet_id: malli.lahde.sheetId,
-    asetukset: JSON.stringify(k.asetukset || {})
+    // Tuotu kausi on taulukkokausi: taulukko on muokkauspaikka ja ajastettu tuonti päivittää kopion.
+    asetukset: JSON.stringify({ ...(k.asetukset || {}), RANKING_LAHDE: 'TAULUKKO' })
   };
   await asiakas.query('begin');
   try {
     const toinen = await asiakas.query('select id from kilpailu where sheet_id = $1 and id <> $2', [kilpailu.sheet_id, kilpailu.id]);
     if (toinen.rows[0]) throw new Error(`taulukko on jo kisalla ${toinen.rows[0].id}`);
+    // Rivi lukitaan: hallinnan tallennukset (tallennaKisa, tallennaRanking) lukitsevat saman rivin, joten lähteen vaihto
+    // ei voi jäädä tämän tuonnin alle.
+    const { rows: [nyky] } = await asiakas.query('select tyyppi, sheet_id, asetukset from kilpailu where id = $1 for update', [kilpailu.id]);
     // Sama id kisalla, joka ei ole ranking: ei muuteta rankingiksi (sen osallistujat ja tulokset jäisivät irralleen).
-    const olemassa = await asiakas.query('select tyyppi from kilpailu where id = $1', [kilpailu.id]);
-    if (olemassa.rows[0] && olemassa.rows[0].tyyppi !== 'RANKING') {
-      throw new Error(`id on tietokannassa kisalla, jonka tyyppi on ${olemassa.rows[0].tyyppi}: ei korvata rankingilla`);
+    if (nyky && nyky.tyyppi !== 'RANKING') {
+      throw new Error(`id on tietokannassa kisalla, jonka tyyppi on ${nyky.tyyppi}: ei korvata rankingilla`);
     }
-    if (!korvaa) {
+    // Kausi, jonka lähde on tietokanta, muokataan hallinnassa: tuonti ei koske siihen ilman korvaa-valintaa.
+    if (nyky && rankingLahde(nyky) === 'TIETOKANTA' && !korvaa) {
+      await asiakas.query('rollback');
+      return { kilpailuId: kilpailu.id, osallistujia: 0, tuloksia: 0, varoitukset: [], ohitettu: 'kauden lähde on tietokanta (RANKING_LAHDE)' };
+    }
+    // Osittainen luku (välilehti nimetty uudelleen, otsikkorivi muutettu) ei saa tyhjentää kautta.
+    if (!malli.ranking.kisat.length || !malli.lahde.paavalilehti) {
+      throw new Error(`taulukosta ei saatu ${malli.ranking.kisat.length ? 'TULOKSET-välilehteä' : 'yhtään kisaa (KISAT)'}: tietokannan kopiota ei korvata`);
+    }
+    // Ennen lähdeasetusta tuodun kauden muokkauksia ei korvata. Kun RANKING_LAHDE = TAULUKKO, taulukko on muokkauspaikka.
+    if (nyky && nyky.asetukset?.RANKING_LAHDE !== 'TAULUKKO' && !korvaa) {
       const { rows: [m] } = await asiakas.query(`select
           (select count(*)::int from ranking_tulos where kilpailu_id = $1 and muokkaaja <> 'tuonti') as tulokset,
           (select count(*)::int from ranking_kisa where kilpailu_id = $1 and muokkaaja <> 'tuonti') as kisat,
