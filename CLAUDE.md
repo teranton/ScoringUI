@@ -131,6 +131,11 @@ timetables for competitions run on Google Sheets. Deployed on Vercel.
   muuten `data/mallivarasto.js` (esimerkkikisat selaimen localStoragessa). ScoringLibistä siirretty logiikka on
   `logiikka/` (kilpailuTyypit = KilpailuPohja.suunnittele, arvonta = Distributor, aikataulu = ryhmaAikataulu, compakAikataulu = TimetableTauko.js (Compak aikataulu -lomake), tuonti =
   SuomiSport, mobiili = Mobiilikirjaus, kiti = Kiti.js): pidä samat säännöt, kunnes taulukkoversio poistuu.
+- Excel-vienti (Yleiskatsaus › Vienti, `komponentit/VientiNappi.jsx`): koko kisa .xlsx-tiedostona varaventtiiliksi
+  (`logiikka/vienti.js`: Kilpailu ja KISANSPEKSIT, Osallistujat pääsivun muodossa asemat 1..N ja TULOS-kaava, tulokset ja
+  joukkueet `laskeTulokset`-moduulista, aikataulu, radat; toimistolle ilmoittautumiset, saapuminen ja kassa, omistajalle
+  käyttöoikeudet). Tulossyöttö ei saa Sportti-ID:tä, huomioita eikä maksuja. Kirjoitin `logiikka/xlsx.js` ilman riippuvuuksia
+  (zip + deflate `CompressionStream`illa), ladataan vasta painettaessa.
 - Kiti (`api/_lib/kiti.js`, `api/hallinta.js` `kitiTuomarit` / `kitiLahetys`): tunnukset `KITI_USERNAME`, `KITI_PASSWORD`
   palvelimella. Tuomarikortit luetaan tuotannosta (`KITI_TUOMARIT_URL`), tulokset lähtevät oletuksena testipalveluun
   (`KITI_TULOKSET_URL`, oletus kiti-testi); tuotantoon lähettäminen on Teron päätös. Muita osoitteita ei hyväksytä.
