@@ -92,6 +92,15 @@ Säännöt ovat tiedoston alussa. Sama funktio muodostaa julkisen `Tulokset Y`:n
 
 Kaikki POST-pyynnöt: `Content-Type: application/json` ja otsake `X-Hallinta: 1` (muuten 403).
 
+## Ampujarekisteri
+
+`henkilo` on jokainen ampuja kisojen yli (migraatio 009), myös ilman Sportti-ID:tä. Osallistuja ilman Sportti-ID:tä
+linkitetään (`osallistuja.henkilo_paatelty`): `NIMI_SEURA` = sama nimi (sanajärjestys ohitetaan) ja seura (lyhenne = nimi)
+kuin yhdellä ID:llisellä henkilöllä, `NIMI` = ainoa ID:llinen henkilö tällä nimellä (seura eri), `REKISTERI` = ID:tön
+henkilö nimen ja seuran mukaan (`henkilo.avain`). Samannimiset ID:lliset: ei linkkiä. `tallennaOsallistujat` ja tuonti
+päivittävät oman kisansa, `paivitaAmpujarekisteri` kaikki. Päätelty Sportti-ID ei tule kisan malliin (`sportti_id`) eikä
+Kitiin, eikä tyhjä `sportti_id` tallennuksessa irrota päätettyä linkkiä.
+
 ## Roolit
 
 | Rooli | Saa |
@@ -100,7 +109,7 @@ Kaikki POST-pyynnöt: `Content-Type: application/json` ja otsake `X-Hallinta: 1`
 | toimisto | kaiken kisan tiedoissa |
 | omistaja | lisäksi `tallennaJasenet`, `kirjausNollaa` ja `poistaKisa` (vain testikisa) |
 | hyväksytty järjestäjä | `luoKisa` (luoja = omistaja). Ei mitään oikeutta muihin kisoihin; perutun luvan jälkeen omat kisat jäävät |
-| pääkäyttäjä | kaikki kisat, `luoKisa`, `tallennaSeurat`, `jarjestajat`, `tallennaJarjestaja` |
+| pääkäyttäjä | kaikki kisat, `luoKisa`, `tallennaSeurat`, `jarjestajat`, `tallennaJarjestaja`, `ampujarekisteri`, `paivitaAmpujarekisteri`, `ampujahaku` kaikista kisoista |
 
 Kutsu: Käyttöoikeudet-sivun linkki `hallinta.html#/kutsu/<kisa>/<sähköposti>` vain ohjaa kirjautumaan (Googlen
 `login_hint`) ja kertoo väärästä tilistä. Se ei anna oikeuksia: jäsenyys on `tallennaJasenet`-sähköpostilla, joten
@@ -118,6 +127,9 @@ Vastaus on aina JSON. Virhe: `{ error }` ja status 400 (arvo), 401 (ei kirjautun
 | `kisa` | GET | `id` | malli yllä |
 | `seurat` | GET | | `{ seurat: [{ id, nimi, lyhenne }] }` |
 | `loki` | GET | `id`, `ennen` (sivutus) | `{ loki: [{ id, taulu, avain, vanha, uusi, kayttaja, luotu }] }` (200 uusinta) |
+| `ampujahaku` | GET | `haku` (nimi tai Sportti-ID, vähintään 3 merkkiä) | `{ ampujat: [{ avain, henkilo_id, nimi, sportti_id, yhdistetty, seurat, tulokset: [{ osallistuja_id, kilpailu_id, kilpailu, alku, loppu, tyyppi, paikka, nimi, sarja, seura, tulos, maks, sija, sarjassa, tila, tulostila, paatelty }] }], rajattu }`: ampujan tulokset kisojen yli (ampujarekisterin henkilö; `yhdistetty` false = samannimiset, ryhmitelty nimen ja seuran mukaan). Pääkäyttäjä: kaikki kisat; muut: kisat, joissa toimisto tai omistaja (kirjuri 403). Testikisat ja rankingkaudet ohitetaan. `sija` = sija sarjassa tuloksen mukaan (tasatulos jaettu, ratkoja ei huomioida), `paatelty` = `osallistuja.henkilo_paatelty` |
+| `ampujarekisteri` | GET | (pääkäyttäjä) | `{ rekisteri: { osallistujia, varmat, NIMI_SEURA, NIMI, REKISTERI, epaselvat, uusiaHenkiloita, muuttuvia } }`: mitä `paivitaAmpujarekisteri` tekisi |
+| `paivitaAmpujarekisteri` | POST | `{}` (pääkäyttäjä) | `{ rekisteri }`: kaikkien kisojen osallistujat ilman Sportti-ID:tä henkilöihin (`api/_lib/ampujarekisteri.js`); muutoslokiin rivi taululle `henkilo` |
 | `jarjestajat` | GET | (pääkäyttäjä) | `{ jarjestajat: [{ sahkoposti, nimi, paakayttaja, luontioikeus, kirjautunut, omistaja }] }`: hyväksytyt järjestäjät ja pääkäyttäjät, `omistaja` = omistettujen kisojen määrä |
 | `tallennaJarjestaja` | POST | `{ sahkoposti, luontioikeus }` (pääkäyttäjä) | `{ jarjestaja }`: antaa tai perii luvan luoda kisoja; luo käyttäjärivin tarvittaessa |
 | `luoKisa` | POST | `{ nimi, tyyppi, alku, loppu, paikka, jarjestaja, piilotettu (oletus true), joukkuekisa, testi, asetukset, layoutit?, asemat? }` | `{ id }` (pääkäyttäjä tai hyväksytty järjestäjä; luoja = omistaja); rakenne samassa tapahtumassa kuin `tallennaRakenne` |

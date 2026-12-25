@@ -18,6 +18,8 @@ import { TuontiVirhe, tuoSlidesPohja } from './_lib/slidesTuonti.js';
 import { tarkistaPohja } from '../src/tulosteet/pohja.js';
 import { RANKING_LAHTEET, rankingLahde, tarkistaRankingSyote } from '../src/tietokanta/ranking.js';
 import { MATERIAALI_OSOITE, omaMateriaali } from '../src/utils/omatMateriaalit.js';
+import { paivitaAmpujarekisteri } from './_lib/ampujarekisteri.js';
+import { haeAmpujat } from './_lib/ampujahaku.js';
 import { MateriaaliVirhe, poistaKisanMateriaalit, siivoaMateriaalit, tallennaMateriaali, tarkistaTiedosto } from './_lib/materiaalit.js';
 
 const lueMateriaalit = (kilpailuId) => kysy(
@@ -238,9 +240,16 @@ function rankingSyote(runko) {
 
 // ---------- toiminnot ----------
 
+async function hakuKisat(kayttaja) {
+  if (kayttaja.paakayttaja) return null;
+  const rivit = await kysy(`select kilpailu_id from kilpailu_jasen where kayttaja_id = $1 and rooli in ('toimisto', 'omistaja')`, [kayttaja.id]);
+  if (!rivit.length) throw new Virhe(403, 'Ampujahaku vaatii toimiston tai omistajan oikeuden johonkin kisaan');
+  return rivit.map((r) => r.kilpailu_id);
+}
+
 async function kisanSporttiIdt(kilpailuId) {
   const rivit = await kysy(`select h.sportti_id from henkilo h join osallistuja o on o.henkilo_id = h.id
-    where o.kilpailu_id = $1 and h.sportti_id is not null`, [kilpailuId]);
+    where o.kilpailu_id = $1 and h.sportti_id is not null and o.henkilo_paatelty is null`, [kilpailuId]);
   return new Set(rivit.map((r) => String(r.sportti_id).trim()));
 }
 
@@ -264,6 +273,19 @@ const lukuToiminnot = {
         .map((r) => ({ ...r, paakayttaja: r.paakayttaja || ymparisto.includes(r.sahkoposti) }))
         .sort((a, b) => a.sahkoposti.localeCompare(b.sahkoposti))
     };
+  },
+
+  // Ampujan tulokset kisojen yli (Ampujat-sivu): pääkäyttäjä kaikista kisoista, muut kisoista, joissa he ovat
+  // toimistossa tai omistajia (Sportti-ID on toimiston tieto). Kirjurin kisat eivät ole mukana.
+  async ampujahaku({ kayttaja, kysely }) {
+    const kilpailuIdt = await hakuKisat(kayttaja);
+    return haeAmpujat(kysy, { haku: teksti(kysely.haku, 100), kilpailuIdt });
+  },
+
+  // Ampujarekisterin tila (pääkäyttäjä): mitä paivitaAmpujarekisteri tekisi, kirjoittamatta mitään.
+  async ampujarekisteri({ kayttaja }) {
+    if (!kayttaja.paakayttaja) throw new Virhe(403, 'Vain pääkäyttäjä päivittää ampujarekisterin');
+    return { rekisteri: await transaktio((db) => paivitaAmpujarekisteri(db, { esikatselu: true })) };
   },
 
   async kisat({ kayttaja }) {
@@ -338,6 +360,16 @@ const lukuToiminnot = {
 };
 
 const kirjoitusToiminnot = {
+  // Koko ampujarekisteri kerralla (pääkäyttäjä): kaikkien kisojen osallistujat ilman Sportti-ID:tä henkilöihin.
+  // Tallennus ja tuonti tekevät saman omalle kisalleen.
+  async paivitaAmpujarekisteri({ kayttaja }) {
+    if (!kayttaja.paakayttaja) throw new Virhe(403, 'Vain pääkäyttäjä päivittää ampujarekisterin');
+    const rekisteri = await transaktio((db) => paivitaAmpujarekisteri(db));
+    await kysy(`insert into muutosloki (kilpailu_id, taulu, avain, uusi, kayttaja) values (null, 'henkilo', '{}', $1, $2)`,
+      [JSON.stringify(rekisteri), kayttaja.sahkoposti]);
+    return { rekisteri };
+  },
+
   // Rata (Compak) tai ryhmä jatkuu paperilla / takaisin mobiiliin (ScoringLibin Rata tai ryhmä jatkuu paperilla…).
   async kirjausPaperi({ kayttaja, runko }) {
     const { kilpailuId } = await vaadiRooli(kayttaja, runko.id, 'toimisto');
@@ -600,6 +632,8 @@ const kirjoitusToiminnot = {
     return kisanTransaktio(kilpailuId, async (db) => {
       const tallennetut = [];
       const ristiriidat = [];
+      // Ampujarekisteri ajetaan vain, kun nimi, seura tai Sportti-ID voi muuttua (uusi rivi, muutos, Sportti-ID annettu).
+      let rekisteriin = false;
       // Poistot ensin, jotta uusi rivi voi saada poistetun numeron.
       // Ampujaa, jolla on tuloksia, ei poisteta vahingossa (tulokset poistuisivat mukana): pakota = true poistaa silti.
       if (poista.length && !totuus(runko.pakota)) {
@@ -626,6 +660,7 @@ const kirjoitusToiminnot = {
           const { rows: [uusi] } = await db.query(
             `update osallistuja set ${asetukset.join(', ')} where id = $1 returning *`, [r.id, ...sarakkeet.map((s) => arvot[s])]);
           if (sporttiId !== undefined) await asetaSporttiId(db, uusi, sporttiId);
+          if (sporttiId || uusi.nimi !== vanha.nimi || uusi.seura !== vanha.seura || (sporttiId !== undefined && vanha.henkilo_id && !vanha.henkilo_paatelty)) rekisteriin = true;
           await kirjaa(db, { kilpailuId, taulu: 'osallistuja', avain: { id: r.id }, vanha, uusi, kayttaja: kayttaja.sahkoposti });
           tallennetut.push(uusi);
         } else {
@@ -635,16 +670,24 @@ const kirjoitusToiminnot = {
             `insert into osallistuja (kilpailu_id, ${sarakkeet.join(', ')}) values ($1, ${sarakkeet.map((_, i) => `$${i + 2}`).join(', ')})
              returning *`, [kilpailuId, ...sarakkeet.map((s) => arvot[s])]);
           if (sporttiId) await asetaSporttiId(db, uusi, sporttiId);
+          rekisteriin = true;
           await kirjaa(db, { kilpailuId, taulu: 'osallistuja', avain: { id: uusi.id }, uusi, kayttaja: kayttaja.sahkoposti });
           tallennetut.push(uusi);
         }
       }
-      // Sportti-ID henkilöltä mukaan, jotta seuraava muutos ei irrota henkilöä.
-      const henkilot = [...new Set(tallennetut.map((o) => o.henkilo_id).filter(Boolean))];
-      const sportti = new Map(henkilot.length
-        ? (await db.query('select id, sportti_id from henkilo where id = any($1::bigint[])', [henkilot])).rows.map((h) => [String(h.id), h.sportti_id])
+      // Ampujarekisteri: tämän kisan osallistujat ilman Sportti-ID:tä linkitetään nimen ja seuran mukaan.
+      if (rekisteriin) await paivitaAmpujarekisteri(db, { kilpailuIdt: [kilpailuId] });
+      // Sportti-ID henkilöltä mukaan (vain varma linkki), jotta seuraava muutos ei irrota henkilöä.
+      const idt = tallennetut.map((o) => o.id);
+      const sportti = new Map(idt.length
+        ? (await db.query(`select o.id, o.henkilo_id, o.henkilo_paatelty, h.sportti_id from osallistuja o
+            left join henkilo h on h.id = o.henkilo_id where o.id = any($1::bigint[])`, [idt])).rows.map((r) => [String(r.id), r])
         : []);
-      for (const o of tallennetut) o.sportti_id = o.henkilo_id ? sportti.get(String(o.henkilo_id)) || null : null;
+      for (const o of tallennetut) {
+        const r = sportti.get(String(o.id));
+        Object.assign(o, { henkilo_id: r?.henkilo_id ?? null, henkilo_paatelty: r?.henkilo_paatelty ?? null });
+        o.sportti_id = r && !r.henkilo_paatelty ? r.sportti_id || null : null;
+      }
       return { osallistujat: tallennetut, ristiriidat, poistetut: poista };
     });
   },
@@ -1137,12 +1180,13 @@ function ilmoittautumisenArvot(r) {
 
 async function asetaSporttiId(db, osallistuja, sporttiId) {
   if (!sporttiId) {
-    await db.query('update osallistuja set henkilo_id = null where id = $1', [osallistuja.id]);
+    // Päätelty linkki (ampujarekisteri) ei näy kisan tiedoissa, joten tyhjä Sportti-ID ei irrota sitä.
+    await db.query('update osallistuja set henkilo_id = null where id = $1 and henkilo_paatelty is null', [osallistuja.id]);
     return;
   }
   const { rows: [h] } = await db.query(`insert into henkilo (sportti_id, nimi) values ($1, $2)
     on conflict (sportti_id) do update set nimi = excluded.nimi returning id`, [sporttiId, osallistuja.nimi]);
-  await db.query('update osallistuja set henkilo_id = $2 where id = $1', [osallistuja.id, h.id]);
+  await db.query('update osallistuja set henkilo_id = $2, henkilo_paatelty = null where id = $1', [osallistuja.id, h.id]);
 }
 
 // Asetukset: KISANSPEKSIT-avaimet, arvot tekstiä, lukuja, totuusarvoja tai tekstilistoja.

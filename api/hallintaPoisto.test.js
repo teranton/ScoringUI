@@ -94,3 +94,29 @@ test('hallinta: testikisan poisto (omistaja, vahvistus nimellä, ampujat ja tied
   assert.equal(loki.kayttaja, 'tero@example.com');
   assert.equal((await kutsu('kisa', { evaste: tero, kysely: { id: oikea } })).statusCode, 200);
 });
+
+test('hallinta: testiksi merkitty kisa pois ampujahausta, poisto vie rekisterin ID:ttömät ampujat', { skip: ohita && 'TEST_DATABASE_URL puuttuu' }, async () => {
+  const tero = await kirjaudu('tero@example.com');
+  const luo = async (nimi) => (await kutsu('luoKisa', { evaste: tero, runko: { nimi, tyyppi: 'COMPAK', alku: '2027-06-01' } })).body.id;
+  const oikea = await luo('Kesäkisa');
+  const kokeilu = await luo('Kokeilu');
+  assert.equal((await kutsu('tallennaOsallistujat', { evaste: tero, runko: { id: oikea, rivit: [{ numero: 1, nimi: 'Rekisteri Reijo', seura: 'OMAS', sarja: 'Y' }] } })).statusCode, 200);
+  assert.equal((await kutsu('tallennaOsallistujat', { evaste: tero, runko: { id: kokeilu, rivit: [
+    { numero: 1, nimi: 'Rekisteri Reijo', seura: 'OMAS', sarja: 'Y' }, { numero: 2, nimi: 'Kokeilu Kaisa', seura: 'SSG', sarja: 'N' }] } })).statusCode, 200);
+  const haku = async (sana) => (await kutsu('ampujahaku', { evaste: tero, kysely: { haku: sana } })).body.ampujat;
+  assert.equal((await haku('kaisa')).length, 1);
+  assert.equal((await haku('reijo'))[0].tulokset.length, 2);
+
+  // Testiksi merkintä: kisan osallistujat pois hausta heti.
+  assert.equal((await kutsu('tallennaKisa', { evaste: tero, runko: { id: kokeilu, muutokset: { testi: true } } })).statusCode, 200);
+  assert.deepEqual(await haku('kaisa'), []);
+  assert.equal((await haku('reijo'))[0].tulokset.length, 1);
+
+  // Poisto: vain tästä kisasta tullut rekisterin henkilö poistuu, toisessa kisassa oleva jää.
+  const poisto = await kutsu('poistaKisa', { evaste: tero, runko: { id: kokeilu, vahvistus: 'Kokeilu' } });
+  assert.equal(poisto.statusCode, 200, JSON.stringify(poisto.body));
+  assert.equal(poisto.body.ampujia, 1);
+  const nimet = (await kanta.kysy(`select nimi from henkilo where nimi in ('Rekisteri Reijo', 'Kokeilu Kaisa')`)).map((h) => h.nimi);
+  assert.deepEqual(nimet, ['Rekisteri Reijo']);
+  assert.equal((await haku('reijo'))[0].tulokset.length, 1);
+});

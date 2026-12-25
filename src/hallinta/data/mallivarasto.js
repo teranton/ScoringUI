@@ -9,6 +9,7 @@ import { saa } from '../logiikka/oikeudet.js';
 import { seuraLyhenteet } from '../logiikka/tuonti.js';
 import { koodiKohteet, poistetutArvoksi, poistetutListana } from '../logiikka/mobiili.js';
 import { rankingLahde, tarkistaRankingSyote } from '../../tietokanta/ranking.js';
+import { jasennaHaku, ryhmitteleAmpujat } from '../../tietokanta/ampujat.js';
 
 const AVAIN = 'tt-hallinta-malli-v1';
 
@@ -153,6 +154,41 @@ export function luoMallivarasto({ tallennus = selainTallennus(), viive = 0, nyt 
       }
       return tila.seurat.slice().sort((a, b) => a.nimi.localeCompare(b.nimi, 'fi'));
     }),
+
+    // Ampujahaku esikatselussa: Sportti-ID:n tai nimen ja seuran mukaan (tietokannassa ampujarekisteri), kisat joissa
+    // käyttäjä on toimistossa tai omistaja.
+    ampujahaku: (haku) => toimi(() => {
+      const h = jasennaHaku(haku);
+      if (!h) return { ampujat: [], rajattu: false };
+      const i = kayttaja();
+      const rivit = [];
+      for (const k of Object.values(tila.kilpailut)) {
+        if (!i.paakayttaja && !['omistaja', 'toimisto'].includes(rooli(k))) continue;
+        const summa = (o) => {
+          const osumat = k.asemat.map((a) => k.tulokset[`${o.id}:${a.nro}`]?.osumat).filter(Number.isInteger);
+          return osumat.length ? osumat.reduce((x, y) => x + y, 0) : null;
+        };
+        const mukana = k.osallistujat.filter((o) => !o.peruttu && !o.tulostila && summa(o) !== null);
+        for (const o of k.osallistujat) {
+          const nimi = String(o.nimi || '').toLowerCase();
+          if (h.sporttiId ? String(o.sporttiId || '') !== h.sporttiId : !h.sanat.every((s) => nimi.includes(s))) continue;
+          const tulos = summa(o);
+          const sarja = mukana.filter((x) => x.sarja === o.sarja);
+          const ok = mukana.includes(o);
+          rivit.push({ id: o.id, henkilo_id: o.sporttiId || null, sportti_id: o.sporttiId || null, henkilo_nimi: o.nimi, nimi: o.nimi,
+            sarja: o.sarja, seura: o.seura, tila: o.peruttu ? 'PERUTTU' : 'MUKANA', tulostila: o.tulostila || null, tulos,
+            sija: ok ? sarja.filter((x) => summa(x) > tulos).length + 1 : null, sarjassa: sarja.length,
+            kilpailu_id: k.kilpailu.id, kilpailu: k.kilpailu.nimi, alku: k.kilpailu.alku, loppu: k.kilpailu.loppu,
+            tyyppi: k.kilpailu.tyyppi, paikka: k.kilpailu.paikka, maks: k.asemat.reduce((x, a) => x + (a.maks || 0), 0) });
+        }
+      }
+      return { ampujat: ryhmitteleAmpujat(rivit), rajattu: false };
+    }),
+    ampujarekisteri: () => toimi(() => {
+      if (!kayttaja().paakayttaja) throw new OikeusVirhe('Vain pääkäyttäjä päivittää ampujarekisterin.');
+      return { osallistujia: 0, varmat: 0, NIMI_SEURA: 0, NIMI: 0, REKISTERI: 0, epaselvat: 0, uusiaHenkiloita: 0, muuttuvia: 0 };
+    }),
+    paivitaAmpujarekisteri: () => toimi(() => ({ osallistujia: 0, varmat: 0, NIMI_SEURA: 0, NIMI: 0, REKISTERI: 0, epaselvat: 0, uusiaHenkiloita: 0, muuttuvia: 0 })),
 
     // Pääkäyttäjän hyväksymät järjestäjät (luontioikeus), kuten tietokannan kayttaja.luontioikeus.
     jarjestajat: () => toimi(() => {
