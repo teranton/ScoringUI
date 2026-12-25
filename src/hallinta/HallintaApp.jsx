@@ -4,7 +4,7 @@
 // käyttöoikeudet). Tiedot tulevat tietovarastosta (data/varasto.js): tietokannan API tai malli selaimessa.
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  CalendarDays, ClipboardList, Smartphone, Send, Cog, Contact, History, ImageIcon, LayoutGrid, ListChecks, LogOut, Medal, Shuffle, Target, Trophy, UserCheck, Users
+  CalendarDays, ClipboardList, Swords, Smartphone, Send, Cog, Contact, History, ImageIcon, LayoutGrid, ListChecks, LogOut, Medal, Shuffle, Target, Trophy, UserCheck, Users
 } from 'lucide-react';
 import { haeVarasto } from './data/varasto.js';
 import { useReitti, reitti } from './reititys.js';
@@ -32,6 +32,7 @@ import Jarjestajat from './nakymat/Jarjestajat.jsx';
 import KutsunVastaanotto from './nakymat/KutsunVastaanotto.jsx';
 import Mobiilikirjaus from './nakymat/Mobiilikirjaus.jsx';
 import Kiti from './nakymat/Kiti.jsx';
+import Finaali from './nakymat/Finaali.jsx';
 import Materiaalit from './nakymat/Materiaalit.jsx';
 
 const OSIOT = [
@@ -45,6 +46,7 @@ const OSIOT = [
   { avain: 'tulokset', nimi: 'Tulossyöttö', Ikoni: ClipboardList, toiminto: 'tulokset', Nakyma: Tulossyotto },
   { avain: 'mobiili', nimi: 'Mobiilikirjaus', Ikoni: Smartphone, toiminto: 'mobiili', Nakyma: Mobiilikirjaus },
   { avain: 'ratkot', nimi: 'Ratkot ja sijat', Ikoni: Medal, toiminto: 'ratkot', Nakyma: Ratkot },
+  { avain: 'finaali', nimi: 'Finaali', Ikoni: Swords, toiminto: 'finaali', Nakyma: Finaali },
   { avain: 'joukkueet', nimi: 'Joukkueet', Ikoni: Users, toiminto: 'joukkueet', Nakyma: Joukkueet },
   { avain: 'saapuminen', nimi: 'Saapuminen', Ikoni: UserCheck, toiminto: 'saapuminen', Nakyma: Saapuminen },
   { avain: 'kiti', nimi: 'Kiti', Ikoni: Send, toiminto: 'kiti', Nakyma: Kiti },

@@ -2,7 +2,7 @@
 // Aikataulun laskenta. Ryhmäaikataulu (Sporting, FITASC, ESP ja Compak ryhmittäin) on ScoringLibin
 // KilpailuPohja.ryhmaAikataulu sellaisenaan: jokainen ryhmä ampuu päivän jokaisen layoutin kerran, ryhmät jaetaan
 // päivän layoutien määrän verran lohkoihin ja lohkot kiertävät layoutit istunnoittain. Tulos on rivejä
-// (aikataulu_paikka) eikä välilehti. Compak linjana (INLINE) on yksinkertaistettu kierto (ks. compakLinja).
+// (aikataulu_paikka) eikä välilehti. Compak linjana (INLINE): compakAikataulu.js.
 
 export function aikaMinuuteiksi(v) {
   const m = String(v || '').trim().match(/^(\d{1,2})[:.](\d{2})/);
@@ -111,33 +111,5 @@ export function aikataulunPaikat(aikataulu, layoutit) {
       });
     });
   });
-  return paikat;
-}
-
-/**
- * Compak linjana: ampujat numerojärjestyksessä linjoihin, linja = layoutien määrä lohkoa. Kierroksella k lohko b
- * ampuu layoutin (b + k) mod L. Ampuja lähtee ampujan ajan välein lohkonsa sisällä; kierros alkaa, kun pisin
- * lohko on ampunut, ja kierrosten välissä on tauko. Yksinkertaistus ScoringLibin Compak aikataulu -lomakkeesta
- * (suunta, vaihdetut ryhmät ja sarakesiirto puuttuvat), jotta uusi kilpailu saa aikataulun ilman taulukkoa.
- * Yksi päivä kerrallaan: kaksipäiväisessä kutsutaan päivän layouteilla ja `paiva`-arvolla.
- */
-export function compakLinja({ ampujat, layoutit, alkuaika = '09:00', ampujanAika = '3:20', tauko = 15, paiva = 1 }) {
-  const [min, sek] = String(ampujanAika).split(':').map((x) => parseInt(x, 10) || 0);
-  const vali = min + sek / 60;
-  const L = layoutit.length;
-  if (!L) return [];
-  const lohkot = jaaLohkoihin(ampujat, L);
-  const pisin = Math.max(...lohkot.map((l) => l.length));
-  const alku = aikaMinuuteiksi(alkuaika);
-  const paikat = [];
-  for (let k = 0; k < L; k++) {
-    const kierroksenAlku = alku + k * (pisin * vali + tauko);
-    lohkot.forEach((lohko, b) => {
-      const layout = layoutit[(b + k) % L];
-      lohko.forEach((ampuja, i) => {
-        paikat.push({ paiva, kierros: k + 1, layoutNro: layout.nro, aika: minuutitAjaksi(Math.round(kierroksenAlku + i * vali)), osallistujaId: ampuja.id, linja: b + 1 });
-      });
-    });
-  }
   return paikat;
 }

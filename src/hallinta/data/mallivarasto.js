@@ -130,7 +130,7 @@ export function luoMallivarasto({ tallennus = selainTallennus(), viive = 0, nyt 
       const k = kisa(id);
       const { loki, ...muut } = k;
       muut.jasenet = jasenetTiloineen(k);
-      return { ...muut, rooli: rooli(k) || 'omistaja', lokia: loki.length, seuraLyhenteet: seuraLyhenteet(tila.seurat || []) };
+      return { ...muut, finaali: muut.finaali || [], rooli: rooli(k) || 'omistaja', lokia: loki.length, seuraLyhenteet: seuraLyhenteet(tila.seurat || []) };
     }),
 
     // Seurat ovat yhteiset kaikille kisoille (tietokannan taulu seura); vain pääkäyttäjä muokkaa.
@@ -315,6 +315,14 @@ export function luoMallivarasto({ tallennus = selainTallennus(), viive = 0, nyt 
       k.joukkueet = k.joukkueet.filter((x) => x.id !== joukkueId);
       kirjaa(k, 'joukkue', joukkueId, j, null);
       return k.joukkueet;
+    }),
+
+    tallennaFinaali: (id, sarja, ottelut) => toimi(() => {
+      const k = kisa(id, 'finaali');
+      const vanhat = (k.finaali || []).filter((o) => o.sarja === sarja);
+      kirjaa(k, 'finaali', sarja, vanhat, ottelut);
+      k.finaali = [...(k.finaali || []).filter((o) => o.sarja !== sarja), ...ottelut.map((o, i) => ({ ...o, otteluNro: i + 1 }))];
+      return k.finaali;
     }),
 
     tallennaAikataulu: (id, paikat) => toimi(() => {

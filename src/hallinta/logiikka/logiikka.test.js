@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { suunnitteleRakenne, jaaKiekot, oletusAsetukset } from './kilpailuTyypit.js';
 import { tarkistaAsetus, osiotTyypille, sarjatAsetuksista } from './asetukset.js';
 import { arvoJarjestys, seuraParit, jaaRyhmiin } from './arvonta.js';
-import { ryhmaAikataulu, aikataulunPaikat, compakLinja, paivienNimet } from './aikataulu.js';
+import { ryhmaAikataulu, aikataulunPaikat, paivienNimet } from './aikataulu.js';
 import { siistiNimi, nimienMuoto, nimiAvain } from './nimet.js';
 import { jasennaIlmoittautumiset, erotin, seuraLyhenteet, jasennaSeuralista } from './tuonti.js';
 import { sarjanTulokset, ratkottavat } from './tulokset.js';
@@ -84,15 +84,6 @@ test('asemalähtö: istunnon ryhmät lähtevät yhtä aikaa eri asemilta', () =>
   const rivit = a.paivat[0].istunnot[0].rivit;
   assert.deepEqual(rivit.map((r) => r.aika), ['9.00', '9.00', '9.00']);
   assert.deepEqual(rivit.map((r) => r.asemat[0]), ['1', '2', '3']);
-});
-
-test('Compak linja: jokainen ampuja ampuu jokaisen radan', () => {
-  const ampujat = Array.from({ length: 10 }, (_, i) => ({ id: i }));
-  const layoutit = [{ nro: 1 }, { nro: 2 }];
-  const p = compakLinja({ ampujat, layoutit, alkuaika: '09:00', ampujanAika: '3:00', tauko: 15 });
-  assert.equal(p.length, 20);
-  for (const a of ampujat) assert.deepEqual(p.filter((x) => x.osallistujaId === a.id).map((x) => x.layoutNro).sort(), [1, 2]);
-  assert.equal(p.find((x) => x.kierros === 2).aika, '9.30');
 });
 
 test('nimet', () => {

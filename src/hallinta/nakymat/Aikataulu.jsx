@@ -1,14 +1,27 @@
 // src/hallinta/nakymat/Aikataulu.jsx
 // Aikataulu (korvaa "Luo aikataulu" ja "Compak aikataulu" -valikot). Ryhmäaikataulu lasketaan asetuksista
-// kuten ScoringLibissä; Compak linjana saa yksinkertaisen kierron. Esikatselu ensin, sitten tallennus.
+// kuten ScoringLibissä; Compak linja ScoringLibin Compak aikataulu -lomakkeen valinnoilla (logiikka/compakAikataulu.js).
+// Esikatselu ensin, sitten tallennus. Aloitustuomari merkitään napauttamalla nimeä (taulukon korostus, U+200B).
 import { useState } from 'react';
 import { Button } from '../../components/ui/button';
-import { aikataulunPaikat, compakLinja, paivienNimet, ryhmaAikataulu } from '../logiikka/aikataulu.js';
+import { aikataulunPaikat, paivienNimet, ryhmaAikataulu } from '../logiikka/aikataulu.js';
+import { COMPAK_OLETUKSET, compakAikataulu } from '../logiikka/compakAikataulu.js';
 import { reitti } from '../reititys.js';
-import { Paneeli, Sivu, Viesti } from '../komponentit/Yhteiset.jsx';
-import { thLuokka, tdLuokka, useToiminto } from '../komponentit/apu.js';
+import { Kentta, Paneeli, Sivu, Viesti } from '../komponentit/Yhteiset.jsx';
+import { kenttaLuokka, thLuokka, tdLuokka, useToiminto } from '../komponentit/apu.js';
 
-function laske(kisa) {
+// Lomakkeen valinnat tallennetaan aikataulun kanssa kisan asetukseen COMPAK_AIKATAULU_VALINNAT (JSON), jotta
+// uudelleenlasku toisella koneella käyttää samoja. Tallentamattomat muutokset muistetaan selaimessa.
+export const VALINTA_ASETUS = 'COMPAK_AIKATAULU_VALINNAT';
+const valintaAvain = (id) => `tt-hallinta-compak-aikataulu:${id}`;
+const jasenna = (teksti) => { try { return JSON.parse(teksti || '{}') || {}; } catch { return {}; } };
+function lueValinnat(kilpailu) {
+  let selain = {};
+  try { selain = jasenna(localStorage.getItem(valintaAvain(kilpailu.id))); } catch { /* ei localStoragea */ }
+  return { ...COMPAK_OLETUKSET, ...jasenna(kilpailu.asetukset?.[VALINTA_ASETUS]), ...selain };
+}
+
+function laske(kisa, valinnat) {
   const a = kisa.kilpailu.asetukset;
   const mukana = kisa.osallistujat.filter((o) => !o.peruttu).sort((x, y) => (x.numero || 0) - (y.numero || 0));
   if (!mukana.length) throw new Error('Osallistujia ei ole.');
@@ -28,12 +41,18 @@ function laske(kisa) {
     });
     return { malli: 'GROUPS', aikataulu, paikat: aikataulunPaikat(aikataulu, layoutit) };
   }
-  // Kaksipäiväisessä jokainen päivä kiertää omat layouttinsa.
+  // Kaksipäiväisessä jokainen päivä kiertää omat layouttinsa; lohkojako vaihtaa puolet toisena päivänä.
   const paivat = [...new Set(kisa.layoutit.map((l) => l.paiva || 1))].sort((x, y) => x - y);
-  const paikat = paivat.flatMap((paiva) => compakLinja({
-    ampujat: mukana, layoutit: kisa.layoutit.filter((l) => (l.paiva || 1) === paiva), paiva,
-    alkuaika: a.ALOITUS_AIKA || '09:00', ampujanAika: a.AMPUJAN_AIKA || '3:20', tauko: parseInt(a.ISTUNTOTAUKO, 10) || 15
-  }));
+  const paikat = paivat.flatMap((paiva, d) => {
+    try {
+      return compakAikataulu({
+        ...valinnat, ampujat: mukana, layoutit: kisa.layoutit.filter((l) => (l.paiva || 1) === paiva), paiva, toinenPaiva: d > 0,
+        alkuaika: a.ALOITUS_AIKA || '09:00', ampujanAika: a.AMPUJAN_AIKA || '3:20'
+      });
+    } catch (e) {
+      throw new Error(paivat.length > 1 ? `Päivä ${paiva}: ${e.message}` : e.message, { cause: e });
+    }
+  });
   return { malli: 'INLINE', paikat };
 }
 
@@ -59,32 +78,102 @@ function RyhmaTaulu({ aikataulu, kisa }) {
   ));
 }
 
-function LinjaTaulu({ paikat, kisa }) {
-  const nimet = new Map(kisa.osallistujat.map((o) => [o.id, o]));
-  const layoutNimi = new Map(kisa.layoutit.map((l) => [l.nro, l.nimi]));
-  const kierrokset = [...new Set(paikat.map((p) => `${p.paiva || 1}:${p.kierros}`))];
-  const paivia = new Set(paikat.map((p) => p.paiva || 1)).size;
-  return kierrokset.map((avain) => {
-    const omat = paikat.filter((p) => `${p.paiva || 1}:${p.kierros}` === avain);
-    return (
-    <Paneeli key={avain} otsikko={`${paivia > 1 ? `Päivä ${omat[0].paiva || 1}, k` : 'K'}ierros ${omat[0].kierros}`}>
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-        {[...new Set(omat.map((p) => p.layoutNro))].map((l) => (
-          <div key={l}>
-            <p className="mb-1 text-sm font-medium">{layoutNimi.get(l)}</p>
-            <table className="w-full text-sm"><tbody>
-              {omat.filter((p) => p.layoutNro === l).map((p) => (
-                <tr key={p.osallistujaId} className="border-t border-[hsl(var(--border))]">
-                  <td className={`${tdLuokka} tabular-nums`}>{p.aika}</td>
-                  <td className={tdLuokka}>{nimet.get(p.osallistujaId)?.numero}</td>
-                  <td className={tdLuokka}>{nimet.get(p.osallistujaId)?.nimi}</td>
-                </tr>
-              ))}
-            </tbody></table>
-          </div>
-        ))}
+function Valinta({ otsikko, ohje, arvo, aseta, vaihtoehdot }) {
+  return (
+    <Kentta otsikko={otsikko} ohje={ohje}>
+      <select className={kenttaLuokka} value={String(arvo)} onChange={(e) => aseta(e.target.value)}>
+        {vaihtoehdot.map(([v, n]) => <option key={v} value={v}>{n}</option>)}
+      </select>
+    </Kentta>
+  );
+}
+
+function Luku({ otsikko, ohje, arvo, aseta, min = 0 }) {
+  return (
+    <Kentta otsikko={otsikko} ohje={ohje}>
+      <input type="number" min={min} className={kenttaLuokka} value={arvo} onChange={(e) => aseta(e.target.value === '' ? 0 : Number(e.target.value))} />
+    </Kentta>
+  );
+}
+
+/** ScoringLibin Compak aikataulu -lomakkeen valinnat. */
+function CompakValinnat({ valinnat, aseta, kisa }) {
+  const v = valinnat;
+  const yksi = v.linjamalli === 'yksi';
+  const layoutejaPaivassa = Math.max(...[...new Set(kisa.layoutit.map((l) => l.paiva || 1))].map((p) => kisa.layoutit.filter((l) => (l.paiva || 1) === p).length));
+  const ratoja = yksi ? 1 : Math.max(1, Math.floor(layoutejaPaivassa / (v.kierrokset || 1)));
+  const kyllaEi = [['false', 'Ei'], ['true', 'Kyllä']];
+  return (
+    <Paneeli otsikko="Linjan asetukset">
+      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+        <Valinta otsikko="Linjat" arvo={v.linjamalli} aseta={(x) => aseta({ linjamalli: x })} vaihtoehdot={[
+          ['jaettu', 'Ampujat jaetaan radoille (jokaisella radalla oma linja)'],
+          ['yksi', 'Yksi linja ampuu layoutit peräkkäin (pieni kisa)']]} />
+        {!yksi ? <Valinta otsikko="Kierroksia per rata" ohje={`${ratoja} ratapaikkaa × ${v.kierrokset || 1} kierrosta = päivän layoutit. Esim. 100 kiekkoa kahdella radalla: 2.`}
+          arvo={v.kierrokset || 1} aseta={(x) => aseta({ kierrokset: Number(x) })} vaihtoehdot={[['1', '1 (jokainen rata kerran)'], ['2', '2'], ['3', '3'], ['4', '4']]} /> : null}
+        <Valinta otsikko="Kiertosuunta" arvo={v.suunta} aseta={(x) => aseta({ suunta: x })} vaihtoehdot={[['next', '1234 (seuraava)'], ['previous', '1432 (edellinen)']]} />
+        <Valinta otsikko="Puolita ryhmä ja vaihda järjestys" arvo={v.puolitaVaihda} aseta={(x) => aseta({ puolitaVaihda: x === 'true' })} vaihtoehdot={kyllaEi} />
+        <Luku otsikko="Siirrä aloitusrataa taaksepäin" arvo={v.siirto} aseta={(x) => aseta({ siirto: x })} min={undefined} />
+        {ratoja === 8 ? <Valinta otsikko="Kierto" ohje="Lohkojaossa toinen päivä vaihtaa lohkot." arvo={v.tapa} aseta={(x) => aseta({ tapa: x })}
+          vaihtoehdot={[['full', 'Täysi kierto (kaikki ryhmät kaikilla radoilla)'], ['split', 'Lohkojako (1–4 ja 5–8 erikseen)']]} /> : null}
+        <Valinta otsikko="Vapaat numerot jonossa" ohje="Numeroinnin aukot jäävät paikoiksi myöhäisille ilmoittautujille." arvo={v.tyhjatNumerot}
+          aseta={(x) => aseta({ tyhjatNumerot: x === 'true' })} vaihtoehdot={[['true', 'Kyllä'], ['false', 'Ei']]} />
+        <Luku otsikko="Viimeinen ampuja ennen taukoa" ohje="Radan alusta laskien; 0 = ei taukoa." arvo={v.lounasJalkeen} aseta={(x) => aseta({ lounasJalkeen: x })} />
+        <Luku otsikko="Tauon pituus (min)" arvo={v.lounasKesto} aseta={(x) => aseta({ lounasKesto: x })} />
+        {(yksi ? !(parseInt(v.limitys, 10) > 0) : (v.kierrokset || 1) > 1) ? <Luku otsikko="Ratojen vaihdon kesto (min)"
+          ohje={yksi ? 'Viimeisen ampujan vuoron jälkeen; seuraava layout alkaa tämän jälkeen.' : 'Viimeisen ampujan vuoron jälkeen; seuraava kierros alkaa kaikilla radoilla yhtä aikaa.'}
+          arvo={v.vaihtoTauko} aseta={(x) => aseta({ vaihtoTauko: x })} /> : null}
+        {yksi ? <Luku otsikko="Seuraava layout alkaa, kun näin monta on aloittanut edellisen" ohje="0 = layoutit peräkkäin." arvo={v.limitys} aseta={(x) => aseta({ limitys: x })} /> : null}
+        {yksi ? <Luku otsikko="Seuraavalla layoutilla näin monta jonon ensimmäistä siirtyy loppuun" arvo={v.kierto} aseta={(x) => aseta({ kierto: x })} /> : null}
       </div>
     </Paneeli>
+  );
+}
+
+function LinjaTaulu({ paikat, kisa, vaihdaTuomari }) {
+  const nimet = new Map(kisa.osallistujat.map((o) => [String(o.id), o]));
+  const layoutNimi = new Map(kisa.layoutit.map((l) => [l.nro, l.nimi]));
+  const paivat = [...new Set(paikat.map((p) => p.paiva || 1))].sort((x, y) => x - y);
+  return paivat.map((paiva) => {
+    const omat = paikat.map((p, i) => ({ p, i })).filter(({ p }) => (p.paiva || 1) === paiva);
+    const layoutit = [...new Set(omat.map(({ p }) => p.layoutNro))];
+    return (
+      <Paneeli key={paiva} otsikko={paivat.length > 1 ? `Päivä ${paiva}` : 'Linja'}>
+        <p className="mb-2 text-xs text-[hsl(var(--muted-foreground))]">Napauta nimeä merkitäksesi aloitustuomarin (näkyy aikataulussa korostettuna).</p>
+        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+          {layoutit.map((l) => (
+            <div key={l}>
+              <p className="mb-1 text-sm font-medium">{layoutNimi.get(l) || `Rata ${l}`}</p>
+              <table className="w-full text-sm"><tbody>
+                {omat.filter(({ p }) => p.layoutNro === l).map(({ p, i }) => {
+                  if (p.tauko) {
+                    return (
+                      <tr key={i} className="border-t border-[hsl(var(--border))] bg-sky-50 font-semibold text-sky-800">
+                        <td className={`${tdLuokka} tabular-nums`}>{p.aika}</td><td className={tdLuokka} colSpan={2}>{p.teksti || 'TAUKO'}</td>
+                      </tr>
+                    );
+                  }
+                  // Taulukosta tuodulla rivillä voi olla pelkkä nimi ilman osallistujaa.
+                  const o = p.osallistujaId != null ? nimet.get(String(p.osallistujaId)) : (p.nimi ? { nimi: p.nimi } : null);
+                  return (
+                    <tr key={i} className={`border-t border-[hsl(var(--border))] ${p.tuomari ? 'bg-red-50 font-semibold text-red-700' : ''}`}>
+                      <td className={`${tdLuokka} tabular-nums`}>{p.aika}</td>
+                      <td className={tdLuokka}>{o?.numero ?? p.numero ?? ''}</td>
+                      <td className={tdLuokka}>
+                        {o ? (
+                          <button type="button" className="text-left hover:underline" title="Aloitustuomari" onClick={() => vaihdaTuomari(i)}>
+                            {o.nimi}{p.tuomari ? ' (tuomari)' : ''}
+                          </button>
+                        ) : <span className="text-[hsl(var(--muted-foreground))]">vapaa</span>}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody></table>
+            </div>
+          ))}
+        </div>
+      </Paneeli>
     );
   });
 }
@@ -120,47 +209,79 @@ function TallennettuRyhmaTaulu({ paikat, kisa }) {
 
 export default function Aikataulu({ varasto, kisa, setKisa }) {
   const [esikatselu, setEsikatselu] = useState(null);
+  const [muokattu, setMuokattu] = useState(null); // tallennettu linja, jonka aloitustuomareita on muutettu
+  const [valinnat, setValinnat] = useState(() => lueValinnat(kisa.kilpailu));
   const [laskuVirhe, setLaskuVirhe] = useState('');
   const [ok, setOk] = useState('');
   const { kiireinen, virhe, aja } = useToiminto();
+  const a = kisa.kilpailu.asetukset;
+  const ryhmittain = String(a.AIKATAULU_MALLI || '').toUpperCase() === 'GROUPS';
   // Tallennettu näytetään tallennetuista riveistä, ei uudelleen laskettuna (asetukset ovat voineet muuttua).
   const tallennettu = kisa.aikataulu.length
-    ? { malli: kisa.aikataulu.some((p) => p.osallistujaId != null) ? 'INLINE' : 'GROUPS', paikat: kisa.aikataulu }
+    ? { malli: kisa.aikataulu.some((p) => p.osallistujaId != null || p.tauko || p.numero != null) ? 'INLINE' : 'GROUPS', paikat: muokattu || kisa.aikataulu }
     : null;
 
+  const asetaValinnat = (muutos) => {
+    setValinnat((v) => {
+      const uusi = { ...v, ...muutos };
+      try { localStorage.setItem(valintaAvain(kisa.kilpailu.id), JSON.stringify(uusi)); } catch { /* yksityinen tila */ }
+      return uusi;
+    });
+  };
   const luo = () => {
     setOk('');
     try {
       setLaskuVirhe('');
-      setEsikatselu(laske(kisa));
+      const uusi = laske(kisa, valinnat);
+      // Aloitustuomarit säilyvät uudelleenlaskussa, kun sama ampuja on saman päivän samalla layoutilla
+      // (esikatselun merkinnät ensin, sitten muokatut tai tallennetut).
+      const vanhat = new Set((esikatselu?.paikat || muokattu || kisa.aikataulu).filter((p) => p.tuomari && p.osallistujaId != null).map((p) => `${p.paiva || 1}:${p.layoutNro}:${p.osallistujaId}`));
+      if (uusi.paikat) uusi.paikat = uusi.paikat.map((p) => (vanhat.has(`${p.paiva || 1}:${p.layoutNro}:${p.osallistujaId}`) ? { ...p, tuomari: true } : p));
+      setEsikatselu(uusi);
     } catch (e) {
       setLaskuVirhe(e.message);
     }
   };
-  const tallenna = () => aja(async () => {
-    const paikat = await varasto.tallennaAikataulu(kisa.kilpailu.id, esikatselu.paikat);
+  const vaihdaTuomari = (i) => {
+    const vaihda = (lista) => lista.map((p, j) => (j === i ? { ...p, tuomari: !p.tuomari } : p));
+    if (esikatselu) setEsikatselu((e) => ({ ...e, paikat: vaihda(e.paikat) }));
+    else setMuokattu((m) => vaihda(m || kisa.aikataulu));
+  };
+  const tallenna = (paikatTallennettavaksi, uusiLaskenta = false) => aja(async () => {
+    const paikat = await varasto.tallennaAikataulu(kisa.kilpailu.id, paikatTallennettavaksi);
     setKisa((x) => ({ ...x, aikataulu: paikat }));
+    if (uusiLaskenta && !ryhmittain) {
+      const teksti = JSON.stringify(valinnat);
+      if (kisa.kilpailu.asetukset?.[VALINTA_ASETUS] !== teksti) {
+        const kilpailu = await varasto.paivitaKilpailu(kisa.kilpailu.id, { asetukset: { [VALINTA_ASETUS]: teksti } }, kisa.kilpailu.versio);
+        setKisa((x) => ({ ...x, kilpailu: { ...x.kilpailu, ...kilpailu } }));
+      }
+      try { localStorage.removeItem(valintaAvain(kisa.kilpailu.id)); } catch { /* ei localStoragea */ }
+    }
     setEsikatselu(null);
+    setMuokattu(null);
     setOk('Aikataulu tallennettu.');
   });
   const naytettava = esikatselu || tallennettu;
-  const a = kisa.kilpailu.asetukset;
 
   return (
     <Sivu otsikko="Aikataulu"
-      kuvaus={`Aloitus ${a.ALOITUS_AIKA || '09:00'}${a.AIKATAULU_MALLI === 'GROUPS' ? `, lähtöväli ${a.RYHMAVALI || 15} min, tauko ${a.ISTUNTOTAUKO || 60} min` : `, ampujan aika ${a.AMPUJAN_AIKA || '3:20'}`}. Muuta asetuksista.`}
+      kuvaus={`Aloitus ${a.ALOITUS_AIKA || '09:00'}${ryhmittain ? `, lähtöväli ${a.RYHMAVALI || 15} min, tauko ${a.ISTUNTOTAUKO || 60} min` : `, ampujan aika ${a.AMPUJAN_AIKA || '3:20'}`}. Muuta asetuksista.`}
       toiminnot={<>
         <Button variant="outline" asChild><a href={reitti('k', kisa.kilpailu.id, 'asetukset')}>Asetukset</a></Button>
         <Button variant="outline" onClick={luo}>{kisa.aikataulu.length ? 'Laske uudelleen' : 'Laske aikataulu'}</Button>
-        {esikatselu ? <Button onClick={tallenna} disabled={kiireinen}>Tallenna aikataulu</Button> : null}
+        {esikatselu ? <Button onClick={() => tallenna(esikatselu.paikat, true)} disabled={kiireinen}>Tallenna aikataulu</Button> : null}
+        {!esikatselu && muokattu ? <Button onClick={() => tallenna(muokattu)} disabled={kiireinen}>Tallenna aloitustuomarit</Button> : null}
       </>}>
       <Viesti tyyppi="virhe">{laskuVirhe || virhe}</Viesti>
       <Viesti tyyppi="ok">{ok}</Viesti>
+      {!ryhmittain ? <CompakValinnat valinnat={valinnat} aseta={asetaValinnat} kisa={kisa} /> : null}
       {esikatselu ? <Viesti tyyppi="varoitus">Esikatselu: tallenna, jotta aikataulu näkyy yleisölle ja laitteille.</Viesti> : null}
+      {!esikatselu && muokattu ? <Viesti tyyppi="varoitus">Aloitustuomareita on muutettu: tallenna muutokset.</Viesti> : null}
       {!naytettava ? <Viesti>Aikataulua ei ole vielä tehty.</Viesti>
         : naytettava.aikataulu ? <RyhmaTaulu aikataulu={naytettava.aikataulu} kisa={kisa} />
           : naytettava.malli === 'GROUPS' ? <TallennettuRyhmaTaulu paikat={naytettava.paikat} kisa={kisa} />
-            : <LinjaTaulu paikat={naytettava.paikat} kisa={kisa} />}
+            : <LinjaTaulu paikat={naytettava.paikat} kisa={kisa} vaihdaTuomari={vaihdaTuomari} />}
     </Sivu>
   );
 }
