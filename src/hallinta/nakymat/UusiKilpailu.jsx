@@ -1,16 +1,135 @@
 // src/hallinta/nakymat/UusiKilpailu.jsx
 // Uusi kilpailu (korvaa ScoringLibin "Uusi kilpailu master-pohjasta…" -ikkunan ja master-pohjan kopioinnin).
 // Kysytään vain se, mitä ilmoittautuminen tarvitsee; aikataulu ja ryhmät tehdään, kun osallistujat ovat tiedossa.
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Button } from '../../components/ui/button';
 import { KILPAILUTYYPIT, oletusAsetukset, suunnitteleRakenne } from '../logiikka/kilpailuTyypit.js';
 import { siirry, reitti } from '../reititys.js';
 import { Kentta, Paneeli, Sivu, Viesti } from '../komponentit/Yhteiset.jsx';
 import { kenttaLuokka, thLuokka, tdLuokka, useToiminto } from '../komponentit/apu.js';
+import { kopionNimi } from '../logiikka/kisaKopio.js';
+import { pvm as naytaPvm } from '../logiikka/muotoilu.js';
 
 const OLETUSKIEKOT = { COMPAK: 100, SPORTING: 100, FITASC: 100, ESP: 100 };
 
-export default function UusiKilpailu({ varasto }) {
+export default function UusiKilpailu({ varasto, istunto, lahde = '' }) {
+  return (
+    <>
+      <PohjanValinta varasto={varasto} lahde={lahde} />
+      {lahde ? <KopioLomake varasto={varasto} istunto={istunto} lahdeId={lahde} /> : <TyhjaKilpailu varasto={varasto} />}
+    </>
+  );
+}
+
+// Uusi kisa tyhjästä tai aiemman kisan pohjalta (myös taulukosta tuodut). Valinta vaihtaa osoitteen #/uusi/<kisa>.
+function PohjanValinta({ varasto, lahde }) {
+  const [kisat, setKisat] = useState(null);
+  useEffect(() => {
+    let voimassa = true;
+    varasto.kilpailut()
+      .then((l) => { if (voimassa) setKisat(l.filter((k) => k.tyyppi !== 'RANKING' && ['toimisto', 'omistaja'].includes(k.rooli))); })
+      .catch(() => { if (voimassa) setKisat([]); });
+    return () => { voimassa = false; };
+  }, [varasto]);
+  if (!kisat?.length && !lahde) return null;
+  return (
+    <div className="mb-4 flex flex-wrap items-center gap-2 text-sm">
+      <label htmlFor="uusi-pohja" className="font-medium">Pohja:</label>
+      <select id="uusi-pohja" className={`${kenttaLuokka} max-w-md`} value={lahde} onChange={(e) => siirry(...(e.target.value ? ['uusi', e.target.value] : ['uusi']))}>
+        <option value="">Tyhjä kilpailu</option>
+        {(kisat || []).map((k) => <option key={k.id} value={k.id}>{k.nimi}{k.alku ? ` (${naytaPvm(k.alku)})` : ''}</option>)}
+      </select>
+      <span className="text-[hsl(var(--muted-foreground))]">Aiempi kilpailu antaa radat, asetukset ja materiaalit, ei ampujia eikä tuloksia.</span>
+    </div>
+  );
+}
+
+// Päivät siirtyvät vuodella eteenpäin (sama viikonpäivä ei ole tavoite: järjestäjä tarkistaa päivän).
+const vuottaMyohemmin = (p) => (/^\d{4}-\d{2}-\d{2}$/.test(String(p || '')) ? `${Number(p.slice(0, 4)) + 1}${p.slice(4)}` : '');
+
+function KopioLomake({ varasto, istunto, lahdeId }) {
+  const [lahde, setLahde] = useState(null);
+  const [latausVirhe, setLatausVirhe] = useState('');
+  const [t, setT] = useState(null);
+  const { kiireinen, virhe, aja } = useToiminto();
+  useEffect(() => {
+    let voimassa = true;
+    varasto.kilpailu(lahdeId).then((k) => {
+      if (!voimassa) return;
+      const alku = vuottaMyohemmin(k.kilpailu.alku);
+      const loppu = vuottaMyohemmin(k.kilpailu.loppu);
+      setLahde(k);
+      setT({
+        nimi: kopionNimi(k.kilpailu.nimi, k.kilpailu.alku, alku), alku, loppu: loppu && loppu !== alku ? loppu : '', paikka: k.kilpailu.paikka || '',
+        piilotettu: true, testi: false, materiaalit: true, pohjat: true, jasenet: false
+      });
+    }).catch((e) => { if (voimassa) setLatausVirhe(e.message); });
+    return () => { voimassa = false; };
+  }, [varasto, lahdeId]);
+
+  if (latausVirhe) return <Viesti tyyppi="virhe">{latausVirhe}</Viesti>;
+  if (!lahde || !t) return <Viesti>Ladataan pohjaa…</Viesti>;
+  const k = lahde.kilpailu;
+  const omistaja = lahde.rooli === 'omistaja' || !!istunto?.paakayttaja;
+  const aseta = (avain) => (e) => {
+    const arvo = e.target.type === 'checkbox' ? e.target.checked : e.target.value;
+    setT((x) => ({ ...x, [avain]: arvo, ...(avain === 'alku' ? { nimi: kopionNimi(k.nimi, k.alku, arvo) } : {}) }));
+  };
+  const muitaJarjestajia = (lahde.jasenet || []).filter((j) => j.sahkoposti !== istunto?.sahkoposti).length;
+  const puuttuu = [!t.nimi.trim() && 'nimi', !t.alku && 'alkupäivä', t.loppu && t.loppu < t.alku && 'päättymispäivä alun jälkeen'].filter(Boolean);
+  const materiaaleja = (lahde.materiaalit || []).length;
+
+  const luo = () => aja(async () => {
+    const { id, varoitukset } = await varasto.kopioiKilpailu(lahdeId, {
+      nimi: t.nimi.trim(), alku: t.alku, loppu: t.loppu || t.alku, paikka: t.paikka.trim(), piilotettu: t.piilotettu, testi: t.testi,
+      materiaalit: t.materiaalit && materiaaleja > 0, pohjat: t.pohjat, jasenet: omistaja && t.jasenet
+    });
+    if (varoitukset?.length) window.alert(`Kilpailu luotiin.\n${varoitukset.join('\n')}`);
+    siirry('k', id, 'yleiskatsaus');
+  });
+
+  return (
+    <Sivu otsikko="Uusi kilpailu aiemman pohjalta" kuvaus={`Pohja: ${k.nimi}. Ampujat, tulokset, ryhmät, aikataulu, ilmoittautumiset ja mobiilikirjaus eivät siirry.`}
+      toiminnot={<a className="text-sm hover:underline" href={reitti()}>Peruuta</a>}>
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Paneeli otsikko="Uusi kilpailu">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Kentta otsikko="Kilpailun nimi" className="sm:col-span-2">
+              <input className={kenttaLuokka} value={t.nimi} onChange={aseta('nimi')} />
+            </Kentta>
+            <Kentta otsikko="Alkaa"><input className={kenttaLuokka} type="date" value={t.alku} onChange={aseta('alku')} /></Kentta>
+            <Kentta otsikko="Päättyy" ohje="Tyhjä = yksipäiväinen."><input className={kenttaLuokka} type="date" value={t.loppu} min={t.alku} onChange={aseta('loppu')} /></Kentta>
+            <Kentta otsikko="Paikka" className="sm:col-span-2"><input className={kenttaLuokka} value={t.paikka} onChange={aseta('paikka')} /></Kentta>
+            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={t.piilotettu} onChange={aseta('piilotettu')} /> Piilotettu yleisöltä</label>
+            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={t.testi} onChange={aseta('testi')} /> Testikilpailu</label>
+          </div>
+        </Paneeli>
+        <Paneeli otsikko="Pohjasta mukaan">
+          <ul className="mb-3 list-disc space-y-1 pl-5 text-sm">
+            <li>{KILPAILUTYYPIT[k.tyyppi]?.nimi || k.tyyppi}{k.joukkuekisa ? ', joukkuekilpailu' : ''}</li>
+            <li>Radat: {lahde.layoutit.length ? lahde.layoutit.map((l) => l.nimi).join(', ') : 'ei ratoja'} ({lahde.asemat.length} tulossaraketta)</li>
+            <li>Asetukset (kilpailun tila, ilmoittautumisen päättyminen ja poistetut kiekot alusta)</li>
+          </ul>
+          <div className="space-y-2 text-sm">
+            <label className="flex items-center gap-2"><input type="checkbox" checked={t.materiaalit && materiaaleja > 0} onChange={aseta('materiaalit')} disabled={!materiaaleja} /> Logot ja ohjeet ({materiaaleja})</label>
+            <label className="flex items-center gap-2"><input type="checkbox" checked={t.pohjat} onChange={aseta('pohjat')} /> Kilpailun omat numerolappupohjat</label>
+            <label className="flex items-center gap-2">
+              <input type="checkbox" checked={omistaja && t.jasenet} onChange={aseta('jasenet')} disabled={!omistaja || muitaJarjestajia < 1} />
+              Järjestäjät ja käyttöoikeudet ({muitaJarjestajia} muuta){omistaja ? '' : ' · vain kilpailun omistaja'}
+            </label>
+          </div>
+        </Paneeli>
+      </div>
+      <div className="flex flex-wrap items-center gap-3">
+        <Button onClick={luo} disabled={kiireinen || puuttuu.length > 0}>Luo kilpailu</Button>
+        {puuttuu.length ? <span className="text-sm text-[hsl(var(--muted-foreground))]">Puuttuu: {puuttuu.join(', ')}</span> : null}
+      </div>
+      <Viesti tyyppi="virhe">{virhe}</Viesti>
+    </Sivu>
+  );
+}
+
+function TyhjaKilpailu({ varasto }) {
   const [t, setT] = useState({
     tyyppi: 'COMPAK', nimi: '', alku: '', loppu: '', paikka: '', kiekot: 100, layoutMaara: '', asemiaPerLayout: '',
     joukkuekisa: false, piilotettu: true, testi: false, ilmoittautumistapa: 'SUOMISPORT', ryhmittain: false

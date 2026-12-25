@@ -269,6 +269,10 @@ export function luoApiVarasto() {
     jarjestajat: () => pyynto('jarjestajat').then((d) => d.jarjestajat || []),
     tallennaJarjestaja: (sahkoposti, luontioikeus) => pyynto('tallennaJarjestaja', { runko: { sahkoposti, luontioikeus } }).then((d) => d.jarjestaja),
 
+    // Uusi kisa vanhan pohjalta yhdellä pyynnöllä (api/hallinta.js kopioiKisa).
+    kopioiKilpailu: (lahde, valinnat) => pyynto('kopioiKisa', { runko: { lahde, ...valinnat } })
+      .then((d) => ({ id: d.id, varoitukset: d.varoitukset || [] })),
+
     async luoKilpailu({ kilpailu, layoutit, asemat }) {
       const { id } = await pyynto('luoKisa', { runko: kilpailu });
       try {

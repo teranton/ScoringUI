@@ -201,3 +201,20 @@ test('vain testikilpailun voi poistaa, ja vahvistus on kilpailun nimi', async ()
   assert.equal((await v.poistaKilpailu(id, ' Koe ')).poistettu, id);
   assert.ok(!(await v.kilpailut()).some((k) => k.id === id));
 });
+
+test('kilpailun kopio: radat ja asetukset mukaan, ampujat ja tulokset eivät', async () => {
+  const v = await kirjautunut();
+  const lahde = await v.kilpailu('esim-compak');
+  const { id } = await v.kopioiKilpailu('esim-compak', { nimi: 'Kopio 2027', alku: '2027-08-01', loppu: '', materiaalit: true, jasenet: false });
+  const k = await v.kilpailu(id);
+  assert.equal(k.kilpailu.nimi, 'Kopio 2027');
+  assert.equal(k.kilpailu.loppu, '2027-08-01');
+  assert.equal(k.kilpailu.tyyppi, lahde.kilpailu.tyyppi);
+  assert.equal(k.kilpailu.asetukset.KILPAILUNSTATUS, 'UPCOMING');
+  assert.equal(k.kilpailu.asetukset.ALKUPAIVA, '2027-08-01');
+  assert.deepEqual(k.layoutit, lahde.layoutit);
+  assert.deepEqual(k.asemat, lahde.asemat);
+  assert.equal(k.osallistujat.length, 0);
+  assert.deepEqual(k.jasenet.map((j) => j.sahkoposti), ['tero@example.com']);
+  assert.ok(lahde.osallistujat.length > 0);
+});

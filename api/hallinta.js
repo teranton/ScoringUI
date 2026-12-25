@@ -20,7 +20,10 @@ import { RANKING_LAHTEET, rankingLahde, tarkistaRankingSyote } from '../src/tiet
 import { MATERIAALI_OSOITE, omaMateriaali } from '../src/utils/omatMateriaalit.js';
 import { paivitaAmpujarekisteri } from './_lib/ampujarekisteri.js';
 import { haeAmpujat } from './_lib/ampujahaku.js';
-import { MateriaaliVirhe, poistaKisanMateriaalit, siivoaMateriaalit, tallennaMateriaali, tarkistaTiedosto } from './_lib/materiaalit.js';
+import {
+  MateriaaliVirhe, kopioiMateriaali, onkoTallennusKaytossa, poistaKisanMateriaalit, siivoaMateriaalit, tallennaMateriaali, tarkistaTiedosto
+} from './_lib/materiaalit.js';
+import { kopionAsetukset } from '../src/hallinta/logiikka/kisaKopio.js';
 
 const lueMateriaalit = (kilpailuId) => kysy(
   'select id, tyyppi, nimi, url, jarjestys from materiaali where kilpailu_id = $1 order by tyyppi, jarjestys, id', [kilpailuId]);
@@ -517,6 +520,89 @@ const kirjoitusToiminnot = {
       if (ranking) await kirjoitaRanking(db, id, ranking, kayttaja.sahkoposti);
     });
     return { id };
+  },
+
+  // Uusi kisa vanhan pohjalta (src/hallinta/logiikka/kisaKopio.js): laji, radat, asemat ja asetukset; valinnoilla
+  // materiaalit (ladatut tiedostot kopioidaan uuden kisan kansioon, joten vanhan kisan poisto ei vie niitä), kisan omat
+  // numerolappupohjat ja järjestäjät (vain vanhan kisan omistaja). Lähteeseen riittää toimiston oikeus. Ranking-kausi
+  // jatkuu Ranking-sivun "Seuraava kausi" -toiminnolla.
+  async kopioiKisa({ kayttaja, runko }) {
+    if (!kayttaja.saaLuoda) throw new Virhe(403, 'Kisan luonti vaatii pääkäyttäjän hyväksynnän');
+    const { kilpailuId: lahdeId, rooli } = await vaadiRooli(kayttaja, runko.lahde, 'toimisto');
+    const nimi = teksti(runko.nimi, 200);
+    if (!nimi) throw new Virhe(400, 'nimi vaaditaan');
+    const alku = pvm(runko.alku, 'alku');
+    const loppu = pvm(runko.loppu, 'loppu') || alku;
+    if (alku && loppu && loppu < alku) throw new Virhe(400, 'loppu ennen alkua');
+    const [lahde] = await kysy('select * from kilpailu where id = $1', [lahdeId]);
+    if (lahde.tyyppi === 'RANKING') throw new Virhe(409, 'Ranking-kausi jatkuu Ranking-sivun Seuraava kausi -toiminnolla');
+    const kopioi = { materiaalit: totuus(runko.materiaalit), pohjat: totuus(runko.pohjat), jasenet: totuus(runko.jasenet) };
+    if (kopioi.jasenet && ROOLIEN_TASO[rooli] < ROOLIEN_TASO.omistaja) throw new Virhe(403, 'Järjestäjät kopioi vanhan kisan omistaja');
+    const id = uusiKisaId();
+    const varoitukset = [];
+
+    // Ladatut tiedostot ensin (Blob ei ole tapahtumassa); epäonnistunut luonti poistaa ne lopuksi.
+    const materiaalit = [];
+    if (kopioi.materiaalit) {
+      for (const m of await lueMateriaalit(lahdeId)) {
+        if (!omaMateriaali(m.url)) { materiaalit.push(m); continue; }
+        let url = null;
+        if (onkoTallennusKaytossa()) {
+          try {
+            url = await kopioiMateriaali(m.url, id);
+          } catch (virhe) {
+            console.error('[HALLINTA] Materiaalin kopio epäonnistui:', m.url, virhe?.message);
+          }
+        }
+        if (url) materiaalit.push({ ...m, url });
+        else varoitukset.push(`Tiedostoa ei saatu kopioitua: ${m.nimi}`);
+      }
+    }
+
+    try {
+      await transaktio(async (db) => {
+        const piilotettu = runko.piilotettu === undefined ? true : totuus(runko.piilotettu);
+        await db.query(
+          `insert into kilpailu (id, nimi, tyyppi, alku, loppu, paikka, jarjestaja, piilotettu, joukkuekisa, testi)
+           values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+          [id, nimi, lahde.tyyppi, alku, loppu, runko.paikka === undefined ? lahde.paikka : teksti(runko.paikka, 200), lahde.jarjestaja,
+            piilotettu, lahde.joukkuekisa, totuus(runko.testi)]
+        );
+        // Kisan omat numerolappupohjat kopioina; asetus NUMEROLAPPU_POHJA osoittaa kopioon (yhteinen pohja säilyy).
+        const pohjaKartta = new Map();
+        const { rows: pohjat } = await db.query(`select id, kilpailu_id from tulostepohja
+          where kilpailu_id = $1 or (kilpailu_id is null and id::text = $2)`, [lahdeId, String(lahde.asetukset?.NUMEROLAPPU_POHJA ?? '')]);
+        if (kopioi.pohjat) {
+          for (const p of pohjat.filter((x) => x.kilpailu_id)) {
+            const { rows: [uusi] } = await db.query(`insert into tulostepohja (kilpailu_id, tyyppi, nimi, lahde, lahde_id, pohja, luoja)
+              select $2, tyyppi, nimi, lahde, lahde_id, pohja, $3 from tulostepohja where id = $1 returning id`, [p.id, id, kayttaja.sahkoposti]);
+            pohjaKartta.set(String(p.id), uusi.id);
+          }
+        }
+        const yhteisetPohjat = new Set(pohjat.filter((x) => !x.kilpailu_id).map((x) => String(x.id)));
+        const asetukset = tarkistaAsetukset(kopionAsetukset(lahde.asetukset, { alku, pohjaKartta, yhteisetPohjat }));
+        await db.query('update kilpailu set asetukset = $2 where id = $1', [id, JSON.stringify(asetukset)]);
+        await db.query(`insert into kilpailu_jasen (kilpailu_id, kayttaja_id, rooli) values ($1, $2, 'omistaja')`, [id, kayttaja.id]);
+        if (kopioi.jasenet) {
+          await db.query(`insert into kilpailu_jasen (kilpailu_id, kayttaja_id, rooli)
+            select $1, kayttaja_id, rooli from kilpailu_jasen where kilpailu_id = $2 and kayttaja_id <> $3`, [id, lahdeId, kayttaja.id]);
+        }
+        await db.query(`insert into layout (kilpailu_id, nro, nimi, paiva, ohjelma)
+          select $1, nro, nimi, paiva, ohjelma from layout where kilpailu_id = $2`, [id, lahdeId]);
+        await db.query(`insert into asema (kilpailu_id, nro, layout_nro, paiva, nimi, maks, toiseksi_paras, valiaika)
+          select $1, nro, layout_nro, paiva, nimi, maks, toiseksi_paras, valiaika from asema where kilpailu_id = $2`, [id, lahdeId]);
+        for (const [i, m] of materiaalit.entries()) {
+          await db.query('insert into materiaali (kilpailu_id, tyyppi, nimi, url, jarjestys) values ($1, $2, $3, $4, $5)',
+            [id, m.tyyppi, m.nimi, m.url, i]);
+        }
+        await kirjaa(db, { kilpailuId: id, taulu: 'kilpailu', avain: { id, kopio: lahdeId },
+          uusi: { nimi, alku, loppu, lahde: lahdeId, ...kopioi }, kayttaja: kayttaja.sahkoposti });
+      });
+    } catch (virhe) {
+      if (materiaalit.some((m) => omaMateriaali(m.url))) await poistaKisanMateriaalit(id);
+      throw virhe;
+    }
+    return { id, varoitukset };
   },
 
   async tallennaKisa({ kayttaja, runko }) {

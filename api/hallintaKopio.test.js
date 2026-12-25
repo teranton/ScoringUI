@@ -1,0 +1,106 @@
+import { after, before, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { TESTIKANTA, alustaTestikanta } from '../db/testit/testikanta.js';
+import { PNG, muistiBlob } from './_lib/materiaalitTesti.js';
+
+process.env.HALLINTA_SALAISUUS = 'testisalaisuus-joka-on-vahintaan-32-merkkia';
+process.env.HALLINTA_PAAKAYTTAJAT = 'tero@example.com';
+process.env.BLOB_READ_WRITE_TOKEN = 'testi';
+
+const { asetaBlob } = await import('./_lib/materiaalit.js');
+const { luoKasittelija } = await import('./hallinta.js');
+const handler = luoKasittelija({ tarkistaToken: async (token) => ({ sahkoposti: String(token).slice(3), nimi: null }) });
+
+function vastaus() {
+  const res = { statusCode: 200, headers: {}, body: undefined };
+  res.setHeader = (k, v) => { res.headers[k.toLowerCase()] = v; };
+  res.status = (s) => { res.statusCode = s; return res; };
+  res.json = (b) => { res.body = b; return res; };
+  return res;
+}
+
+async function kutsu(toiminto, { runko, kysely = {}, evaste = '' } = {}) {
+  const req = { method: runko ? 'POST' : 'GET', query: { toiminto, ...kysely }, body: runko, headers: { host: 'localhost:3000', cookie: evaste, ...(runko ? { 'x-hallinta': '1' } : {}) } };
+  const res = vastaus();
+  await handler(req, res);
+  return res;
+}
+
+async function kirjaudu(sahkoposti) {
+  const res = await kutsu('kirjaudu', { runko: { idToken: `ok:${sahkoposti}` } });
+  assert.equal(res.statusCode, 200, JSON.stringify(res.body));
+  return res.headers['set-cookie'].split(';')[0];
+}
+
+const ohita = !TESTIKANTA;
+let kanta;
+before(async () => { if (!ohita) kanta = await alustaTestikanta(); });
+after(async () => { await kanta?.lopeta(); asetaBlob(null); });
+
+test('hallinta: uusi kisa vanhan pohjalta (rakenne, asetukset, materiaalit, pohjat, järjestäjät; ei ampujia)', { skip: ohita && 'TEST_DATABASE_URL puuttuu' }, async () => {
+  const blob = muistiBlob();
+  asetaBlob(blob);
+  const tero = await kirjaudu('tero@example.com');
+  const r = await kutsu('luoKisa', { evaste: tero, runko: { tyyppi: 'SPORTING', nimi: 'Kevät 2026', alku: '2026-05-01', loppu: '2026-05-02', paikka: 'Hyvinkää', joukkuekisa: true,
+    asetukset: { KILPAILUNSTATUS: 'FINISHED', ALOITUS_AIKA: '08:30', POISTETUT_KIEKOT: '3/12', ALKUPAIVA: '2026-05-01' } } });
+  const vanha = r.body.id;
+  await kutsu('tallennaRakenne', { evaste: tero, runko: { id: vanha, layoutit: [{ nro: 1, nimi: 'Metsä', paiva: 1 }, { nro: 2, nimi: 'Pelto', paiva: 2 }],
+    asemat: [{ nro: 1, layout_nro: 1, maks: 25, nimi: 'A' }, { nro: 2, layout_nro: 2, maks: 25 }] } });
+  await kutsu('tallennaOsallistujat', { evaste: tero, runko: { id: vanha, rivit: [{ numero: 1, nimi: 'Ampuja Antti', sarja: 'Y' }] } });
+  assert.equal((await kutsu('lataaMateriaali', { evaste: tero, runko: { id: vanha, tyyppi: 'LOGO', nimi: 'Seura', tiedosto: PNG.toString('base64') } })).statusCode, 200);
+  await kutsu('tallennaMateriaalit', { evaste: tero, runko: { id: vanha, tunnetut: [], materiaalit: [{ tyyppi: 'OHJE', nimi: 'Säännöt', url: 'https://example.com/s.pdf' }] } });
+  const pohja = await kutsu('tallennaTulostepohja', { evaste: tero, runko: { id: vanha, nimi: 'Lappu', pohja: { leveysMm: 148, korkeusMm: 105, elementit: [] } } });
+  assert.equal(pohja.statusCode, 200, JSON.stringify(pohja.body));
+  await kutsu('tallennaKisa', { evaste: tero, runko: { id: vanha, muutokset: { asetukset: { NUMEROLAPPU_POHJA: String(pohja.body.pohja.id) } } } });
+  await kutsu('tallennaJasenet', { evaste: tero, runko: { id: vanha, jasenet: [{ sahkoposti: 'tero@example.com', rooli: 'omistaja' }, { sahkoposti: 'toimisto@example.com', rooli: 'toimisto' }] } });
+  // Taulukosta tuotu lähde: kopio on silti tietokantakisa.
+  await kanta.kysy(`update kilpailu set sheet_id = 'taulukko_1234567890abcdef' where id = $1`, [vanha]);
+
+  const kopio = await kutsu('kopioiKisa', { evaste: tero, runko: { lahde: vanha, nimi: 'Kevät 2027', alku: '2027-05-01', loppu: '2027-05-02', materiaalit: true, pohjat: true, jasenet: true } });
+  assert.equal(kopio.statusCode, 200, JSON.stringify(kopio.body));
+  assert.deepEqual(kopio.body.varoitukset, []);
+  const k = (await kutsu('kisa', { evaste: tero, kysely: { id: kopio.body.id } })).body;
+  assert.equal(k.kilpailu.nimi, 'Kevät 2027');
+  assert.equal(k.kilpailu.tyyppi, 'SPORTING');
+  assert.equal(k.kilpailu.paikka, 'Hyvinkää');
+  assert.equal(k.kilpailu.joukkuekisa, true);
+  assert.equal(k.kilpailu.piilotettu, true);
+  assert.equal(k.kilpailu.sheet_id, null);
+  assert.equal(k.kilpailu.asetukset.KILPAILUNSTATUS, 'UPCOMING');
+  assert.equal(k.kilpailu.asetukset.ALOITUS_AIKA, '08:30');
+  assert.equal(k.kilpailu.asetukset.ALKUPAIVA, '2027-05-01');
+  assert.equal('POISTETUT_KIEKOT' in k.kilpailu.asetukset, false);
+  assert.deepEqual(k.layoutit.map((l) => [l.nro, l.nimi, l.paiva]), [[1, 'Metsä', 1], [2, 'Pelto', 2]]);
+  assert.deepEqual(k.asemat.map((a) => [a.nro, a.layout_nro, a.maks, a.nimi]), [[1, 1, 25, 'A'], [2, 2, 25, null]]);
+  assert.equal(k.osallistujat.length, 0);
+  assert.deepEqual(k.jasenet.map((j) => [j.sahkoposti, j.rooli]).sort(), [['tero@example.com', 'omistaja'], ['toimisto@example.com', 'toimisto']]);
+  // Ladattu logo on kopion oma tiedosto: vanhan kisan tiedostot eivät ole kopion käytössä.
+  const logo = k.materiaalit.find((m) => m.tyyppi === 'LOGO');
+  assert.ok(logo.url.includes(`${kopio.body.id}/`), logo.url);
+  assert.ok([...blob.tiedostot.keys()].some((p) => p.startsWith(`materiaalit/${kopio.body.id}/`)));
+  assert.equal(k.materiaalit.find((m) => m.tyyppi === 'OHJE').url, 'https://example.com/s.pdf');
+  const pohjat = (await kutsu('tulostepohjat', { evaste: tero, kysely: { id: kopio.body.id } })).body;
+  const oma = pohjat.pohjat.find((p) => p.kilpailu_id === kopio.body.id);
+  assert.ok(oma && String(oma.id) !== String(pohja.body.pohja.id));
+  assert.equal(k.kilpailu.asetukset.NUMEROLAPPU_POHJA, String(oma.id));
+
+  // Ilman valintoja: ei materiaaleja, pohjia eikä muita järjestäjiä; pohja-asetus pois.
+  const pelkka = await kutsu('kopioiKisa', { evaste: tero, runko: { lahde: vanha, nimi: 'Pelkkä', alku: '2027-06-01' } });
+  const p = (await kutsu('kisa', { evaste: tero, kysely: { id: pelkka.body.id } })).body;
+  assert.equal(p.materiaalit.length, 0);
+  assert.equal(p.jasenet.length, 1);
+  assert.equal(p.kilpailu.loppu.slice(0, 10) >= '2027-06-01', true);
+  assert.equal('NUMEROLAPPU_POHJA' in p.kilpailu.asetukset, false);
+
+  // Toimisto kopioi rakenteen, mutta ei järjestäjiä; ilman luontioikeutta ei mitään.
+  const toimisto = await kirjaudu('toimisto@example.com');
+  assert.equal((await kutsu('kopioiKisa', { evaste: toimisto, runko: { lahde: vanha, nimi: 'X', alku: '2027-06-01' } })).statusCode, 403);
+  await kutsu('tallennaJarjestaja', { evaste: tero, runko: { sahkoposti: 'toimisto@example.com', luontioikeus: true } });
+  const toimisto2 = await kirjaudu('toimisto@example.com');
+  assert.equal((await kutsu('kopioiKisa', { evaste: toimisto2, runko: { lahde: vanha, nimi: 'X', alku: '2027-06-01', jasenet: true } })).statusCode, 403);
+  const oma2 = await kutsu('kopioiKisa', { evaste: toimisto2, runko: { lahde: vanha, nimi: 'Toimiston', alku: '2027-06-01' } });
+  assert.equal(oma2.statusCode, 200, JSON.stringify(oma2.body));
+  // Ranking-kausi ei kopioidu tällä.
+  const kausi = await kutsu('luoKisa', { evaste: tero, runko: { tyyppi: 'RANKING', nimi: 'Ranking 2026' } });
+  assert.equal((await kutsu('kopioiKisa', { evaste: tero, runko: { lahde: kausi.body.id, nimi: 'R', alku: '2027-01-01' } })).statusCode, 409);
+});

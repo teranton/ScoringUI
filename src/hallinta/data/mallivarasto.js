@@ -10,6 +10,7 @@ import { seuraLyhenteet } from '../logiikka/tuonti.js';
 import { koodiKohteet, poistetutArvoksi, poistetutListana } from '../logiikka/mobiili.js';
 import { rankingLahde, tarkistaRankingSyote } from '../../tietokanta/ranking.js';
 import { jasennaHaku, ryhmitteleAmpujat } from '../../tietokanta/ampujat.js';
+import { kopionAsetukset } from '../logiikka/kisaKopio.js';
 
 const AVAIN = 'tt-hallinta-malli-v1';
 
@@ -221,6 +222,30 @@ export function luoMallivarasto({ tallennus = selainTallennus(), viive = 0, nyt 
       };
       kirjaa(tila.kilpailut[id], 'kilpailu', id, null, kilpailu);
       return { id };
+    }),
+
+    // Kuten api/hallinta.js kopioiKisa: radat, asemat, asetukset ja valinnoilla materiaalit ja järjestäjät, ei ampujia.
+    kopioiKilpailu: (lahdeId, v) => toimi(() => {
+      const i = kayttaja();
+      if (!i.paakayttaja && !(tila.jarjestajat || []).includes(i.sahkoposti)) throw new OikeusVirhe('Kisan luonti vaatii pääkäyttäjän hyväksynnän.');
+      const lahde = kisa(lahdeId, 'asetukset');
+      if (lahde.kilpailu.tyyppi === 'RANKING') throw new Error('Ranking-kausi jatkuu Ranking-sivun Seuraava kausi -toiminnolla.');
+      if (v.jasenet && !i.paakayttaja && rooli(lahde) !== 'omistaja') throw new OikeusVirhe('Järjestäjät kopioi vanhan kisan omistaja.');
+      const id = uusiId('k');
+      const muut = v.jasenet ? lahde.jasenet.filter((j) => j.sahkoposti !== i.sahkoposti) : [];
+      const yhteiset = new Set(lahde.kilpailu.asetukset?.NUMEROLAPPU_POHJA ? [String(lahde.kilpailu.asetukset.NUMEROLAPPU_POHJA)] : []);
+      const kilpailu = {
+        ...syvakopio(lahde.kilpailu), id, versio: 1, nimi: v.nimi, alku: v.alku, loppu: v.loppu || v.alku, paikka: v.paikka ?? lahde.kilpailu.paikka,
+        piilotettu: v.piilotettu !== false, testi: !!v.testi, sheet_id: null,
+        asetukset: kopionAsetukset(lahde.kilpailu.asetukset, { alku: v.alku, yhteisetPohjat: yhteiset })
+      };
+      tila.kilpailut[id] = {
+        kilpailu, layoutit: syvakopio(lahde.layoutit), asemat: syvakopio(lahde.asemat), osallistujat: [], tulokset: {}, ratkot: {}, joukkueet: [], aikataulu: [],
+        ilmoittautumiset: [], saapumiset: {}, materiaalit: v.materiaalit ? syvakopio(lahde.materiaalit || []).map((m) => ({ ...m, id: uusiId('m') })) : [],
+        jasenet: [{ sahkoposti: i.sahkoposti, rooli: 'omistaja' }, ...syvakopio(muut)], loki: []
+      };
+      kirjaa(tila.kilpailut[id], 'kilpailu', id, null, { kopio: lahdeId, nimi: v.nimi });
+      return { id, varoitukset: [] };
     }),
 
     // Kauden ranking kuten api/hallinta.js tallennaRanking: vain tietokantakausi, kisat ja tulokset korvataan.
