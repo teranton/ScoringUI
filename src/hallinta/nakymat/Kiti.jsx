@@ -5,14 +5,17 @@ import { useMemo, useState } from 'react';
 import { BadgeCheck, Download, Send, ShieldAlert } from 'lucide-react';
 import { Button } from '../../components/ui/button';
 import { saa } from '../logiikka/oikeudet.js';
-import { KITI_OTSIKOT, eiKorttia, kitiCsv, kitiRivit, tuomariOk } from '../logiikka/kiti.js';
+import { KITI_OTSIKOT, eiKorttia, kitiRivit, kitiValilehti, tuomariOk } from '../logiikka/kiti.js';
 import { Kentta, Merkki, Paneeli, Sivu, Viesti } from '../komponentit/Yhteiset.jsx';
 import { pieniKentta, thLuokka, tdLuokka, useToiminto } from '../komponentit/apu.js';
 
 const KORTIN_VARI = { VOIMASSA: 'vihrea', VANHENTUNUT: 'keltainen', EI_KORTTIA: 'punainen', EI_PROFIILIA: 'harmaa', VIRHE: 'harmaa' };
 
-function lataaTiedosto(nimi, sisalto) {
-  const url = URL.createObjectURL(new Blob([sisalto], { type: 'text/csv;charset=utf-8' }));
+// Kitin tiedostotuonti lukee vain .xlsx:ää. Kirjoitin ladataan vasta painettaessa, joten sivun paketti ei kasva.
+async function lataaKitiXlsx(nimi, rivit) {
+  const { luoXlsx, XLSX_TYYPPI } = await import('../logiikka/xlsx.js');
+  const tavut = await luoXlsx([kitiValilehti(rivit)]);
+  const url = URL.createObjectURL(new Blob([tavut], { type: XLSX_TYYPPI }));
   const a = document.createElement('a');
   a.href = url;
   a.download = nimi;
@@ -133,7 +136,7 @@ function TuloksetKitiin({ varasto, kisa, setKisa, istunto }) {
   return (
     <Paneeli
       otsikko="Tulokset Kitiin"
-      toiminnot={<Button size="sm" variant="outline" disabled={!rivit.length} onClick={() => lataaTiedosto(`kiti-${kisa.kilpailu.id}.csv`, kitiCsv(rivit))}><Download className="h-4 w-4" aria-hidden /> Lataa CSV</Button>}
+      toiminnot={<Button size="sm" variant="outline" disabled={!rivit.length} onClick={() => aja(() => lataaKitiXlsx(`kiti-${kisa.kilpailu.id}.xlsx`, rivit))}><Download className="h-4 w-4" aria-hidden /> Lataa Excel (.xlsx)</Button>}
     >
       <Viesti tyyppi="virhe">{virhe}</Viesti>
       <p className="mb-3 text-sm">
@@ -147,7 +150,7 @@ function TuloksetKitiin({ varasto, kisa, setKisa, istunto }) {
           {virheet.length > 12 ? <div className="text-xs">…ja {virheet.length - 12} muuta</div> : null}
         </Viesti>
       ) : null}
-      {!saaLahettaa ? <Viesti className="mb-2">Tulokset Kitiin lähettää kilpailun omistaja. Voit ladata rivit CSV-tiedostona.</Viesti> : null}
+      {!saaLahettaa ? <Viesti className="mb-2">Tulokset Kitiin lähettää kilpailun omistaja. Voit ladata rivit Excel-tiedostona Kitin tiedostotuontiin.</Viesti> : null}
       {saaLahettaa ? <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); laheta(); }}>
         <Kentta otsikko="Kitin kilpailun numero" ohje={sidottu ? `Kisa on sidottu Kitin kilpailuun ${sidottu}; vain pääkäyttäjä voi vaihtaa sen.` : 'Kilpailu luodaan ensin Kitissä. Ensimmäinen lähetys sitoo kisan tähän numeroon.'}>
           <input className={`${pieniKentta} w-32`} inputMode="numeric" value={kitiKilpailu} onChange={(e) => setKitiKilpailu(e.target.value.replace(/\D/g, ''))} required />
