@@ -362,6 +362,24 @@ export function luoMallivarasto({ tallennus = selainTallennus(), viive = 0, nyt 
       return k.saapumiset[osallistujaId] || null;
     }),
 
+    // Logot ja ohjeet. Mallissa tiedosto tallentuu data-osoitteena selaimeen (tietokannassa Vercel Blobiin).
+    lataaMateriaali: (id, { tyyppi, nimi, tiedosto, mime }) => toimi(() => {
+      const k = kisa(id, 'asetukset');
+      k.materiaalit ||= [];
+      const rivi = { id: uusiId('m'), tyyppi, nimi: String(nimi || '').trim() || tyyppi, url: `data:${mime || 'application/octet-stream'};base64,${tiedosto}`, jarjestys: k.materiaalit.length };
+      k.materiaalit.push(rivi);
+      kirjaa(k, 'materiaali', rivi.id, null, { ...rivi, url: '(tiedosto)' });
+      return k.materiaalit;
+    }),
+
+    tallennaMateriaalit: (id, materiaalit) => toimi(() => {
+      const k = kisa(id, 'asetukset');
+      const vanha = k.materiaalit || [];
+      k.materiaalit = materiaalit.map((m, i) => ({ id: m.id ?? uusiId('m'), tyyppi: m.tyyppi, nimi: m.nimi, url: m.url, jarjestys: i }));
+      kirjaa(k, 'materiaali', id, vanha.map((m) => m.nimi), k.materiaalit.map((m) => m.nimi));
+      return k.materiaalit;
+    }),
+
     tallennaJasen: (id, { sahkoposti, rooli: r }) => toimi(() => {
       const k = kisa(id, 'kayttajat');
       const s = String(sahkoposti || '').trim().toLowerCase();

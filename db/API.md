@@ -38,7 +38,7 @@ Skeema: `db/migraatiot/001_perusrakenne.sql` (kommentit taulujen kohdalla). Muut
                 aloitusasema, tauko, tuomari, teksti }],
   finaali:   [{ id, sarja, kierros, ottelu_nro, siemen_a, siemen_b, osallistuja_a, osallistuja_b, nimi_a, nimi_b,
                 tulos_a, tulos_b, voittaja }],
-  materiaalit: [{ id, tyyppi: 'LOGO'|'OHJE', nimi, url, jarjestys }],
+  materiaalit: [{ id, tyyppi: 'LOGO'|'OHJE', nimi, url, jarjestys }],  // url: https tai /api/logoProxy?materiaali=<kisa>/<tiiviste>.<pääte>
   // vain toimisto/omistaja:
   ilmoittautumiset: [{ id, lahde, nimi, sarja, seura, sportti_id, sahkoposti, puhelin, lisatiedot, tuomarikortti,
                        maksu_tarkistettava, varasija, siirretty, osallistuja_id, luotu }],
@@ -122,7 +122,8 @@ Vastaus on aina JSON. Virhe: `{ error }` ja status 400 (arvo), 401 (ei kirjautun
 | `tallennaIlmoittautumiset` | POST | `{ id, rivit: [{ id?, lahde, nimi, … }], poista: [id] }` | `{ ilmoittautumiset, poistetut }`. Muutoksessa vain annetut kentät muuttuvat; uusi ilman `lahde`a = `MUU` |
 | `tallennaSaapuminen` | POST | `{ id, osallistuja_id, saapunut, maksutapa, summa, maksutapa2, summa2, ennen }` tai `{ id, osallistuja_id, poista: true }` | `{ saapuminen }` |
 | `tallennaFinaali` | POST | `{ id, sarjat?: ['Y'], ottelut: [...] }` | korvaa annetut sarjat (tai kaikki) |
-| `tallennaMateriaalit` | POST | `{ id, materiaalit: [{ tyyppi, nimi, url (https) }] }` | korvaa kaikki |
+| `tallennaMateriaalit` | POST | `{ id, materiaalit: [{ tyyppi, nimi, url }], tunnetut?: [id] }` (toimisto) | `{ materiaalit }`: korvaa kaikki (järjestys = listan järjestys). `tunnetut` = rivit, jotka selain näki: muut (toisen järjestäjän sillä välin lataamat) säilyvät listan lopussa. `url` = https-osoite tai kisan oma ladattu tiedosto (`/api/logoProxy?materiaali=…`). Listalta poistettu ladattu tiedosto poistetaan Blobista (alle 2 min sitten ladattu vasta myöhemmin) |
+| `lataaMateriaali` | POST | `{ id, tyyppi: 'LOGO'\|'OHJE', nimi, tiedosto (base64) }` (toimisto) | `{ materiaalit }`: tallentaa tiedoston Vercel Blobiin ja lisää rivin listan loppuun. Tiedosto tunnistetaan sisällöstä: logo PNG, JPEG tai WebP enintään 2 Mt, ohje myös PDF enintään 3 Mt; SVG ja muut 415, liian suuri 413, ilman `BLOB_READ_WRITE_TOKEN`ia 503 |
 | `tallennaJasenet` | POST | `{ id, jasenet: [{ sahkoposti, rooli }] }` | korvaa kaikki; omistaja vaaditaan |
 | `tallennaSeurat` | POST | `{ seurat: [{ nimi, lyhenne }] }` | lisää tai päivittää nimen mukaan |
 | `tulostepohjat` | GET | `id` (kisa, kirjuri; ilman: vain yhteiset) | `{ oletus, pohjat: [{ id, kilpailu_id, tyyppi, nimi, lahde: 'SLIDES'\|'KUVA', lahde_id, luoja, luotu, muokattu }] }`: numerolappujen pohjat (kisan omat ja yhteiset, `kilpailu_id` null) ilman sisältöä; `oletus` = kisan asetus `NUMEROLAPPU_POHJA` |
@@ -163,6 +164,15 @@ tuloksissa toimivat. Siirtämättömät ilmoittautumiset näkyvät `ILMOITTAUTUM
   (`muokkaaja` = `mobiili`), ei koskaan toimiston syöttämän päälle. `TOIMISTO` (oletus): toimisto tuo `kirjausKortit`-listalta.
 - `api/ilmoittaudu.js` tallentaa tietokantakisan lomakkeen tauluun `ilmoittautuminen` (`lahde` = `LOMAKE`, `varasija`),
   samoin säännöin (`ILMOITTAUTUMISTAPA`, `ILMOITTAUTUMINEN_PAATTYY`, sarjat, maksimi ja varasijat, kaksoiskappaleet).
+
+## Logot ja ohjeet
+
+Hallinnassa ladattu tiedosto on Vercel Blobissa polussa `materiaalit/<kisan id>/<SHA-256, 32 merkkiä>.<png|jpg|webp|pdf>`
+(`api/_lib/materiaalit.js`, säilön pääsy `BLOB_ACCESS` kuten kisojen kuvissa). Rivin `url` on suhteellinen
+`/api/logoProxy?materiaali=<kisan id>/<tiiviste>.<pääte>`, joten sama rivi toimii jokaisessa osoitteessa; `api/logoProxy.js`
+lukee tiedoston Blobista ja tarjoaa sen sovelluksen omasta osoitteesta (vuorokauden välimuisti). Julkinen sivu
+(`src/utils/materials.js`), tulosteet ja hallinta tunnistavat osoitteen `src/utils/omatMateriaalit.js`:llä. Drive- ja
+muut https-osoitteet (tuodut kisat) toimivat kuten ennen.
 
 ## Vanhat kisat
 
