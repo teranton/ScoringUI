@@ -1,6 +1,7 @@
 // Neon-rajapinnan kilpailumalli (GET /api/hallinta?toiminto=kisa, db/API.md) tulostedataksi (malli.js).
 // Tulokset lasketaan samalla laskeTulokset-funktiolla kuin julkinen Tulokset Y.
 import { laskeTulokset, onVapaaPaikka } from '../tietokanta/tuloslaskenta.js';
+import { omaMateriaali } from '../utils/omatMateriaalit.js';
 
 const teksti = (v) => String(v ?? '').trim();
 const luku = (v) => {
@@ -30,8 +31,10 @@ export function paivanPvm(alku, paiva) {
 }
 
 // Driven logot haetaan kuten julkisella sivulla /api/logoProxy:n kautta (Driven kuvat eivät näy suoraan <img>:nä);
-// muut https-osoitteet (esim. Vercel Blob) sellaisinaan.
+// hallinnassa ladattu tiedosto (/api/logoProxy?materiaali=…) ja muut https-osoitteet sellaisinaan.
 export function logonOsoite(url) {
+  const oma = omaMateriaali(url);
+  if (oma) return oma;
   let osoite;
   try {
     osoite = new URL(teksti(url));

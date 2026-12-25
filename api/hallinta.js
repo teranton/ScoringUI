@@ -16,6 +16,11 @@ import { POISTETUT_KIEKOT_CONFIG, PoistetutKiekot, korttiTab } from './_lib/pois
 import { LOKI_OTSIKKO } from './_lib/kirjausData.js';
 import { TuontiVirhe, tuoSlidesPohja } from './_lib/slidesTuonti.js';
 import { tarkistaPohja } from '../src/tulosteet/pohja.js';
+import { MATERIAALI_OSOITE, omaMateriaali } from '../src/utils/omatMateriaalit.js';
+import { MateriaaliVirhe, siivoaMateriaalit, tallennaMateriaali, tarkistaTiedosto } from './_lib/materiaalit.js';
+
+const lueMateriaalit = (kilpailuId) => kysy(
+  'select id, tyyppi, nimi, url, jarjestys from materiaali where kilpailu_id = $1 order by tyyppi, jarjestys, id', [kilpailuId]);
 
 async function laitevalilehdet(kysyja, kilpailuId, { lukitse = false } = {}) {
   const rivit = await kysyja(`select nimi, rivit from kirjaus_valilehti where kilpailu_id = $1 and nimi = any($2::text[]) ${lukitse ? 'for update' : ''}`,
@@ -99,10 +104,19 @@ async function kirjaa(db, { kilpailuId, taulu, avain, vanha = null, uusi = null,
 // ---------- käyttäjä ja oikeudet ----------
 
 async function kayttajaSahkopostilla(sahkoposti) {
-  const [rivi] = await kysy('select id, sahkoposti, nimi, paakayttaja from kayttaja where sahkoposti = $1', [sahkoposti]);
+  const [rivi] = await kysy('select id, sahkoposti, nimi, paakayttaja, luontioikeus from kayttaja where sahkoposti = $1', [sahkoposti]);
   if (!rivi) return null;
-  return { ...rivi, paakayttaja: rivi.paakayttaja || paakayttajatYmparistosta().has(rivi.sahkoposti) };
+  const paakayttaja = rivi.paakayttaja || paakayttajatYmparistosta().has(rivi.sahkoposti);
+  // Luontioikeus (006): pääkäyttäjän hyväksymä järjestäjä luo omia kisoja. Se ei anna mitään oikeutta muihin kisoihin.
+  return { ...rivi, paakayttaja, saaLuoda: paakayttaja || rivi.luontioikeus };
 }
+
+const istunnonTiedot = (k) => ({ sahkoposti: k.sahkoposti, nimi: k.nimi, paakayttaja: k.paakayttaja, saaLuoda: k.saaLuoda });
+const sahkopostiArvo = (arvo) => {
+  const s = String(arvo || '').trim().toLowerCase();
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(s) || s.length > 200) throw new Virhe(400, `sähköposti: ${arvo}`);
+  return s;
+};
 
 async function istunnonKayttaja(req) {
   const sahkoposti = tarkistaIstunto(lueEvaste(req));
@@ -207,7 +221,24 @@ async function kisanSporttiIdt(kilpailuId) {
 
 const lukuToiminnot = {
   async istunto({ kayttaja }) {
-    return { kayttaja: kayttaja && { sahkoposti: kayttaja.sahkoposti, nimi: kayttaja.nimi, paakayttaja: kayttaja.paakayttaja } };
+    return { kayttaja: kayttaja && istunnonTiedot(kayttaja) };
+  },
+
+  // Hyväksytyt järjestäjät (luontioikeus) ja pääkäyttäjät: vain pääkäyttäjä.
+  async jarjestajat({ kayttaja }) {
+    if (!kayttaja.paakayttaja) throw new Virhe(403, 'Vain pääkäyttäjä näkee järjestäjät');
+    const ymparisto = [...paakayttajatYmparistosta()];
+    const rivit = await kysy(`select k.sahkoposti, k.nimi, k.paakayttaja, k.luontioikeus, k.kirjautunut,
+        (select count(*)::int from kilpailu_jasen j where j.kayttaja_id = k.id and j.rooli = 'omistaja') as omistaja
+      from kayttaja k where k.luontioikeus or k.paakayttaja or k.sahkoposti = any($1::text[]) order by k.sahkoposti`, [ymparisto]);
+    const loydetyt = new Set(rivit.map((r) => r.sahkoposti));
+    const puuttuvat = ymparisto.filter((s) => !loydetyt.has(s))
+      .map((s) => ({ sahkoposti: s, nimi: null, paakayttaja: true, luontioikeus: false, kirjautunut: null, omistaja: 0 }));
+    return {
+      jarjestajat: [...rivit, ...puuttuvat]
+        .map((r) => ({ ...r, paakayttaja: r.paakayttaja || ymparisto.includes(r.sahkoposti) }))
+        .sort((a, b) => a.sahkoposti.localeCompare(b.sahkoposti))
+    };
   },
 
   async kisat({ kayttaja }) {
@@ -403,8 +434,9 @@ const kirjoitusToiminnot = {
     return { ok: true };
   },
 
+  // Pääkäyttäjä tai hyväksytty järjestäjä (luontioikeus); luoja on uuden kisan omistaja.
   async luoKisa({ kayttaja, runko }) {
-    if (!kayttaja.paakayttaja) throw new Virhe(403, 'Vain pääkäyttäjä luo kisoja');
+    if (!kayttaja.saaLuoda) throw new Virhe(403, 'Kisan luonti vaatii pääkäyttäjän hyväksynnän');
     const tyyppi = String(runko.tyyppi || '').toUpperCase();
     if (!TYYPIT.includes(tyyppi)) throw new Virhe(400, `tyyppi: ${TYYPIT.join(', ')}`);
     const nimi = teksti(runko.nimi, 200);
@@ -740,27 +772,62 @@ const kirjoitusToiminnot = {
     const { kilpailuId } = await vaadiRooli(kayttaja, runko.id, 'toimisto');
     const materiaalit = lista(runko.materiaalit, 'materiaalit').map((m, i) => {
       const url = teksti(m.url, 2000);
-      if (!url || !/^https:\/\//.test(url)) throw new Virhe(400, 'materiaali: https-osoite vaaditaan');
+      // https-osoite (esim. Drive) tai hallinnassa ladattu tiedosto (/api/logoProxy?materiaali=…, src/utils/omatMateriaalit.js).
+      const oma = omaMateriaali(url);
+      if (!url || (!oma && !/^https:\/\//.test(url))) throw new Virhe(400, 'materiaali: https-osoite tai ladattu tiedosto vaaditaan');
+      if (oma && !oma.slice(MATERIAALI_OSOITE.length).startsWith(`${kilpailuId}/`)) throw new Virhe(400, 'materiaali: toisen kisan tiedosto');
       const tyyppi = String(m.tyyppi || '').toUpperCase();
       if (!['LOGO', 'OHJE'].includes(tyyppi)) throw new Virhe(400, 'materiaali: tyyppi LOGO tai OHJE');
-      return { tyyppi, nimi: teksti(m.nimi, 200) || tyyppi, url, jarjestys: i };
+      return { tyyppi, nimi: teksti(m.nimi, 200) || tyyppi, url: oma || url, jarjestys: i };
     });
-    await kisanTransaktio(kilpailuId, async (db) => {
+    // tunnetut = rivien id:t, jotka selain näki. Rivi, jota se ei nähnyt (toisen järjestäjän juuri lataama), säilyy
+    // listan lopussa, eikä sen tiedostoa poisteta. Ilman tunnetut-listaa koko lista korvataan kuten ennen.
+    const tunnetut = runko.tunnetut == null ? null : new Set(lista(runko.tunnetut, 'tunnetut').map(String));
+    const { vanhat, uudet } = await kisanTransaktio(kilpailuId, async (db) => {
+      const { rows } = await db.query('select id, tyyppi, nimi, url, jarjestys from materiaali where kilpailu_id = $1 order by tyyppi, jarjestys, id', [kilpailuId]);
+      const sailyvat = tunnetut ? rows.filter((r) => !tunnetut.has(String(r.id))) : [];
+      const kaikki = [...materiaalit, ...sailyvat.map((r) => ({ tyyppi: r.tyyppi, nimi: r.nimi, url: r.url }))]
+        .map((m, i) => ({ ...m, jarjestys: i }));
       await db.query('delete from materiaali where kilpailu_id = $1', [kilpailuId]);
-      for (const m of materiaalit) {
+      for (const m of kaikki) {
         await db.query('insert into materiaali (kilpailu_id, tyyppi, nimi, url, jarjestys) values ($1, $2, $3, $4, $5)',
           [kilpailuId, m.tyyppi, m.nimi, m.url, m.jarjestys]);
       }
-      await kirjaa(db, { kilpailuId, taulu: 'materiaali', avain: { id: kilpailuId }, uusi: materiaalit, kayttaja: kayttaja.sahkoposti });
+      await kirjaa(db, { kilpailuId, taulu: 'materiaali', avain: { id: kilpailuId }, vanha: rows, uusi: kaikki, kayttaja: kayttaja.sahkoposti });
+      return { vanhat: rows, uudet: kaikki };
     });
-    return { materiaalit };
+    // Poistetut tiedostot pois Blobista vasta, kun tallennus on onnistunut.
+    await siivoaMateriaalit(kilpailuId, { vanhat: vanhat.map((m) => m.url), uudet: uudet.map((m) => m.url) });
+    return { materiaalit: await lueMateriaalit(kilpailuId) };
+  },
+
+  // Tiedoston lataus: { id, tyyppi, nimi, tiedosto (base64) } → tiedosto Blobiin ja rivi listan loppuun.
+  async lataaMateriaali({ kayttaja, runko }) {
+    const { kilpailuId } = await vaadiRooli(kayttaja, runko.id, 'toimisto');
+    const tyyppi = String(runko.tyyppi || '').toUpperCase();
+    if (!['LOGO', 'OHJE'].includes(tyyppi)) throw new Virhe(400, 'materiaali: tyyppi LOGO tai OHJE');
+    const nimi = teksti(runko.nimi, 200) || tyyppi;
+    let url;
+    try {
+      url = await tallennaMateriaali(kilpailuId, tarkistaTiedosto(runko.tiedosto, tyyppi));
+    } catch (virhe) {
+      if (virhe instanceof MateriaaliVirhe) throw new Virhe(virhe.status, virhe.message);
+      throw virhe;
+    }
+    await kisanTransaktio(kilpailuId, async (db) => {
+      const { rows: [{ seuraava }] } = await db.query(
+        'select coalesce(max(jarjestys) + 1, 0)::int as seuraava from materiaali where kilpailu_id = $1', [kilpailuId]);
+      const { rows: [rivi] } = await db.query(`insert into materiaali (kilpailu_id, tyyppi, nimi, url, jarjestys)
+        values ($1, $2, $3, $4, $5) returning id, tyyppi, nimi, url, jarjestys`, [kilpailuId, tyyppi, nimi, url, seuraava]);
+      await kirjaa(db, { kilpailuId, taulu: 'materiaali', avain: { id: kilpailuId, materiaali: rivi.id }, uusi: rivi, kayttaja: kayttaja.sahkoposti });
+    });
+    return { materiaalit: await lueMateriaalit(kilpailuId) };
   },
 
   async tallennaJasenet({ kayttaja, runko }) {
     const { kilpailuId } = await vaadiRooli(kayttaja, runko.id, 'omistaja');
     const jasenet = lista(runko.jasenet, 'jasenet').map((j) => {
-      const sahkoposti = String(j.sahkoposti || '').trim().toLowerCase();
-      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(sahkoposti)) throw new Virhe(400, `sähköposti: ${j.sahkoposti}`);
+      const sahkoposti = sahkopostiArvo(j.sahkoposti);
       if (!ROOLIEN_TASO[j.rooli]) throw new Virhe(400, 'rooli: omistaja, toimisto tai kirjuri');
       return { sahkoposti, rooli: j.rooli };
     });
@@ -871,6 +938,24 @@ const kirjoitusToiminnot = {
       if (e instanceof KitiVirhe) throw new Virhe(e.status, e.message);
       throw e;
     }
+  },
+
+  // Pääkäyttäjä hyväksyy järjestäjän luomaan omia kisoja tai perii luvan. Perutun luvan jälkeen jo luodut kisat
+  // jäävät hänelle (omistajuus on kisan jäsenyys), mutta uusia hän ei luo.
+  async tallennaJarjestaja({ kayttaja, runko }) {
+    if (!kayttaja.paakayttaja) throw new Virhe(403, 'Vain pääkäyttäjä hyväksyy järjestäjiä');
+    const sahkoposti = sahkopostiArvo(runko.sahkoposti);
+    const luontioikeus = totuus(runko.luontioikeus);
+    const jarjestaja = await transaktio(async (db) => {
+      const { rows: [vanha] } = await db.query('select luontioikeus from kayttaja where sahkoposti = $1 for update', [sahkoposti]);
+      const { rows: [rivi] } = await db.query(`insert into kayttaja (sahkoposti, luontioikeus) values ($1, $2)
+        on conflict (sahkoposti) do update set luontioikeus = excluded.luontioikeus
+        returning sahkoposti, nimi, paakayttaja, luontioikeus, kirjautunut`, [sahkoposti, luontioikeus]);
+      await kirjaa(db, { kilpailuId: null, taulu: 'kayttaja', avain: { sahkoposti }, vanha: vanha ? { luontioikeus: vanha.luontioikeus } : null,
+        uusi: { luontioikeus }, kayttaja: kayttaja.sahkoposti });
+      return rivi;
+    });
+    return { jarjestaja: { ...jarjestaja, paakayttaja: jarjestaja.paakayttaja || paakayttajatYmparistosta().has(sahkoposti) } };
   },
 
   async tallennaSeurat({ kayttaja, runko }) {
@@ -1004,9 +1089,11 @@ export function luoKasittelija({ tarkistaToken = tarkistaGoogleToken, tuoSlides 
           on conflict (sahkoposti) do update set nimi = coalesce(excluded.nimi, kayttaja.nimi) returning id`, [tiedot.sahkoposti, tiedot.nimi]);
         const kayttaja = await kayttajaSahkopostilla(tiedot.sahkoposti);
         const [jasen] = await kysy('select 1 from kilpailu_jasen where kayttaja_id = $1 limit 1', [rivi.id]);
-        if (!kayttaja.paakayttaja && !jasen) throw new Virhe(403, `${tiedot.sahkoposti} ei ole minkään kisan järjestäjä`);
+        if (!kayttaja.saaLuoda && !jasen) throw new Virhe(403, `${tiedot.sahkoposti} ei ole minkään kisan järjestäjä`);
+        // Omistaja näkee Käyttöoikeudet-sivulla, onko kutsuttu jo kirjautunut.
+        await kysy('update kayttaja set kirjautunut = now() where id = $1', [rivi.id]);
         asetaIstuntoEvaste(req, res, luoIstunto(kayttaja.sahkoposti));
-        return lahetaJson(res, 200, { kayttaja: { sahkoposti: kayttaja.sahkoposti, nimi: kayttaja.nimi, paakayttaja: kayttaja.paakayttaja } });
+        return lahetaJson(res, 200, { kayttaja: istunnonTiedot(kayttaja) });
       }
 
       const fn = kirjoitusToiminnot[toiminto];

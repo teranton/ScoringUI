@@ -185,3 +185,55 @@ test('hallinta: kisan luonti, rakenne, osallistujat, tulokset, oikeudet', { skip
   const versio = (await kanta.kysy('select versio from kilpailu where id = $1', [id]))[0].versio;
   assert.ok(versio > 5, `kilpailun versio kasvaa muutoksista (${versio})`);
 });
+
+test('hallinta: hyväksytty järjestäjä luo omia kisoja, ei saa muiden kisoihin oikeuksia', { skip: tietokanta.ohita && 'TEST_DATABASE_URL puuttuu' }, async () => {
+  const tero = await kirjaudu('tero@example.com');
+  const teronKisa = (await kutsu('luoKisa', { evaste: tero, runko: { nimi: 'Teron kisa', tyyppi: 'COMPAK' } })).body.id;
+
+  // Ennen hyväksyntää: ei kirjautumista (ei jäsenyyksiä), eikä järjestäjälistaa muille kuin pääkäyttäjälle.
+  assert.equal((await kutsu('kirjaudu', { runko: { idToken: 'ok:seura@example.com' } })).statusCode, 403);
+  const hyvaksy = await kutsu('tallennaJarjestaja', { evaste: tero, runko: { sahkoposti: ' Seura@Example.com ', luontioikeus: true } });
+  assert.equal(hyvaksy.statusCode, 200, JSON.stringify(hyvaksy.body));
+  assert.equal(hyvaksy.body.jarjestaja.luontioikeus, true);
+
+  const seura = await kirjaudu('seura@example.com');
+  const istunto = await kutsu('istunto', { evaste: seura });
+  assert.deepEqual(istunto.body.kayttaja, { sahkoposti: 'seura@example.com', nimi: null, paakayttaja: false, saaLuoda: true });
+  assert.equal((await kutsu('jarjestajat', { evaste: seura })).statusCode, 403);
+  assert.equal((await kutsu('tallennaJarjestaja', { evaste: seura, runko: { sahkoposti: 'kaveri@example.com', luontioikeus: true } })).statusCode, 403);
+  assert.equal((await kutsu('tallennaSeurat', { evaste: seura, runko: { seurat: [{ nimi: 'X' }] } })).statusCode, 403);
+
+  // Oma kisa: omistaja. Muiden kisat: ei näy listassa eikä aukea.
+  const oma = await kutsu('luoKisa', { evaste: seura, runko: { nimi: 'Seuran kisa', tyyppi: 'SPORTING' } });
+  assert.equal(oma.statusCode, 200, JSON.stringify(oma.body));
+  const kisat = (await kutsu('kisat', { evaste: seura })).body.kisat;
+  assert.deepEqual(kisat.map((k) => [k.id, k.rooli]), [[oma.body.id, 'omistaja']]);
+  assert.equal((await kutsu('kisa', { evaste: seura, kysely: { id: teronKisa } })).statusCode, 403);
+  assert.equal((await kutsu('tallennaJasenet', { evaste: seura, runko: { id: teronKisa, jasenet: [{ sahkoposti: 'seura@example.com', rooli: 'omistaja' }] } })).statusCode, 403);
+  assert.equal((await kutsu('tallennaKisa', { evaste: seura, runko: { id: teronKisa, muutokset: { nimi: 'Kaapattu' } } })).statusCode, 403);
+
+  // Kutsuttu näkyy omistajalle, kirjautunut vasta kirjautumisen jälkeen.
+  await kutsu('tallennaJasenet', { evaste: seura, runko: { id: oma.body.id, jasenet: [
+    { sahkoposti: 'seura@example.com', rooli: 'omistaja' }, { sahkoposti: 'kirjuri2@example.com', rooli: 'kirjuri' }] } });
+  const ennen = (await kutsu('kisa', { evaste: seura, kysely: { id: oma.body.id } })).body.jasenet;
+  assert.equal(ennen.find((j) => j.sahkoposti === 'kirjuri2@example.com').kirjautunut, false);
+  assert.equal(ennen.find((j) => j.sahkoposti === 'seura@example.com').kirjautunut, true);
+  // Kirjuri ei saa luoda kisoja eikä näe muita.
+  const kirjuri = await kirjaudu('kirjuri2@example.com');
+  assert.equal((await kutsu('luoKisa', { evaste: kirjuri, runko: { nimi: 'X', tyyppi: 'COMPAK' } })).statusCode, 403);
+  const jalkeen = (await kutsu('kisa', { evaste: seura, kysely: { id: oma.body.id } })).body.jasenet;
+  assert.equal(jalkeen.find((j) => j.sahkoposti === 'kirjuri2@example.com').kirjautunut, true);
+
+  // Pääkäyttäjän lista: ympäristön pääkäyttäjä ja hyväksytty järjestäjä omistajuuksineen.
+  const lista = (await kutsu('jarjestajat', { evaste: tero })).body.jarjestajat;
+  assert.deepEqual(lista.map((j) => [j.sahkoposti, j.paakayttaja, j.luontioikeus]),
+    [['seura@example.com', false, true], ['tero@example.com', true, false]]);
+  assert.equal(lista[0].omistaja, 1);
+  assert.ok(lista.find((j) => j.sahkoposti === 'seura@example.com').kirjautunut);
+
+  // Luvan peruminen: uusia ei synny, oma kisa jää.
+  await kutsu('tallennaJarjestaja', { evaste: tero, runko: { sahkoposti: 'seura@example.com', luontioikeus: false } });
+  assert.equal((await kutsu('luoKisa', { evaste: seura, runko: { nimi: 'Toinen', tyyppi: 'COMPAK' } })).statusCode, 403);
+  assert.equal((await kutsu('kisa', { evaste: seura, kysely: { id: oma.body.id } })).statusCode, 200);
+  assert.equal((await kutsu('tallennaJarjestaja', { evaste: tero, runko: { sahkoposti: 'ei osoite', luontioikeus: true } })).statusCode, 400);
+});
