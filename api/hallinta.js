@@ -604,6 +604,8 @@ const kirjoitusToiminnot = {
     return kisanTransaktio(kilpailuId, async (db) => {
       const tallennetut = [];
       const ristiriidat = [];
+      // Ampujarekisteri ajetaan vain, kun nimi, seura tai Sportti-ID voi muuttua (uusi rivi, muutos, Sportti-ID annettu).
+      let rekisteriin = false;
       // Poistot ensin, jotta uusi rivi voi saada poistetun numeron.
       // Ampujaa, jolla on tuloksia, ei poisteta vahingossa (tulokset poistuisivat mukana): pakota = true poistaa silti.
       if (poista.length && !totuus(runko.pakota)) {
@@ -630,6 +632,7 @@ const kirjoitusToiminnot = {
           const { rows: [uusi] } = await db.query(
             `update osallistuja set ${asetukset.join(', ')} where id = $1 returning *`, [r.id, ...sarakkeet.map((s) => arvot[s])]);
           if (sporttiId !== undefined) await asetaSporttiId(db, uusi, sporttiId);
+          if (sporttiId || uusi.nimi !== vanha.nimi || uusi.seura !== vanha.seura || (sporttiId !== undefined && vanha.henkilo_id && !vanha.henkilo_paatelty)) rekisteriin = true;
           await kirjaa(db, { kilpailuId, taulu: 'osallistuja', avain: { id: r.id }, vanha, uusi, kayttaja: kayttaja.sahkoposti });
           tallennetut.push(uusi);
         } else {
@@ -639,12 +642,13 @@ const kirjoitusToiminnot = {
             `insert into osallistuja (kilpailu_id, ${sarakkeet.join(', ')}) values ($1, ${sarakkeet.map((_, i) => `$${i + 2}`).join(', ')})
              returning *`, [kilpailuId, ...sarakkeet.map((s) => arvot[s])]);
           if (sporttiId) await asetaSporttiId(db, uusi, sporttiId);
+          rekisteriin = true;
           await kirjaa(db, { kilpailuId, taulu: 'osallistuja', avain: { id: uusi.id }, uusi, kayttaja: kayttaja.sahkoposti });
           tallennetut.push(uusi);
         }
       }
       // Ampujarekisteri: tämän kisan osallistujat ilman Sportti-ID:tä linkitetään nimen ja seuran mukaan.
-      await paivitaAmpujarekisteri(db, { kilpailuIdt: [kilpailuId] });
+      if (rekisteriin) await paivitaAmpujarekisteri(db, { kilpailuIdt: [kilpailuId] });
       // Sportti-ID henkilöltä mukaan (vain varma linkki), jotta seuraava muutos ei irrota henkilöä.
       const idt = tallennetut.map((o) => o.id);
       const sportti = new Map(idt.length

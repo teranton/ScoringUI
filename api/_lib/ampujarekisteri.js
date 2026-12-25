@@ -13,6 +13,10 @@
 import { nimiAvain, siisti } from '../../db/tuonti/taulukko.js';
 import { SEURALUETTELO } from '../../src/hallinta/data/seuraluettelo.js';
 
+// nimiAvain SQL:nä: pienet kirjaimet, sanat aakkosjärjestykseen (C-lajittelu = koodipisteet kuten JS:n sort).
+const SQL_NIMIAVAIN = (sarake) => `array_to_string(array(select w from unnest(regexp_split_to_array(lower(normalize(btrim(${sarake}), NFC)), '\\s+')) w
+  where w <> '' order by w collate "C"), ' ')`;
+
 const tiivis = (arvo) => siisti(arvo).toLowerCase().normalize('NFC').replace(/[^\p{L}\p{N}]+/gu, '');
 
 /** Seuran vertailuavain: lyhenne ja koko nimi antavat saman avaimen (tietokannan seura-taulu ja ScoringLibin lista). */
@@ -102,13 +106,28 @@ export function paatteleHenkilot({ henkilot, osallistujat, seurat = [], paatelta
 export async function paivitaAmpujarekisteri(db, { kilpailuIdt = null, esikatselu = false } = {}) {
   const q = async (sql, p = []) => (await db.query(sql, p)).rows;
   // Peräkkäin: tapahtuman asiakas ajaa yhden kyselyn kerrallaan (pg@9).
-  const henkilot = await q('select id, sportti_id, nimi, seura, avain from henkilo');
   const seurat = await q('select nimi, lyhenne from seura');
-  // Varmat linkit kaikista kisoista, päätettävät vain annetuista.
-  const osallistujat = await q(`select o.id, o.kilpailu_id, o.henkilo_id, o.henkilo_paatelty, o.nimi, o.seura, k.testi
-       from osallistuja o join kilpailu k on k.id = o.kilpailu_id
-       where ($1::text[] is null or o.kilpailu_id = any($1::text[]) or (o.henkilo_id is not null and o.henkilo_paatelty is null))`,
-    [kilpailuIdt]);
+  let henkilot;
+  let osallistujat;
+  if (!kilpailuIdt) {
+    henkilot = await q('select id, sportti_id, nimi, seura, avain from henkilo');
+    osallistujat = await q(`select o.id, o.kilpailu_id, o.henkilo_id, o.henkilo_paatelty, o.nimi, o.seura, k.testi
+      from osallistuja o join kilpailu k on k.id = o.kilpailu_id`);
+  } else {
+    // Yhden kisan ajo (tallennus, tuonti) lukee vain kisan osallistujien nimiset henkilöt ja varmat linkit, ei koko
+    // rekisteriä. SQL:n nimiavain on esisuodatin; paatteleHenkilot vertaa vielä nimiAvain-funktiolla.
+    const omat = await q(`select o.id, o.kilpailu_id, o.henkilo_id, o.henkilo_paatelty, o.nimi, o.seura, k.testi
+      from osallistuja o join kilpailu k on k.id = o.kilpailu_id where o.kilpailu_id = any($1::text[])`, [kilpailuIdt]);
+    const avaimet = [...new Set(omat.map((o) => nimiAvain(o.nimi)).filter(Boolean))];
+    const varmat = avaimet.length ? await q(`select o.id, o.kilpailu_id, o.henkilo_id, o.henkilo_paatelty, o.nimi, o.seura, false as testi
+      from osallistuja o where o.henkilo_id is not null and o.henkilo_paatelty is null and not (o.kilpailu_id = any($2::text[]))
+        and ${SQL_NIMIAVAIN('o.nimi')} = any($1::text[])`, [avaimet, kilpailuIdt]) : [];
+    osallistujat = [...omat, ...varmat];
+    const idt = [...new Set(osallistujat.map((o) => o.henkilo_id).filter(Boolean).map(String))];
+    henkilot = await q(`select id, sportti_id, nimi, seura, avain from henkilo
+      where id = any($2::bigint[]) or split_part(avain, '|', 1) = any($1::text[])
+        or (sportti_id is not null and ${SQL_NIMIAVAIN('nimi')} = any($1::text[]))`, [avaimet, idt]);
+  }
   const paateltavat = kilpailuIdt
     ? new Set(osallistujat.filter((o) => kilpailuIdt.includes(o.kilpailu_id)).map((o) => String(o.id)))
     : null;
@@ -140,20 +159,26 @@ export async function paivitaAmpujarekisteri(db, { kilpailuIdt = null, esikatsel
     for (const r of rivit) avaimella.set(r.avain, String(r.id));
   }
   if (muutokset.length) {
+    // Vain rivit, jotka ovat yhä sellaisina kuin ne luettiin: rinnakkain tallennettu Sportti-ID (varma linkki) jää.
     await q(`update osallistuja o set henkilo_id = m.henkilo_id, henkilo_paatelty = m.paatelty
-      from unnest($1::bigint[], $2::bigint[], $3::text[]) as m(id, henkilo_id, paatelty)
-      where o.id = m.id and (o.henkilo_id is distinct from m.henkilo_id or o.henkilo_paatelty is distinct from m.paatelty)`,
+      from unnest($1::bigint[], $2::bigint[], $3::text[], $4::bigint[], $5::text[]) as m(id, henkilo_id, paatelty, vanha_id, vanha_paatelty)
+      where o.id = m.id and o.henkilo_id is not distinct from m.vanha_id and o.henkilo_paatelty is not distinct from m.vanha_paatelty`,
     [muutokset.map((l) => l.id),
       muutokset.map((l) => (l.avain ? avaimella.get(l.avain) : l.henkilo_id)),
-      muutokset.map((l) => l.henkilo_paatelty)]);
+      muutokset.map((l) => l.henkilo_paatelty),
+      muutokset.map((l) => nykyiset.get(String(l.id)).henkilo_id),
+      muutokset.map((l) => nykyiset.get(String(l.id)).henkilo_paatelty || null)]);
   }
-  // ID:ttömät henkilöt, joilla ei enää ole osallistujia (nimi korjattu, Sportti-ID löytyi). Vain ne, joihin tämän
-  // ajon osallistujat osoittivat, jotta rinnakkainen toisen kisan tallennus ei menetä juuri luotua henkilöä.
-  // Koko rekisterin ajo siivoaa kaikki (myös poistettujen osallistujien jättämät).
-  const vanhat = [...new Set(muutokset.map((l) => nykyiset.get(String(l.id)).henkilo_id).filter(Boolean))];
-  if (!kilpailuIdt || vanhat.length) {
-    await q(`delete from henkilo h where ($1::bigint[] is null or h.id = any($1::bigint[])) and h.sportti_id is null
-      and h.avain is not null and not exists (select 1 from osallistuja o where o.henkilo_id = h.id)`, [kilpailuIdt ? vanhat : null]);
+  // ID:ttömät henkilöt, joilla ei enää ole osallistujia (nimi korjattu, Sportti-ID löytyi): vain koko rekisterin ajo.
+  // Rivit lukitaan ensin ja viittaukset tarkistetaan omassa lauseessaan, joka näkee rinnakkaisen tallennuksen
+  // juuri tekemän linkin (avaimen upsert odottaa lukkoa). Yhden kisan ajon jättämät orvot siivotaan seuraavalla ajolla.
+  if (!kilpailuIdt) {
+    const orvot = (await q(`select h.id from henkilo h where h.sportti_id is null and h.avain is not null
+      and not exists (select 1 from osallistuja o where o.henkilo_id = h.id) for update of h`)).map((r) => r.id);
+    if (orvot.length) {
+      await q(`delete from henkilo h where h.id = any($1::bigint[]) and h.sportti_id is null
+        and not exists (select 1 from osallistuja o where o.henkilo_id = h.id)`, [orvot]);
+    }
   }
   return tulos;
 }

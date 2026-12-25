@@ -40,13 +40,18 @@ test('ampujarekisteri: tallennus linkittää nimen ja seuran mukaan, haku näytt
   };
   const k1 = await kisa('Kevätkisa', '2025-05-01', [
     { numero: 1, nimi: 'Aalto Aki', sarja: 'Y', seura: 'HaaAs', sportti_id: '1001' },
-    { numero: 2, nimi: 'Uusi Ulla', sarja: 'Y', seura: 'OSUMA' }
-  ], [22, 24]);
+    { numero: 2, nimi: 'Uusi Ulla', sarja: 'Y', seura: 'OSUMA' },
+    { numero: 3, nimi: 'Mäki Äijä', sarja: 'Y', seura: 'OSUMA', sportti_id: '3003' }
+  ], [22, 24, 10]);
   const k2 = await kisa('Kesäkisa', '2026-06-01', [
     { numero: 1, nimi: 'Aki Aalto', sarja: 'Y', seura: 'Haapajärven Ampumaseura' },
     { numero: 2, nimi: 'Uusi Ulla', sarja: 'Y', seura: 'OSUMA' },
-    { numero: 3, nimi: 'Böök Bea', sarja: 'Y', seura: 'OSUMA' }
-  ], [25, 20, 23]);
+    { numero: 3, nimi: 'Böök Bea', sarja: 'Y', seura: 'OSUMA' },
+    { numero: 4, nimi: 'äijä  MÄKI', sarja: 'Y', seura: 'OSUMA' }
+  ], [25, 20, 23, 11]);
+  // Ääkköset ja sanajärjestys: yhden kisan ajon SQL-esisuodatin löytää saman nimen kuin nimiAvain.
+  const aija = k2.osallistujat.find((o) => o.numero === 4);
+  assert.equal((await kanta.kysy('select henkilo_paatelty from osallistuja where id = $1', [aija.id]))[0].henkilo_paatelty, 'NIMI_SEURA');
 
   // Päätelty linkki ei näy kisan tiedoissa (Kiti käyttää vain varmoja).
   const malli = ok(await kutsu('kisa', { evaste: tero, kysely: { id: k2.id } }));
@@ -63,7 +68,7 @@ test('ampujarekisteri: tallennus linkittää nimen ja seuran mukaan, haku näytt
   const aki = haku.ampujat[0];
   assert.equal(aki.sportti_id, '1001');
   assert.deepEqual(aki.tulokset.map((t) => [t.kilpailu, t.tulos, t.maks, t.sija, t.sarjassa, t.paatelty]),
-    [['Kesäkisa', 25, 25, 1, 3, 'NIMI_SEURA'], ['Kevätkisa', 22, 25, 2, 2, null]]);
+    [['Kesäkisa', 25, 25, 1, 4, 'NIMI_SEURA'], ['Kevätkisa', 22, 25, 2, 3, null]]);
   assert.deepEqual(ok(await kutsu('ampujahaku', { evaste: tero, kysely: { haku: '1001' } })).ampujat.map((a) => a.tulokset.length), [2]);
 
   // Ilman Sportti-ID:tä: sama nimi ja seura on yksi ID:tön henkilö kahdessa kisassa.
@@ -84,6 +89,30 @@ test('ampujarekisteri: tallennus linkittää nimen ja seuran mukaan, haku näytt
   assert.equal(ullaNyt.length, 1);
   assert.equal(ullaNyt[0].sportti_id, '2002');
   assert.equal((await kanta.kysy(`select count(*)::int as n from henkilo where sportti_id is null`))[0].n, 1); // vain Bea
+
+  // Koko rekisterin ajo ei kirjoita päätelmää rivin yli, joka on muuttunut lukemisen jälkeen.
+  const { paivitaAmpujarekisteri } = await import('./_lib/ampujarekisteri.js');
+  const bea = k2.osallistujat.find((o) => o.numero === 3);
+  await kanta.kysy('update osallistuja set henkilo_id = null, henkilo_paatelty = null where id = $1', [bea.id]);
+  const asiakas = await kanta.allas.connect();
+  try {
+    let luettu = false;
+    const vali = { query: async (sql, p) => {
+      const r = await asiakas.query(sql, p);
+      // Lukemisen jälkeen toinen tallennus antaa Bealle Sportti-ID:n (varma linkki).
+      if (!luettu && /from osallistuja o join kilpailu k/.test(sql)) {
+        luettu = true;
+        const [h] = await kanta.kysy(`insert into henkilo (sportti_id, nimi) values ('4004', 'Böök Bea') returning id`);
+        await kanta.kysy('update osallistuja set henkilo_id = $2 where id = $1', [bea.id, h.id]);
+      }
+      return r;
+    } };
+    await paivitaAmpujarekisteri(vali);
+  } finally {
+    asiakas.release();
+  }
+  const [beaNyt] = await kanta.kysy('select h.sportti_id, o.henkilo_paatelty from osallistuja o join henkilo h on h.id = o.henkilo_id where o.id = $1', [bea.id]);
+  assert.deepEqual(beaNyt, { sportti_id: '4004', henkilo_paatelty: null });
 
   // Muu järjestäjä näkee vain kisat, joissa hän on toimistossa; kirjurina ei mitään.
   ok(await kutsu('tallennaJasenet', { evaste: tero, runko: { id: k1.id, jasenet: [
