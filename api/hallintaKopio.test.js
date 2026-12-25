@@ -37,7 +37,7 @@ let kanta;
 before(async () => { if (!ohita) kanta = await alustaTestikanta(); });
 after(async () => { await kanta?.lopeta(); asetaBlob(null); });
 
-test('hallinta: uusi kisa vanhan pohjalta (rakenne, asetukset, materiaalit, pohjat, järjestäjät; ei ampujia)', { skip: ohita && 'TEST_DATABASE_URL puuttuu' }, async () => {
+test('hallinta: uusi kisa vanhan pohjalta (rakenne, asetukset, materiaalit, pohjat, järjestäjät; ampujat vain testiin)', { skip: ohita && 'TEST_DATABASE_URL puuttuu' }, async () => {
   const blob = muistiBlob();
   asetaBlob(blob);
   const tero = await kirjaudu('tero@example.com');
@@ -91,6 +91,24 @@ test('hallinta: uusi kisa vanhan pohjalta (rakenne, asetukset, materiaalit, pohj
   assert.equal(p.jasenet.length, 1);
   assert.equal(p.kilpailu.loppu.slice(0, 10) >= '2027-06-01', true);
   assert.equal('NUMEROLAPPU_POHJA' in p.kilpailu.asetukset, false);
+
+  // Ampujat vain testikilpailuun, ilman tuloksia; olematon päivä 400.
+  assert.equal((await kutsu('kopioiKisa', { evaste: tero, runko: { lahde: vanha, nimi: 'A', alku: '2027-06-01', ampujat: true } })).statusCode, 400);
+  assert.equal((await kutsu('kopioiKisa', { evaste: tero, runko: { lahde: vanha, nimi: 'A', alku: '2029-02-29' } })).statusCode, 400);
+  await kutsu('tallennaOsallistujat', { evaste: tero, runko: { id: vanha, rivit: [{ numero: 2, nimi: 'Testi Tiina', sarja: 'N', huom: 'yksityinen' }] } });
+  const ennen = (await kutsu('kisa', { evaste: tero, kysely: { id: vanha } })).body.osallistujat;
+  await kutsu('tallennaTulokset', { evaste: tero, runko: { id: vanha, muutokset: [{ osallistuja_id: ennen[0].id, asema_nro: 1, osumat: 20 }] } });
+  const testi = await kutsu('kopioiKisa', { evaste: tero, runko: { lahde: vanha, nimi: 'Testi', alku: '2027-06-01', testi: true, ampujat: true } });
+  assert.equal(testi.statusCode, 200, JSON.stringify(testi.body));
+  const tk = (await kutsu('kisa', { evaste: tero, kysely: { id: testi.body.id } })).body;
+  assert.equal(tk.kilpailu.testi, true);
+  assert.deepEqual(tk.osallistujat.map((o) => [o.numero, o.nimi, o.sarja, o.huom ?? null]), [[1, 'Ampuja Antti', 'Y', null], [2, 'Testi Tiina', 'N', null]]);
+  assert.ok(tk.osallistujat.every((o) => Object.keys(o.tulokset).length === 0));
+  const lahteenJai = (await kutsu('kisa', { evaste: tero, kysely: { id: vanha } })).body.osallistujat;
+  assert.equal(lahteenJai.find((o) => o.numero === 1).tulokset[1], 20);
+  // Testikopion poisto ei vie lähteen ampujia.
+  assert.equal((await kutsu('poistaKisa', { evaste: tero, runko: { id: testi.body.id, vahvistus: 'Testi' } })).statusCode, 200);
+  assert.equal((await kutsu('kisa', { evaste: tero, kysely: { id: vanha } })).body.osallistujat.length, 2);
 
   // Toimisto kopioi rakenteen, mutta ei järjestäjiä; ilman luontioikeutta ei mitään.
   const toimisto = await kirjaudu('toimisto@example.com');

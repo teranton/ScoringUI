@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { kopionAsetukset, kopionNimi } from './kisaKopio.js';
+import { kopionAsetukset, kopionNimi, onPaiva, vuottaMyohemmin } from './kisaKopio.js';
 
 test('kopion asetukset: kisakohtaiset pois tai oletuksiin, numerolappupohja kopioon tai yhteiseen', () => {
   const vanhat = {
@@ -23,4 +23,20 @@ test('kopion nimi: vuosi vaihtuu', () => {
   assert.equal(kopionNimi('Joulukisa', '2026-12-26', '2027-12-26'), 'Joulukisa 2027');
   assert.equal(kopionNimi('SM 2025', '2026-01-03', '2027-01-02'), 'SM 2027');
   assert.equal(kopionNimi('Kisa', '', ''), 'Kisa');
+});
+
+test('päivä vuotta myöhemmin ja päivän tarkistus', () => {
+  assert.equal(vuottaMyohemmin('2026-06-05'), '2027-06-05');
+  assert.equal(vuottaMyohemmin('2028-02-29'), '2029-02-28');
+  assert.equal(vuottaMyohemmin(''), '');
+  assert.equal(onPaiva('2028-02-29'), true);
+  assert.equal(onPaiva('2029-02-29'), false);
+  assert.equal(onPaiva('2027-13-01'), false);
+});
+
+test('kopion asetukset: taulukkotuonnin SIJAKAAVA ja LOGO:-rivit pois', () => {
+  const uudet = kopionAsetukset({ SIJAKAAVA: 'COUNTIFS', 'LOGO: Seura': 'https://x', HIGH_GUN: 'TRUE' });
+  assert.equal('SIJAKAAVA' in uudet, false);
+  assert.equal('LOGO: Seura' in uudet, false);
+  assert.equal(uudet.HIGH_GUN, 'TRUE');
 });

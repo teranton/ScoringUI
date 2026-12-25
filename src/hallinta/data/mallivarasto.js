@@ -231,6 +231,7 @@ export function luoMallivarasto({ tallennus = selainTallennus(), viive = 0, nyt 
       const lahde = kisa(lahdeId, 'asetukset');
       if (lahde.kilpailu.tyyppi === 'RANKING') throw new Error('Ranking-kausi jatkuu Ranking-sivun Seuraava kausi -toiminnolla.');
       if (v.jasenet && !i.paakayttaja && rooli(lahde) !== 'omistaja') throw new OikeusVirhe('Järjestäjät kopioi vanhan kisan omistaja.');
+      if (v.ampujat && !v.testi) throw new Error('Ampujat kopioidaan vain testikilpailuun.');
       const id = uusiId('k');
       const muut = v.jasenet ? lahde.jasenet.filter((j) => j.sahkoposti !== i.sahkoposti) : [];
       const yhteiset = new Set(lahde.kilpailu.asetukset?.NUMEROLAPPU_POHJA ? [String(lahde.kilpailu.asetukset.NUMEROLAPPU_POHJA)] : []);
@@ -240,7 +241,8 @@ export function luoMallivarasto({ tallennus = selainTallennus(), viive = 0, nyt 
         asetukset: kopionAsetukset(lahde.kilpailu.asetukset, { alku: v.alku, yhteisetPohjat: yhteiset })
       };
       tila.kilpailut[id] = {
-        kilpailu, layoutit: syvakopio(lahde.layoutit), asemat: syvakopio(lahde.asemat), osallistujat: [], tulokset: {}, ratkot: {}, joukkueet: [], aikataulu: [],
+        kilpailu, layoutit: syvakopio(lahde.layoutit), asemat: syvakopio(lahde.asemat),
+        osallistujat: v.ampujat ? lahde.osallistujat.map((o) => ({ ...syvakopio(o), id: uusiId('o'), huom: '', versio: 1 })) : [], tulokset: {}, ratkot: {}, joukkueet: [], aikataulu: [],
         ilmoittautumiset: [], saapumiset: {}, materiaalit: v.materiaalit ? syvakopio(lahde.materiaalit || []).map((m) => ({ ...m, id: uusiId('m') })) : [],
         jasenet: [{ sahkoposti: i.sahkoposti, rooli: 'omistaja' }, ...syvakopio(muut)], loki: []
       };

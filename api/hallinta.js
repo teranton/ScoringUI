@@ -23,7 +23,7 @@ import { haeAmpujat } from './_lib/ampujahaku.js';
 import {
   MateriaaliVirhe, kopioiMateriaali, onkoTallennusKaytossa, poistaKisanMateriaalit, siivoaMateriaalit, tallennaMateriaali, tarkistaTiedosto
 } from './_lib/materiaalit.js';
-import { kopionAsetukset } from '../src/hallinta/logiikka/kisaKopio.js';
+import { kopionAsetukset, onPaiva } from '../src/hallinta/logiikka/kisaKopio.js';
 
 const lueMateriaalit = (kilpailuId) => kysy(
   'select id, tyyppi, nimi, url, jarjestys from materiaali where kilpailu_id = $1 order by tyyppi, jarjestys, id', [kilpailuId]);
@@ -68,6 +68,7 @@ const totuus = (arvo) => arvo === true || arvo === 'true' || arvo === 1 || arvo 
 const pvm = (arvo, nimi) => {
   const t = teksti(arvo, 10);
   if (t && !/^\d{4}-\d{2}-\d{2}$/.test(t)) throw new Virhe(400, `${nimi}: muoto VVVV-KK-PP`);
+  if (t && !onPaiva(t)) throw new Virhe(400, `${nimi}: päivää ${t} ei ole`);
   return t;
 };
 const aika = (arvo) => {
@@ -524,7 +525,8 @@ const kirjoitusToiminnot = {
 
   // Uusi kisa vanhan pohjalta (src/hallinta/logiikka/kisaKopio.js): laji, radat, asemat ja asetukset; valinnoilla
   // materiaalit (ladatut tiedostot kopioidaan uuden kisan kansioon, joten vanhan kisan poisto ei vie niitä), kisan omat
-  // numerolappupohjat ja järjestäjät (vain vanhan kisan omistaja). Lähteeseen riittää toimiston oikeus. Ranking-kausi
+  // numerolappupohjat, järjestäjät (vain vanhan kisan omistaja) ja ampujat (vain testikisaan: nimi, sarja, seura, numero,
+  // ryhmä, ampujarekisterin linkki; ei tuloksia, huomautuksia, saapumisia eikä ilmoittautumisia). Lähteeseen riittää toimiston oikeus. Ranking-kausi
   // jatkuu Ranking-sivun "Seuraava kausi" -toiminnolla.
   async kopioiKisa({ kayttaja, runko }) {
     if (!kayttaja.saaLuoda) throw new Virhe(403, 'Kisan luonti vaatii pääkäyttäjän hyväksynnän');
@@ -536,7 +538,8 @@ const kirjoitusToiminnot = {
     if (alku && loppu && loppu < alku) throw new Virhe(400, 'loppu ennen alkua');
     const [lahde] = await kysy('select * from kilpailu where id = $1', [lahdeId]);
     if (lahde.tyyppi === 'RANKING') throw new Virhe(409, 'Ranking-kausi jatkuu Ranking-sivun Seuraava kausi -toiminnolla');
-    const kopioi = { materiaalit: totuus(runko.materiaalit), pohjat: totuus(runko.pohjat), jasenet: totuus(runko.jasenet) };
+    const kopioi = { materiaalit: totuus(runko.materiaalit), pohjat: totuus(runko.pohjat), jasenet: totuus(runko.jasenet), ampujat: totuus(runko.ampujat) };
+    if (kopioi.ampujat && !totuus(runko.testi)) throw new Virhe(400, 'Ampujat kopioidaan vain testikilpailuun');
     if (kopioi.jasenet && ROOLIEN_TASO[rooli] < ROOLIEN_TASO.omistaja) throw new Virhe(403, 'Järjestäjät kopioi vanhan kisan omistaja');
     const id = uusiKisaId();
     const varoitukset = [];
@@ -591,6 +594,11 @@ const kirjoitusToiminnot = {
           select $1, nro, nimi, paiva, ohjelma from layout where kilpailu_id = $2`, [id, lahdeId]);
         await db.query(`insert into asema (kilpailu_id, nro, layout_nro, paiva, nimi, maks, toiseksi_paras, valiaika)
           select $1, nro, layout_nro, paiva, nimi, maks, toiseksi_paras, valiaika from asema where kilpailu_id = $2`, [id, lahdeId]);
+        if (kopioi.ampujat) {
+          await db.query(`insert into osallistuja (kilpailu_id, henkilo_id, henkilo_paatelty, numero, nimi, sarja, seura, ryhma, aloitusasema, tila, tuomari)
+            select $1, henkilo_id, henkilo_paatelty, numero, nimi, sarja, seura, ryhma, aloitusasema, tila, tuomari
+            from osallistuja where kilpailu_id = $2 order by numero nulls last, id`, [id, lahdeId]);
+        }
         for (const [i, m] of materiaalit.entries()) {
           await db.query('insert into materiaali (kilpailu_id, tyyppi, nimi, url, jarjestys) values ($1, $2, $3, $4, $5)',
             [id, m.tyyppi, m.nimi, m.url, i]);

@@ -218,3 +218,13 @@ test('kilpailun kopio: radat ja asetukset mukaan, ampujat ja tulokset eivät', a
   assert.deepEqual(k.jasenet.map((j) => j.sahkoposti), ['tero@example.com']);
   assert.ok(lahde.osallistujat.length > 0);
 });
+
+test('kilpailun kopio: ampujat vain testikilpailuun', async () => {
+  const v = await kirjautunut();
+  const lahde = await v.kilpailu('esim-compak');
+  await assert.rejects(() => v.kopioiKilpailu('esim-compak', { nimi: 'X', alku: '2027-08-01', ampujat: true }), /testikilpailuun/);
+  const { id } = await v.kopioiKilpailu('esim-compak', { nimi: 'Testi', alku: '2027-08-01', testi: true, ampujat: true });
+  const k = await v.kilpailu(id);
+  assert.deepEqual(k.osallistujat.map((o) => o.nimi), lahde.osallistujat.map((o) => o.nimi));
+  assert.deepEqual(k.tulokset, {});
+});

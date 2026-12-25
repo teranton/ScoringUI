@@ -7,7 +7,7 @@ import { KILPAILUTYYPIT, oletusAsetukset, suunnitteleRakenne } from '../logiikka
 import { siirry, reitti } from '../reititys.js';
 import { Kentta, Paneeli, Sivu, Viesti } from '../komponentit/Yhteiset.jsx';
 import { kenttaLuokka, thLuokka, tdLuokka, useToiminto } from '../komponentit/apu.js';
-import { kopionNimi } from '../logiikka/kisaKopio.js';
+import { kopionNimi, vuottaMyohemmin } from '../logiikka/kisaKopio.js';
 import { pvm as naytaPvm } from '../logiikka/muotoilu.js';
 
 const OLETUSKIEKOT = { COMPAK: 100, SPORTING: 100, FITASC: 100, ESP: 100 };
@@ -39,13 +39,12 @@ function PohjanValinta({ varasto, lahde }) {
         <option value="">Tyhjä kilpailu</option>
         {(kisat || []).map((k) => <option key={k.id} value={k.id}>{k.nimi}{k.alku ? ` (${naytaPvm(k.alku)})` : ''}</option>)}
       </select>
-      <span className="text-[hsl(var(--muted-foreground))]">Aiempi kilpailu antaa radat, asetukset ja materiaalit, ei ampujia eikä tuloksia.</span>
+      <span className="text-[hsl(var(--muted-foreground))]">Aiempi kilpailu antaa radat, asetukset ja materiaalit, ei tuloksia (ampujat vain testikilpailuun).</span>
     </div>
   );
 }
 
-// Päivät siirtyvät vuodella eteenpäin (sama viikonpäivä ei ole tavoite: järjestäjä tarkistaa päivän).
-const vuottaMyohemmin = (p) => (/^\d{4}-\d{2}-\d{2}$/.test(String(p || '')) ? `${Number(p.slice(0, 4)) + 1}${p.slice(4)}` : '');
+// Päivät siirtyvät vuodella eteenpäin (vuottaMyohemmin; järjestäjä tarkistaa viikonpäivän).
 
 function KopioLomake({ varasto, istunto, lahdeId }) {
   const [lahde, setLahde] = useState(null);
@@ -61,7 +60,7 @@ function KopioLomake({ varasto, istunto, lahdeId }) {
       setLahde(k);
       setT({
         nimi: kopionNimi(k.kilpailu.nimi, k.kilpailu.alku, alku), alku, loppu: loppu && loppu !== alku ? loppu : '', paikka: k.kilpailu.paikka || '',
-        piilotettu: true, testi: false, materiaalit: true, pohjat: true, jasenet: false
+        piilotettu: true, testi: false, materiaalit: true, pohjat: true, jasenet: false, ampujat: false
       });
     }).catch((e) => { if (voimassa) setLatausVirhe(e.message); });
     return () => { voimassa = false; };
@@ -78,18 +77,19 @@ function KopioLomake({ varasto, istunto, lahdeId }) {
   const muitaJarjestajia = (lahde.jasenet || []).filter((j) => j.sahkoposti !== istunto?.sahkoposti).length;
   const puuttuu = [!t.nimi.trim() && 'nimi', !t.alku && 'alkupäivä', t.loppu && t.loppu < t.alku && 'päättymispäivä alun jälkeen'].filter(Boolean);
   const materiaaleja = (lahde.materiaalit || []).length;
+  const ampujia = (lahde.osallistujat || []).filter((o) => !o.peruttu).length;
 
   const luo = () => aja(async () => {
     const { id, varoitukset } = await varasto.kopioiKilpailu(lahdeId, {
       nimi: t.nimi.trim(), alku: t.alku, loppu: t.loppu || t.alku, paikka: t.paikka.trim(), piilotettu: t.piilotettu, testi: t.testi,
-      materiaalit: t.materiaalit && materiaaleja > 0, pohjat: t.pohjat, jasenet: omistaja && t.jasenet
+      materiaalit: t.materiaalit && materiaaleja > 0, pohjat: t.pohjat, jasenet: omistaja && t.jasenet, ampujat: t.testi && t.ampujat
     });
     if (varoitukset?.length) window.alert(`Kilpailu luotiin.\n${varoitukset.join('\n')}`);
     siirry('k', id, 'yleiskatsaus');
   });
 
   return (
-    <Sivu otsikko="Uusi kilpailu aiemman pohjalta" kuvaus={`Pohja: ${k.nimi}. Ampujat, tulokset, ryhmät, aikataulu, ilmoittautumiset ja mobiilikirjaus eivät siirry.`}
+    <Sivu otsikko="Uusi kilpailu aiemman pohjalta" kuvaus={`Pohja: ${k.nimi}. Tulokset, aikataulu, ilmoittautumiset ja mobiilikirjaus eivät siirry; ampujat vain testikilpailuun.`}
       toiminnot={<a className="text-sm hover:underline" href={reitti()}>Peruuta</a>}>
       <div className="grid gap-4 lg:grid-cols-2">
         <Paneeli otsikko="Uusi kilpailu">
@@ -102,6 +102,11 @@ function KopioLomake({ varasto, istunto, lahdeId }) {
             <Kentta otsikko="Paikka" className="sm:col-span-2"><input className={kenttaLuokka} value={t.paikka} onChange={aseta('paikka')} /></Kentta>
             <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={t.piilotettu} onChange={aseta('piilotettu')} /> Piilotettu yleisöltä</label>
             <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={t.testi} onChange={aseta('testi')} /> Testikilpailu</label>
+            <label className="flex items-start gap-2 text-sm sm:col-span-2">
+              <input type="checkbox" className="mt-0.5" checked={t.testi && t.ampujat} onChange={aseta('ampujat')} disabled={!t.testi || !ampujia} />
+              <span>Kopioi myös ampujat ({ampujia}): nimet, sarjat, seurat, numerot ja ryhmät ilman tuloksia.
+                <span className="block text-[hsl(var(--muted-foreground))]">Vain testikilpailuun, esim. arvonnan, aikataulun tai mobiilikirjauksen kokeiluun.</span></span>
+            </label>
           </div>
         </Paneeli>
         <Paneeli otsikko="Pohjasta mukaan">
@@ -109,6 +114,7 @@ function KopioLomake({ varasto, istunto, lahdeId }) {
             <li>{KILPAILUTYYPIT[k.tyyppi]?.nimi || k.tyyppi}{k.joukkuekisa ? ', joukkuekilpailu' : ''}</li>
             <li>Radat: {lahde.layoutit.length ? lahde.layoutit.map((l) => l.nimi).join(', ') : 'ei ratoja'} ({lahde.asemat.length} tulossaraketta)</li>
             <li>Asetukset (kilpailun tila, ilmoittautumisen päättyminen ja poistetut kiekot alusta)</li>
+            {t.testi && t.ampujat ? <li>Ampujat ilman tuloksia (testikilpailu)</li> : null}
           </ul>
           <div className="space-y-2 text-sm">
             <label className="flex items-center gap-2"><input type="checkbox" checked={t.materiaalit && materiaaleja > 0} onChange={aseta('materiaalit')} disabled={!materiaaleja} /> Logot ja ohjeet ({materiaaleja})</label>
