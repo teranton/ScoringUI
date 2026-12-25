@@ -98,7 +98,7 @@ Kaikki POST-pyynnöt: `Content-Type: application/json` ja otsake `X-Hallinta: 1`
 |---|---|
 | kirjuri | lukea kisan (ilman yksityisiä tietoja), `tallennaTulokset`, `tallennaRatkot` |
 | toimisto | kaiken kisan tiedoissa |
-| omistaja | lisäksi `tallennaJasenet` |
+| omistaja | lisäksi `tallennaJasenet`, `kirjausNollaa` ja `poistaKisa` (vain testikisa) |
 | hyväksytty järjestäjä | `luoKisa` (luoja = omistaja). Ei mitään oikeutta muihin kisoihin; perutun luvan jälkeen omat kisat jäävät |
 | pääkäyttäjä | kaikki kisat, `luoKisa`, `tallennaSeurat`, `jarjestajat`, `tallennaJarjestaja` |
 
@@ -122,6 +122,7 @@ Vastaus on aina JSON. Virhe: `{ error }` ja status 400 (arvo), 401 (ei kirjautun
 | `tallennaJarjestaja` | POST | `{ sahkoposti, luontioikeus }` (pääkäyttäjä) | `{ jarjestaja }`: antaa tai perii luvan luoda kisoja; luo käyttäjärivin tarvittaessa |
 | `luoKisa` | POST | `{ nimi, tyyppi, alku, loppu, paikka, jarjestaja, piilotettu (oletus true), joukkuekisa, testi, asetukset, layoutit?, asemat? }` | `{ id }` (pääkäyttäjä tai hyväksytty järjestäjä; luoja = omistaja); rakenne samassa tapahtumassa kuin `tallennaRakenne` |
 | `tallennaKisa` | POST | `{ id, muutokset: { nimi?, tyyppi?, alku?, loppu?, paikka?, jarjestaja?, piilotettu?, joukkuekisa?, testi?, asetukset? } }` | `{ kilpailu }`; asetukset yhdistetään, `null` poistaa avaimen |
+| `poistaKisa` | POST | `{ id, vahvistus }` (omistaja) | `{ poistettu, nimi, osallistujia, ampujia, tiedostoja }`: poistaa testikisan (`testi` = true; taulukosta tuotu, `sheet_id`, ei käy, 409) kaikkine tietoineen kaskadina, myös kisan muutoslokin; `vahvistus` = kisan nimi (muuten 400). Lisäksi poistuvat ampujat (`henkilo`), jotka luotiin kisan jälkeen eikä heillä ole muita osallistumisia, ja kisan ladatut tiedostot Blobista; `ranking_kisa.lahde_kilpailu_id` tyhjenee. Poisto kirjataan muutoslokiin ilman kisaa (`kilpailu_id` null, `avain` `{ id, poisto: true }`) |
 | `tallennaRakenne` | POST | `{ id, layoutit: [...], asemat: [...] }` | korvaa kaikki; tulokset säilyvät sarakkeen numerolla |
 | `tallennaOsallistujat` | POST | `{ id, rivit: [{ id?, versio?, numero, nimi, sarja, seura, ryhma, aloitusasema, tila, tulostila, tuomari, ratko1, ratko2, huom, sportti_id }], poista: [id] }` | `{ osallistujat, ristiriidat: [{ id, nykyinen }], poistetut }`. Ilman id:tä = uusi. Annetut kentät muuttuvat, muut eivät. Väärä `versio` → ristiriita, rivi jää tallentamatta. Numero on yksilöllinen vasta tapahtuman lopussa, joten numeroiden vaihto tai arvonta yhdessä erässä toimii; `poista` ajetaan ennen muutoksia. Ampujaa, jolla on tuloksia, ei poisteta (409, `tuloksellisia`) ilman `pakota: true`. Palautetuissa riveissä on `sportti_id` |
 | `tallennaRatkot` | POST | `{ id, rivit: [{ id, versio?, ratko1?, ratko2? }] }` (kirjuri) | `{ osallistujat: [{ id, versio, ratko1, ratko2 }], ristiriidat }`: uusinnat ilman toimiston oikeutta |

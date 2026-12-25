@@ -6,6 +6,8 @@ import { useMemo, useState } from 'react';
 import { Button } from '../../components/ui/button';
 import { asetustenVirheet, tasotTyypille } from '../logiikka/asetukset.js';
 import { RistiriitaVirhe } from '../data/virheet.js';
+import { saa } from '../logiikka/oikeudet.js';
+import { reitti } from '../reititys.js';
 import { Kentta, Sivu, Viesti } from '../komponentit/Yhteiset.jsx';
 import { kenttaLuokka, useToiminto } from '../komponentit/apu.js';
 
@@ -76,9 +78,9 @@ function Osio({ nimi, children }) {
   );
 }
 
-export default function Asetukset({ varasto, kisa, setKisa }) {
+export default function Asetukset({ varasto, kisa, setKisa, istunto }) {
   const { kilpailu } = kisa;
-  const [perus, setPerus] = useState(() => ({ nimi: kilpailu.nimi, alku: kilpailu.alku, loppu: kilpailu.loppu, paikka: kilpailu.paikka || '', jarjestaja: kilpailu.jarjestaja || '', piilotettu: !!kilpailu.piilotettu, joukkuekisa: !!kilpailu.joukkuekisa }));
+  const [perus, setPerus] = useState(() => ({ nimi: kilpailu.nimi, alku: kilpailu.alku, loppu: kilpailu.loppu, paikka: kilpailu.paikka || '', jarjestaja: kilpailu.jarjestaja || '', piilotettu: !!kilpailu.piilotettu, joukkuekisa: !!kilpailu.joukkuekisa, testi: !!kilpailu.testi }));
   const [asetukset, setAsetukset] = useState(() => ({ ...kilpailu.asetukset }));
   const [ok, setOk] = useState('');
   const { kiireinen, virhe, setVirhe, aja } = useToiminto();
@@ -124,6 +126,7 @@ export default function Asetukset({ varasto, kisa, setKisa }) {
               <div className="flex flex-col justify-end gap-2 text-sm">
                 <label className="flex items-center gap-2"><input type="checkbox" checked={perus.piilotettu} onChange={asetaPerus('piilotettu')} /> Piilotettu yleisöltä</label>
                 <label className="flex items-center gap-2"><input type="checkbox" checked={perus.joukkuekisa} onChange={asetaPerus('joukkuekisa')} /> Joukkuekilpailu</label>
+                <label className="flex items-center gap-2"><input type="checkbox" checked={perus.testi} onChange={asetaPerus('testi')} /> Testikilpailu</label>
               </div>
             </Osio>
           ) : null}
@@ -139,6 +142,37 @@ export default function Asetukset({ varasto, kisa, setKisa }) {
           ))}
         </Taso>
       ))}
+      {saa(kisa.rooli, 'poista', { paakayttaja: istunto?.paakayttaja }) ? <Poisto varasto={varasto} kilpailu={kilpailu} /> : null}
     </Sivu>
+  );
+}
+
+// Testikilpailun poisto (omistaja tai pääkäyttäjä). Palvelin tarkistaa samat ehdot: testiksi tallennettu, ei taulukosta
+// tuotu, ja vahvistukseksi kilpailun nimi. Poisto vie kaiken kilpailun tiedon, myös muutoslokin, eikä sitä voi perua.
+function Poisto({ varasto, kilpailu }) {
+  const [vahvistus, setVahvistus] = useState('');
+  const { kiireinen, virhe, aja } = useToiminto();
+  const nimiOikein = vahvistus.trim() === String(kilpailu.nimi).trim();
+  const poista = () => aja(async () => {
+    await varasto.poistaKilpailu(kilpailu.id, vahvistus);
+    window.location.hash = reitti();
+  });
+  return (
+    <section className="space-y-3 rounded-xl border border-rose-200 bg-white p-4 shadow-sm" aria-label="Poista kilpailu">
+      <h2 className="font-semibold text-rose-800">Poista kilpailu</h2>
+      {kilpailu.sheet_id ? <p className="text-sm">Taulukosta tuotua kilpailua ei voi poistaa.</p>
+        : !kilpailu.testi ? <p className="text-sm">Vain testikilpailun voi poistaa. Merkitse kilpailu testikilpailuksi yllä ja tallenna.</p>
+          : (
+            <>
+              <p className="text-sm">Poistaa kilpailun ja kaikki sen tiedot: osallistujat, tulokset, ryhmät, aikataulun, mobiilikirjauksen,
+                ladatut tiedostot ja muutoslokin. Poistoa ei voi perua.</p>
+              <Kentta otsikko={`Kirjoita kilpailun nimi vahvistukseksi: ${kilpailu.nimi}`}>
+                <input className={kenttaLuokka} value={vahvistus} onChange={(e) => setVahvistus(e.target.value)} autoComplete="off" />
+              </Kentta>
+              <Button className="bg-rose-700 text-white hover:bg-rose-800" onClick={poista} disabled={kiireinen || !nimiOikein}>Poista kilpailu pysyvästi</Button>
+              <Viesti tyyppi="virhe">{virhe}</Viesti>
+            </>
+          )}
+    </section>
   );
 }

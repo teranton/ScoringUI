@@ -224,6 +224,16 @@ export function luoMallivarasto({ tallennus = selainTallennus(), viive = 0, nyt 
       return k.kilpailu;
     }),
 
+    // Kuten api/hallinta.js poistaKisa: omistaja, vain testikilpailu, vahvistus = nimi.
+    poistaKilpailu: (id, vahvistus) => toimi(() => {
+      const k = kisa(id, 'poista');
+      if (!k.kilpailu.testi) throw new Error('Vain testikilpailun voi poistaa. Merkitse kilpailu testiksi Asetuksissa.');
+      if (k.kilpailu.sheet_id) throw new Error('Taulukosta tuotua kilpailua ei poisteta.');
+      if (String(vahvistus ?? '').trim() !== String(k.kilpailu.nimi).trim()) throw new Error('Vahvista poisto kirjoittamalla kilpailun nimi.');
+      delete tila.kilpailut[id];
+      return { poistettu: id, nimi: k.kilpailu.nimi, osallistujia: k.osallistujat.length, ampujia: 0, tiedostoja: 0 };
+    }),
+
     tallennaRakenne: (id, { layoutit, asemat }) => toimi(() => {
       const k = kisa(id, 'asetukset');
       kirjaa(k, 'rakenne', id, { layoutit: k.layoutit, asemat: k.asemat }, { layoutit, asemat });

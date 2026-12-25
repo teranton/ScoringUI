@@ -18,7 +18,7 @@ import { TuontiVirhe, tuoSlidesPohja } from './_lib/slidesTuonti.js';
 import { tarkistaPohja } from '../src/tulosteet/pohja.js';
 import { RANKING_LAHTEET, rankingLahde, tarkistaRankingSyote } from '../src/tietokanta/ranking.js';
 import { MATERIAALI_OSOITE, omaMateriaali } from '../src/utils/omatMateriaalit.js';
-import { MateriaaliVirhe, siivoaMateriaalit, tallennaMateriaali, tarkistaTiedosto } from './_lib/materiaalit.js';
+import { MateriaaliVirhe, poistaKisanMateriaalit, siivoaMateriaalit, tallennaMateriaali, tarkistaTiedosto } from './_lib/materiaalit.js';
 
 const lueMateriaalit = (kilpailuId) => kysy(
   'select id, tyyppi, nimi, url, jarjestys from materiaali where kilpailu_id = $1 order by tyyppi, jarjestys, id', [kilpailuId]);
@@ -526,6 +526,34 @@ const kirjoitusToiminnot = {
       const [uusi] = (await db.query('select * from kilpailu where id = $1', [kilpailuId])).rows;
       return { kilpailu: uusi };
     });
+  },
+
+  // Testikisan poisto (omistaja tai pääkäyttäjä): vain testiksi merkitty kisa, jota ei ole tuotu taulukosta, ja
+  // vahvistus = kisan nimi. Kisan rivit poistuvat kaskadina (osallistujat, tulokset, kirjaus, muutosloki …);
+  // ranking_kisa.lahde_kilpailu_id tyhjenee. Lisäksi pois ampujat (henkilo), jotka tulivat vain tästä kisasta
+  // (luotu kisan jälkeen eikä muita osallistumisia), ja kisan ladatut tiedostot Blobista. Poisto kirjataan
+  // muutoslokiin ilman kisaa (kilpailu_id null), jotta tieto siitä jää.
+  async poistaKisa({ kayttaja, runko }) {
+    const { kilpailuId } = await vaadiRooli(kayttaja, runko.id, 'omistaja');
+    const tiedot = await kisanTransaktio(kilpailuId, async (db) => {
+      const { rows: [k] } = await db.query(`select id, nimi, tyyppi, alku, loppu, testi, sheet_id, luotu,
+          (select count(*)::int from osallistuja o where o.kilpailu_id = kilpailu.id) as osallistujia
+        from kilpailu where id = $1`, [kilpailuId]);
+      if (!k.testi) throw new Virhe(409, 'Vain testikilpailun voi poistaa. Merkitse kilpailu testiksi Asetuksissa.');
+      if (k.sheet_id) throw new Virhe(409, 'Taulukosta tuotua kilpailua ei poisteta');
+      if (String(runko.vahvistus ?? '').trim() !== k.nimi.trim()) throw new Virhe(400, 'Vahvista poisto kirjoittamalla kilpailun nimi');
+      const henkilot = (await db.query('select distinct henkilo_id from osallistuja where kilpailu_id = $1 and henkilo_id is not null',
+        [kilpailuId])).rows.map((r) => r.henkilo_id);
+      await db.query('delete from kilpailu where id = $1', [kilpailuId]);
+      const ampujia = henkilot.length ? (await db.query(`delete from henkilo h where h.id = any($1::bigint[]) and h.luotu >= $2
+          and not exists (select 1 from osallistuja o where o.henkilo_id = h.id)`, [henkilot, k.luotu])).rowCount : 0;
+      const vanha = { nimi: k.nimi, tyyppi: k.tyyppi, alku: k.alku, loppu: k.loppu, osallistujia: k.osallistujia, ampujia };
+      await kirjaa(db, { kilpailuId: null, taulu: 'kilpailu', avain: { id: kilpailuId, poisto: true }, vanha, kayttaja: kayttaja.sahkoposti });
+      return { nimi: k.nimi, osallistujia: k.osallistujia, ampujia };
+    });
+    const tiedostoja = (await poistaKisanMateriaalit(kilpailuId)).length;
+    console.info('[HALLINTA] Testikisa poistettu:', kilpailuId, tiedot.nimi, kayttaja.sahkoposti);
+    return { poistettu: kilpailuId, ...tiedot, tiedostoja };
   },
 
   // Radat ja tulossarakkeet korvataan kokonaan. Tulokset säilyvät sarakkeen numeron mukaan.

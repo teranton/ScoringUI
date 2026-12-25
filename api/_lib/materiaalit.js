@@ -116,3 +116,23 @@ export async function siivoaMateriaalit(kilpailuId, { vanhat = [], uudet = [], n
     return [];
   }
 }
+
+/** Poistaa kisan kaikki ladatut tiedostot (kisan poisto). Palauttaa poistetut polut; virhe vain lokiin. */
+export async function poistaKisanMateriaalit(kilpailuId) {
+  if (!onkoTallennusKaytossa() || !jasennaMateriaalipolku(`${kilpailuId}/${'0'.repeat(32)}.png`)) return [];
+  try {
+    const { del, list } = await blob();
+    const polut = [];
+    let cursor;
+    do {
+      const sivu = await list({ prefix: `${ETULIITE}${kilpailuId}/`, cursor, limit: 1000 });
+      polut.push(...(sivu.blobs || []).map((b) => b.pathname));
+      cursor = sivu.hasMore ? sivu.cursor : undefined;
+    } while (cursor);
+    if (polut.length) await del(polut);
+    return polut;
+  } catch (virhe) {
+    console.error('[MATERIAALI] Kisan tiedostojen poisto epäonnistui:', kilpailuId, virhe?.message);
+    return [];
+  }
+}

@@ -13,7 +13,7 @@ const OLETUSKIEKOT = { COMPAK: 100, SPORTING: 100, FITASC: 100, ESP: 100 };
 export default function UusiKilpailu({ varasto }) {
   const [t, setT] = useState({
     tyyppi: 'COMPAK', nimi: '', alku: '', loppu: '', paikka: '', kiekot: 100, layoutMaara: '', asemiaPerLayout: '',
-    joukkuekisa: false, piilotettu: true, ilmoittautumistapa: 'SUOMISPORT', ryhmittain: false
+    joukkuekisa: false, piilotettu: true, testi: false, ilmoittautumistapa: 'SUOMISPORT', ryhmittain: false
   });
   const { kiireinen, virhe, aja } = useToiminto();
   const aseta = (k) => (e) => setT((x) => ({ ...x, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value }));
@@ -40,7 +40,7 @@ export default function UusiKilpailu({ varasto }) {
       Object.assign(asetukset, { AIKATAULU_MALLI: 'GROUPS', AIKATAULURYHMAKOKO: '6', RYHMAVALI: '25', ISTUNTOTAUKO: '15' });
     }
     const { id, rakenneVirhe } = await varasto.luoKilpailu({
-      kilpailu: { nimi: t.nimi.trim(), tyyppi: t.tyyppi, alku: t.alku, loppu: t.loppu || t.alku, paikka: t.paikka.trim(), joukkuekisa: t.joukkuekisa, piilotettu: t.piilotettu, asetukset },
+      kilpailu: { nimi: t.nimi.trim(), tyyppi: t.tyyppi, alku: t.alku, loppu: t.loppu || t.alku, paikka: t.paikka.trim(), joukkuekisa: t.joukkuekisa, piilotettu: t.piilotettu, testi: t.testi, asetukset },
       layoutit: r.layoutit.map((l) => ({ ...l, ohjelma: t.tyyppi === 'COMPAK' ? 'SSSD' : '' })),
       asemat: r.asemat.map((a) => ({ ...a, toinenParas: r.toinenParas }))
     });
@@ -76,6 +76,9 @@ export default function UusiKilpailu({ varasto }) {
             </Kentta>
             <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={t.joukkuekisa} onChange={aseta('joukkuekisa')} /> Joukkuekilpailu</label>
             <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={t.piilotettu} onChange={aseta('piilotettu')} /> Piilotettu yleisöltä</label>
+            <label className="flex items-center gap-2 text-sm sm:col-span-2">
+              <input type="checkbox" checked={t.testi} onChange={aseta('testi')} /> Testikilpailu (voidaan poistaa myöhemmin Asetuksissa)
+            </label>
           </div>
         </Paneeli>
         <Paneeli otsikko="Radat">
