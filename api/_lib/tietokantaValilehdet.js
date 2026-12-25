@@ -4,6 +4,7 @@
 // Muodot: contract/sheet-layout.md ja master-pohja (Tulokset Y rivi 2 otsikot sarakkeesta B, NEW_Joukkue
 // 4 rivin lohkot, Ilmoittautuneet NRO/NIMI/SARJA/SEURA, Compak-aikataulu kolme saraketta radalle).
 import { laskeTulokset, onVapaaPaikka } from '../../src/tietokanta/tuloslaskenta.js';
+import { laskeRanking, rankingProsentti } from '../../src/tietokanta/ranking.js';
 
 function csvKentta(arvo) {
   const teksti = arvo == null ? '' : String(arvo);
@@ -174,8 +175,63 @@ function finaali(kisa) {
   return csv(rivit);
 }
 
+// Kauden ranking (contract/sheet-layout.md, RANKING_vvvv): otsikkorivin yläpuolella kisojen taso (SM-ryhmä ★) sekä
+// apusarakkeiden otsikot tila (auto) ja mukana (auto); mukana-sarakkeet samassa järjestyksessä kuin kisat.
+function rankingValilehti(kisa) {
+  const { kisat, ampujat } = laskeRanking({ ...kisa.ranking, asetukset: kisa.kilpailu.asetukset });
+  const kiinteat = ['Sija', 'Nimi', 'Sarja', 'Seura', 'Yhteensä', 'Tuloksia'];
+  const tyhjat = kiinteat.map(() => '');
+  const tasot = kisat.map((k) => `${k.taso}${k.smRyhma ? ' ★' : ''}`);
+  const rivit = [
+    [kisa.kilpailu.nimi],
+    [],
+    [...tyhjat, ...tasot, '', 'tila (auto)', 'mukana (auto)'],
+    [...kiinteat, ...kisat.map((k) => k.koodi)]
+  ];
+  for (const a of ampujat) {
+    rivit.push([
+      a.sija, a.nimi, a.sarja, a.seura, rankingProsentti(a.yhteensa), a.tuloksia,
+      ...a.tulokset.map((t) => rankingProsentti(t.pisteet)), '', a.tila,
+      ...a.tulokset.map((t) => (t.pisteet === null ? '' : (t.mukana ? 1 : 0)))
+    ]);
+  }
+  return csv(rivit);
+}
+
+function rankingKisat(kisa) {
+  const rivit = [['Koodi', 'Kisa', 'Laji', 'Taso', 'SM-ryhmä (K)', 'Kiekkomäärä', 'Paikkakunta', 'Järjestäjä', 'Päivämäärä']];
+  for (const k of [...kisa.ranking.kisat].sort((a, b) => a.jarjestys - b.jarjestys)) {
+    rivit.push([k.koodi, k.nimi, k.laji || '', k.taso || '', k.sm_ryhma ? 'K' : '', tyhja(k.kiekot), k.paikka || '', k.jarjestaja || '', k.paiva || '']);
+  }
+  return csv(rivit);
+}
+
+// Kauden vuosi alkupäivästä (teksti yyyy-mm-dd tai pg:n Date).
+export function rankingVuosi(alku) {
+  return alku instanceof Date ? String(alku.getFullYear()) : String(alku || '').slice(0, 4);
+}
+
+// Rankingin välilehdet: RANKING_<alkuvuosi>, KISAT ja KISANSPEKSIT vain, kun KILPAILUNSTATUS on asetettu.
+function rankinginValilehdet(kisa, nimet) {
+  const vuosi = rankingVuosi(kisa.kilpailu.alku);
+  const csvByName = {};
+  const notFound = [];
+  for (const nimi of nimet) {
+    let arvo = null;
+    if (nimi.toUpperCase() === `RANKING_${vuosi}`) arvo = rankingValilehti(kisa);
+    else if (nimi === 'KISAT') arvo = rankingKisat(kisa);
+    else if (nimi === 'KISANSPEKSIT' && kisa.kilpailu.asetukset?.KILPAILUNSTATUS) {
+      arvo = csv([['Selite', 'Avain', 'Arvo'], ['', 'KILPAILUNSTATUS', kisa.kilpailu.asetukset.KILPAILUNSTATUS]]);
+    }
+    if (arvo == null) notFound.push(nimi);
+    else csvByName[nimi] = arvo;
+  }
+  return { csvByName, notFound };
+}
+
 // kisa: lueKisa():n julkinen malli. nimet: pyydetyt kanoniset välilehdet. Palauttaa { csvByName, notFound }.
 export function kisanValilehdet(kisa, nimet) {
+  if (kisa.kilpailu.tyyppi === 'RANKING') return rankinginValilehdet({ ...kisa, ranking: kisa.ranking || { kisat: [], tulokset: [] } }, nimet);
   const laskettu = laskeTulokset(kisa);
   const kaikki = {
     KISANSPEKSIT: () => kisanspeksit(kisa),

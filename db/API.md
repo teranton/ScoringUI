@@ -47,6 +47,19 @@ Skeema: `db/migraatiot/001_perusrakenne.sql` (kommentit taulujen kohdalla). Muut
 }
 ```
 
+Kauden ranking (`tyyppi` = `RANKING`, `005_ranking.sql`: taulut `ranking_kisa` (taulukon KISAT, avain `(kilpailu_id, koodi)`) ja `ranking_tulos` (TULOKSET, viittaa kisaan ja `kilpailu`un, `muokkaaja` kuten `tulos`)) lisää malliin:
+
+```js
+  ranking: {
+    kisat:    [{ koodi, nimi, laji, taso, sm_ryhma, kiekot, paikka, jarjestaja, paiva, viitetulos,
+                 naiset_kasin, nuoret_kasin, ikamiehet_kasin, lahde_kilpailu_id, jarjestys }],
+    tulokset: [{ id, koodi, nimi, sarja, seura, tulos, rivi }]   // rivi: järjestys; ensimmäinen rivi antaa sarjan ja seuran
+  }
+```
+
+Säännöt `kilpailu.asetuksissa`: `RANKING_SM_PAKOLLISET` (oletus 2), `RANKING_MUUT` (oletus 2), `RANKING_RATKAISEVA`
+(koodi). `laskeRanking` (`src/tietokanta/ranking.js`) laskee pisteet, mukaan lasketut tulokset, sijat ja tilan.
+
 Aikataulu: Compak-rataruudukossa rivi = ampujan vuoro (`layout_nro`, `aika`, `numero`, `nimi`, `tuomari`), vapaa numero
 (`numero` ilman `osallistuja_id`:tä ja nimeä; taulukosta tuotu rivi voi olla pelkkä `numero` + `nimi`, `aika` tyhjä) tai
 `tauko` + `teksti`. Hallinta tallentaa Compak-lomakkeen valinnat asetukseen `COMPAK_AIKATAULU_VALINNAT` (JSON-teksti). `tuomari` = aloitustuomari tällä rivillä (taulukon
@@ -128,7 +141,7 @@ Kaikki muutokset kirjataan tauluun `muutosloki` (kuka, milloin, vanha ja uusi ar
 Kun `NEON_LUKU=1`, `/api/rekisteri` lisää tietokannan kisat rekisteriin (sarake E = `sheet_id` tai `id`; tietokannan
 rivi korvaa saman taulukon rivin) ja `/api/kisa?sheetId=<sama>` muodostaa välilehdet tietokannasta
 (`api/_lib/tietokantaValilehdet.js`: `KISANSPEKSIT`, `Tulokset Y`, `NEW_Joukkue`, `Ilmoittautuneet`, `Aikataulu*`,
-`FINAALI`) samassa muodossa kuin taulukko, joten näkymät toimivat sellaisinaan. Vastaus kertoo
+`FINAALI`; kauden rankingista `RANKING_<alkuvuosi>` ja `KISAT`) samassa muodossa kuin taulukko, joten näkymät toimivat sellaisinaan. Vastaus kertoo
 `X-ScoringUI-Lahde: tietokanta`. Yksityisiä tietoja (Sportti-ID, huom, maksut, yhteystiedot) ei muodosteta.
 Mobiilikirjauksen välilehdet (`MOBIILI Rata N`, `MOBIILI_LAITTEET`, `MOBIILI Layout N`, `MOBIILI_RYHMAT`) tulevat
 `kirjaus_valilehti`-riveistä vain julkisin sarakkein (`sheetsData.julkisetSarakkeet`), joten Radat live ja kiekot

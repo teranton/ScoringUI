@@ -19,6 +19,10 @@ export const TUOTAVAT_VALILEHDET = [
   /^mobiili rata \d{1,3}$/i, /^mobiili layout \d{1,2}$/i, /^mobiili_laitteet$/i, /^mobiili_ryhmat$/i
 ];
 
+// Kauden rankingin taulukosta (rekisterin H = RANKING) syötteet KISAT ja TULOKSET sekä vertailuun RANKING_vvvv.
+export const RANKING_VALILEHDET = [/^kisat$/i, /^tulokset$/i, /^ranking_\d{4}$/i, /^kisanspeksit$/i];
+export const onRankingTuotava = (nimi) => RANKING_VALILEHDET.some((m) => m.test(String(nimi || '').trim()));
+
 // Suomisport Import haetaan vain Sportti-ID:n takia (henkilo.sportti_id): tilannekuvaan jäävät vain nimi ja Sportti-ID,
 // muut sarakkeet (huomautukset, lisätiedot, tuomarikortti, yhteystiedot) poistetaan heti haun jälkeen.
 const SPORTTI_VALILEHTI = /^suomisport import$/i;
@@ -67,11 +71,11 @@ export function parsiRekisteri(rivit) {
   return kisat;
 }
 
-// Tuotavat kisat: ei rankingia eikä pysyvää testikisaa; oletuksena vain päättyneet (loppu- tai alkupäivä ennen tätä päivää).
+// Tuotavat kisat ja rankingit: ei pysyvää testikisaa; oletuksena vain päättyneet (loppu- tai alkupäivä ennen tätä päivää).
 export function valitseTuotavat(kisat, { tanaan = new Date().toISOString().slice(0, 10), kaikki = false, idt = null } = {}) {
   return kisat.filter((k) => {
     if (idt) return idt.includes(k.id) || idt.includes(k.sheetId);
-    if (k.tyyppi) return false;
+    if (k.tyyppi === 'TESTI') return false;
     return kaikki || String(k.loppu || k.alku || '9999') < tanaan;
   });
 }
@@ -87,7 +91,7 @@ export async function haeRekisteri(pyynto) {
 export async function haeTilannekuva(pyynto, kisa, { nyt = () => new Date() } = {}) {
   const meta = await pyynto(`https://sheets.googleapis.com/v4/spreadsheets/${kisa.sheetId}?fields=properties.title,sheets.properties.title`);
   const kaikki = (meta.sheets || []).map((s) => s.properties.title);
-  const nimet = kaikki.filter(onTuotavaValilehti);
+  const nimet = kaikki.filter(kisa.tyyppi === 'RANKING' ? onRankingTuotava : onTuotavaValilehti);
   const valilehdet = {};
   if (nimet.length) {
     const haku = new URLSearchParams({ valueRenderOption: 'FORMATTED_VALUE' });
