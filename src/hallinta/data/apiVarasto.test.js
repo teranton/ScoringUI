@@ -224,3 +224,19 @@ test('Compak-linjan tauot, vapaat numerot ja aloitustuomarit säilyvät tallennu
   const k = muunnaKisa({ ...MALLI, aikataulu: rivit.map((r) => ({ ...r, aika: `${r.aika}:00` })).reverse() });
   assert.deepEqual(k.aikataulu.map((p) => [p.jarjestys, !!p.tauko, !!p.tuomari, p.numero ?? null]), [[0, false, true, null], [1, false, false, 2], [2, true, false, null]]);
 });
+
+test('taulukosta tuotu pelkän nimen rivi ilman aikaa säilyy, kun aikataulu tallennetaan uudelleen', async (t) => {
+  const pyynnot = [];
+  t.mock.method(globalThis, 'fetch', async (url, o) => {
+    const toiminto = new URL(url, 'http://x').searchParams.get('toiminto');
+    pyynnot.push({ toiminto, runko: o?.body ? JSON.parse(o.body) : null });
+    if (toiminto === 'kisa') return { ok: true, status: 200, json: async () => MALLI };
+    if (toiminto === 'seurat') return { ok: true, status: 200, json: async () => ({ seurat: [] }) };
+    return { ok: true, status: 200, json: async () => ({ rivit: 1 }) };
+  });
+  const k = muunnaKisa({ ...MALLI, aikataulu: [{ paiva: 1, layout_nro: 1, jarjestys: 0, aika: null, osallistuja_id: null, numero: 41, nimi: 'Vieras Ville' }] });
+  assert.deepEqual([k.aikataulu[0].aika, k.aikataulu[0].numero, k.aikataulu[0].nimi], ['', 41, 'Vieras Ville']);
+  await luoApiVarasto().tallennaAikataulu('k1', k.aikataulu.map((p) => ({ ...p, tuomari: true })));
+  const rivi = pyynnot.find((p) => p.toiminto === 'tallennaAikataulu').runko.rivit[0];
+  assert.deepEqual([rivi.aika, rivi.numero, rivi.nimi, rivi.osallistuja_id, rivi.tuomari], [null, 41, 'Vieras Ville', null, true]);
+});

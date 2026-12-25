@@ -42,6 +42,10 @@ test('Compak linja: lounastauko radan n:nnen ampujan jälkeen, vapaat numerot pa
   assert.equal(p[3].aika, '9.36');
   const ilman = compakAikataulu({ ampujat: lista, layoutit: layoutit(1), tyhjatNumerot: false });
   assert.deepEqual(ilman.map((x) => x.numero), [1, 3, 4]);
+  // Numerointi 101:stä: vapaat paikat vain käytettyjen numeroiden välissä, ei 1..100.
+  const sadat = compakAikataulu({ ampujat: [{ id: 'x', numero: 101 }, { id: 'y', numero: 103 }], layoutit: layoutit(1), ampujanAika: '3:00' });
+  assert.deepEqual(sadat.map((x) => x.numero), [101, 102, 103]);
+  assert.equal(sadat[0].aika, '9.00');
 });
 
 test('Compak linja: yksi linja limittäin, kierto siirtää jonon alun loppuun', () => {

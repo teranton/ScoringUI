@@ -69,7 +69,11 @@ function osallistuja(o, lahteet) {
 
 /** Aikataulun "HH:MM" ↔ näkymien "9.15" (taulukon ryhmäaikataulun muoto). */
 const naytonAika = (a) => (a ? String(a).slice(0, 5).replace(/^0(\d)/, '$1').replace(':', '.') : '');
-const apiAika = (a) => { const [h, m] = String(a || '').split(/[.:]/); return `${String(h).padStart(2, '0')}:${String(m || '00').padStart(2, '0')}`; };
+const apiAika = (a) => {
+  if (!a) return null; // rivi ilman aikaa (taulukosta tuotu) pysyy ilman aikaa
+  const [h, m] = String(a).split(/[.:]/);
+  return `${String(h).padStart(2, '0')}:${String(m || '00').padStart(2, '0')}`;
+};
 
 export function muunnaKisa(m) {
   const ilmoittautumiset = m.ilmoittautumiset || [];
@@ -119,7 +123,9 @@ export function muunnaKisa(m) {
       ...(kierros ? { kierros } : {}),
       ...(r.tauko ? { tauko: true, teksti: r.teksti || 'TAUKO' } : {}),
       ...(r.tuomari ? { tuomari: true } : {}),
-      ...(r.osallistuja_id == null && r.numero != null ? { numero: r.numero } : {})
+      ...(r.osallistuja_id == null && r.numero != null ? { numero: r.numero } : {}),
+      // Taulukosta tuotu rivi pelkällä nimellä (ei osallistujaa) säilyy tallennuksessa.
+      ...(r.osallistuja_id == null && !r.tauko && r.nimi ? { nimi: r.nimi } : {})
     })),
     ilmoittautumiset: ilmoittautumiset.filter((i) => i.lahde !== 'SUOMISPORT').map((i) => ({
       id: i.id, lahde: i.lahde, nimi: i.nimi, sarja: i.sarja || '', seura: i.seura || '', aika: i.luotu, siirretty: i.siirretty || '', varasija: !!i.varasija
@@ -177,6 +183,7 @@ function aikataulunRivit(paikat, osallistujat = []) {
       // tällä rivillä (taulukon nimen perässä oleva U+200B), ei osallistujan tuomarikortti.
       ...(p.osallistujaId != null ? { numero: o?.numero ?? null, nimi: o?.nimi || '' } : {}),
       ...(p.osallistujaId == null && p.numero != null && !p.tauko ? { numero: p.numero } : {}),
+      ...(p.osallistujaId == null && p.nimi && !p.tauko ? { nimi: p.nimi } : {}),
       ...(p.tauko ? { tauko: true, teksti: p.teksti || 'TAUKO' } : {}),
       tuomari: !!p.tuomari
     };

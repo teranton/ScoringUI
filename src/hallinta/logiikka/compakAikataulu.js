@@ -186,14 +186,16 @@ export function compakAikataulu(s) {
   const paiva = s.paiva || 1;
   const { ratoja, kierrokset, yksi } = compakRakenne(s.layoutit.length, v);
   const jarjestetyt = [...s.ampujat].sort((a, b) => (a.numero || 0) - (b.numero || 0));
-  // Vapaat numerot (aukot 1..suurin) paikoiksi kuten taulukon "Näytä (tyhjät) numerot".
+  // Vapaat numerot (aukot pienimmän ja suurimman käytetyn numeron välillä, esim. peruneiden numerot) paikoiksi
+  // kuten taulukon "Näytä (tyhjät) numerot". Numerointi voi alkaa muualta kuin 1:stä (101, 102 …).
   let jono = jarjestetyt.map((a) => ({ id: a.id, numero: a.numero }));
   if (v.tyhjatNumerot) {
     const kaytossa = new Map(jarjestetyt.filter((a) => a.numero).map((a) => [a.numero, a]));
     const suurin = Math.max(0, ...kaytossa.keys());
+    const pienin = kaytossa.size ? Math.min(...kaytossa.keys()) : 1;
     const ilmanNumeroa = jarjestetyt.filter((a) => !a.numero).map((a) => ({ id: a.id, numero: null }));
     jono = [];
-    for (let n = 1; n <= suurin; n++) jono.push(kaytossa.has(n) ? { id: kaytossa.get(n).id, numero: n } : { id: null, numero: n });
+    for (let n = pienin; n <= suurin; n++) jono.push(kaytossa.has(n) ? { id: kaytossa.get(n).id, numero: n } : { id: null, numero: n });
     jono = jono.concat(ilmanNumeroa);
   }
   const ryhmat = jaa(jono, ratoja);

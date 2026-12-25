@@ -69,6 +69,7 @@ export default function Finaali({ varasto, kisa, setKisa }) {
   const [koko, setKoko] = useState(8);
   const [tasanVaroitus, setTasanVaroitus] = useState(null);
   const [viestit, setViestit] = useState([]);
+  const [versiot, setVersiot] = useState({});
   const finaali = kisa.finaali || [];
   const kaaviot = [...new Set(finaali.map((o) => o.sarja))];
   const sarjanNimi = sarja === KAIKKI ? 'Kaikki' : sarja.toUpperCase();
@@ -76,6 +77,8 @@ export default function Finaali({ varasto, kisa, setKisa }) {
   const tallennaSarja = (nimi, ottelut, uudetViestit = []) => aja(async () => {
     const kaikki = await varasto.tallennaFinaali(kisa.kilpailu.id, nimi, ottelut);
     setKisa((x) => ({ ...x, finaali: kaikki }));
+    // Uusi versio avaa sarjan kaavion alusta, joten keskeneräiset muokkaukset eivät jää uuden kaavion päälle.
+    setVersiot((v) => ({ ...v, [nimi]: (v[nimi] || 0) + 1 }));
     setViestit(uudetViestit);
     return true;
   });
@@ -130,7 +133,7 @@ export default function Finaali({ varasto, kisa, setKisa }) {
         ) : null}
       </Paneeli>
       {!kaaviot.length ? <Viesti>Kaaviota ei ole vielä tehty.</Viesti> : kaaviot.map((nimi) => (
-        <Kaavio key={`${nimi}:${finaali.filter((o) => o.sarja === nimi).length}`} sarja={nimi} kiireinen={kiireinen}
+        <Kaavio key={`${nimi}:${versiot[nimi] || 0}`} sarja={nimi} kiireinen={kiireinen}
           ottelut={finaali.filter((o) => o.sarja === nimi)}
           tallenna={(lista) => {
             const { ottelut, viestit: v } = paivitaSarja(lista);

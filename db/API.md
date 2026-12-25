@@ -48,7 +48,8 @@ Skeema: `db/migraatiot/001_perusrakenne.sql` (kommentit taulujen kohdalla). Muut
 ```
 
 Aikataulu: Compak-rataruudukossa rivi = ampujan vuoro (`layout_nro`, `aika`, `numero`, `nimi`, `tuomari`), vapaa numero
-(`numero` ilman `osallistuja_id`:tä ja nimeä) tai `tauko` + `teksti`. `tuomari` = aloitustuomari tällä rivillä (taulukon
+(`numero` ilman `osallistuja_id`:tä ja nimeä; taulukosta tuotu rivi voi olla pelkkä `numero` + `nimi`, `aika` tyhjä) tai
+`tauko` + `teksti`. Hallinta tallentaa Compak-lomakkeen valinnat asetukseen `COMPAK_AIKATAULU_VALINNAT` (JSON-teksti). `tuomari` = aloitustuomari tällä rivillä (taulukon
 nimen perässä oleva U+200B), ei tuomarikorttia. Jokainen layout on oma sarakkeensa (ei RATOJEN VAIHTO -rivejä). Ryhmäaikataulussa rivi = ryhmän vuoro (`ryhma`, `aloitusasema`, `layout_nro`, `aika`, `numero` tyhjä).
 
 Asetukset ovat `KISANSPEKSIT`-avaimet sellaisinaan (myös vanhat nimet kuten `Ei tuomaroivat:`). Arvo on teksti,

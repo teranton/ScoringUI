@@ -10,14 +10,15 @@ import { reitti } from '../reititys.js';
 import { Kentta, Paneeli, Sivu, Viesti } from '../komponentit/Yhteiset.jsx';
 import { kenttaLuokka, thLuokka, tdLuokka, useToiminto } from '../komponentit/apu.js';
 
-// Lomakkeen valinnat muistetaan selaimessa kisoittain (taulukossakaan niitä ei tallenneta asetuksiin).
+// Lomakkeen valinnat tallennetaan aikataulun kanssa kisan asetukseen COMPAK_AIKATAULU_VALINNAT (JSON), jotta
+// uudelleenlasku toisella koneella käyttää samoja. Tallentamattomat muutokset muistetaan selaimessa.
+export const VALINTA_ASETUS = 'COMPAK_AIKATAULU_VALINNAT';
 const valintaAvain = (id) => `tt-hallinta-compak-aikataulu:${id}`;
-function lueValinnat(id) {
-  try {
-    return { ...COMPAK_OLETUKSET, ...JSON.parse(localStorage.getItem(valintaAvain(id)) || '{}') };
-  } catch {
-    return { ...COMPAK_OLETUKSET };
-  }
+const jasenna = (teksti) => { try { return JSON.parse(teksti || '{}') || {}; } catch { return {}; } };
+function lueValinnat(kilpailu) {
+  let selain = {};
+  try { selain = jasenna(localStorage.getItem(valintaAvain(kilpailu.id))); } catch { /* ei localStoragea */ }
+  return { ...COMPAK_OLETUKSET, ...jasenna(kilpailu.asetukset?.[VALINTA_ASETUS]), ...selain };
 }
 
 function laske(kisa, valinnat) {
@@ -119,7 +120,8 @@ function CompakValinnat({ valinnat, aseta, kisa }) {
           aseta={(x) => aseta({ tyhjatNumerot: x === 'true' })} vaihtoehdot={[['true', 'Kyllä'], ['false', 'Ei']]} />
         <Luku otsikko="Viimeinen ampuja ennen taukoa" ohje="Radan alusta laskien; 0 = ei taukoa." arvo={v.lounasJalkeen} aseta={(x) => aseta({ lounasJalkeen: x })} />
         <Luku otsikko="Tauon pituus (min)" arvo={v.lounasKesto} aseta={(x) => aseta({ lounasKesto: x })} />
-        {!yksi && (v.kierrokset || 1) > 1 ? <Luku otsikko="Ratojen vaihdon kesto (min)" ohje="Viimeisen ampujan vuoron jälkeen; seuraava kierros alkaa kaikilla radoilla yhtä aikaa."
+        {(yksi ? !(parseInt(v.limitys, 10) > 0) : (v.kierrokset || 1) > 1) ? <Luku otsikko="Ratojen vaihdon kesto (min)"
+          ohje={yksi ? 'Viimeisen ampujan vuoron jälkeen; seuraava layout alkaa tämän jälkeen.' : 'Viimeisen ampujan vuoron jälkeen; seuraava kierros alkaa kaikilla radoilla yhtä aikaa.'}
           arvo={v.vaihtoTauko} aseta={(x) => aseta({ vaihtoTauko: x })} /> : null}
         {yksi ? <Luku otsikko="Seuraava layout alkaa, kun näin monta on aloittanut edellisen" ohje="0 = layoutit peräkkäin." arvo={v.limitys} aseta={(x) => aseta({ limitys: x })} /> : null}
         {yksi ? <Luku otsikko="Seuraavalla layoutilla näin monta jonon ensimmäistä siirtyy loppuun" arvo={v.kierto} aseta={(x) => aseta({ kierto: x })} /> : null}
@@ -151,7 +153,8 @@ function LinjaTaulu({ paikat, kisa, vaihdaTuomari }) {
                       </tr>
                     );
                   }
-                  const o = p.osallistujaId != null ? nimet.get(String(p.osallistujaId)) : null;
+                  // Taulukosta tuodulla rivillä voi olla pelkkä nimi ilman osallistujaa.
+                  const o = p.osallistujaId != null ? nimet.get(String(p.osallistujaId)) : (p.nimi ? { nimi: p.nimi } : null);
                   return (
                     <tr key={i} className={`border-t border-[hsl(var(--border))] ${p.tuomari ? 'bg-red-50 font-semibold text-red-700' : ''}`}>
                       <td className={`${tdLuokka} tabular-nums`}>{p.aika}</td>
@@ -207,7 +210,7 @@ function TallennettuRyhmaTaulu({ paikat, kisa }) {
 export default function Aikataulu({ varasto, kisa, setKisa }) {
   const [esikatselu, setEsikatselu] = useState(null);
   const [muokattu, setMuokattu] = useState(null); // tallennettu linja, jonka aloitustuomareita on muutettu
-  const [valinnat, setValinnat] = useState(() => lueValinnat(kisa.kilpailu.id));
+  const [valinnat, setValinnat] = useState(() => lueValinnat(kisa.kilpailu));
   const [laskuVirhe, setLaskuVirhe] = useState('');
   const [ok, setOk] = useState('');
   const { kiireinen, virhe, aja } = useToiminto();
@@ -230,8 +233,9 @@ export default function Aikataulu({ varasto, kisa, setKisa }) {
     try {
       setLaskuVirhe('');
       const uusi = laske(kisa, valinnat);
-      // Aloitustuomarit säilyvät uudelleenlaskussa, kun sama ampuja on saman layoutin samassa kohdassa jonoa.
-      const vanhat = new Set((muokattu || kisa.aikataulu).filter((p) => p.tuomari && p.osallistujaId != null).map((p) => `${p.paiva || 1}:${p.layoutNro}:${p.osallistujaId}`));
+      // Aloitustuomarit säilyvät uudelleenlaskussa, kun sama ampuja on saman päivän samalla layoutilla
+      // (esikatselun merkinnät ensin, sitten muokatut tai tallennetut).
+      const vanhat = new Set((esikatselu?.paikat || muokattu || kisa.aikataulu).filter((p) => p.tuomari && p.osallistujaId != null).map((p) => `${p.paiva || 1}:${p.layoutNro}:${p.osallistujaId}`));
       if (uusi.paikat) uusi.paikat = uusi.paikat.map((p) => (vanhat.has(`${p.paiva || 1}:${p.layoutNro}:${p.osallistujaId}`) ? { ...p, tuomari: true } : p));
       setEsikatselu(uusi);
     } catch (e) {
@@ -243,9 +247,17 @@ export default function Aikataulu({ varasto, kisa, setKisa }) {
     if (esikatselu) setEsikatselu((e) => ({ ...e, paikat: vaihda(e.paikat) }));
     else setMuokattu((m) => vaihda(m || kisa.aikataulu));
   };
-  const tallenna = (paikatTallennettavaksi) => aja(async () => {
+  const tallenna = (paikatTallennettavaksi, uusiLaskenta = false) => aja(async () => {
     const paikat = await varasto.tallennaAikataulu(kisa.kilpailu.id, paikatTallennettavaksi);
     setKisa((x) => ({ ...x, aikataulu: paikat }));
+    if (uusiLaskenta && !ryhmittain) {
+      const teksti = JSON.stringify(valinnat);
+      if (kisa.kilpailu.asetukset?.[VALINTA_ASETUS] !== teksti) {
+        const kilpailu = await varasto.paivitaKilpailu(kisa.kilpailu.id, { asetukset: { [VALINTA_ASETUS]: teksti } }, kisa.kilpailu.versio);
+        setKisa((x) => ({ ...x, kilpailu: { ...x.kilpailu, ...kilpailu } }));
+      }
+      try { localStorage.removeItem(valintaAvain(kisa.kilpailu.id)); } catch { /* ei localStoragea */ }
+    }
     setEsikatselu(null);
     setMuokattu(null);
     setOk('Aikataulu tallennettu.');
@@ -258,7 +270,7 @@ export default function Aikataulu({ varasto, kisa, setKisa }) {
       toiminnot={<>
         <Button variant="outline" asChild><a href={reitti('k', kisa.kilpailu.id, 'asetukset')}>Asetukset</a></Button>
         <Button variant="outline" onClick={luo}>{kisa.aikataulu.length ? 'Laske uudelleen' : 'Laske aikataulu'}</Button>
-        {esikatselu ? <Button onClick={() => tallenna(esikatselu.paikat)} disabled={kiireinen}>Tallenna aikataulu</Button> : null}
+        {esikatselu ? <Button onClick={() => tallenna(esikatselu.paikat, true)} disabled={kiireinen}>Tallenna aikataulu</Button> : null}
         {!esikatselu && muokattu ? <Button onClick={() => tallenna(muokattu)} disabled={kiireinen}>Tallenna aloitustuomarit</Button> : null}
       </>}>
       <Viesti tyyppi="virhe">{laskuVirhe || virhe}</Viesti>
