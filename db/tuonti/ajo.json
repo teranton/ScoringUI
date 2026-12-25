@@ -1,9 +1,1 @@
-{
-  "selite": "Muuta tätä tiedostoa ja pushaa, niin Tuonti-workflow ajaa tuonnin tästä haarasta. kisat: tyhjä = kaikki päättyneet; lataa: false = vain luku ja tarkistus; korvaa: true = korvaa myös tietokannassa muokatut kisat.",
-  "kisat": [
-    "2026_R"
-  ],
-  "lataa": false,
-  "ajo": 9,
-  "korvaa": false
-}
+{"kisat":["2026_R"],"lataa":true,"ajo":10,"korvaa":false}
