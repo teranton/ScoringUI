@@ -166,3 +166,24 @@ test('Suomisport-tuonti: suomalaiset päivät lajitellaan oikein, tunnistamattom
   const r = jasennaIlmoittautumiset('Sukunimi\tEtunimi\tSarja\tIlmoittautumispvm\nC\tC\tY\t?\nA\tA\tY\t13.01.2026 08:00\nB\tB\tY\t12.01.2026 10:00\nD\tD\tY\t\n');
   assert.deepEqual(r.rivit.map((x) => x.nimi.split(' ')[0]), ['B', 'A', 'C', 'D']);
 });
+
+test('vain pääkäyttäjän hyväksymä järjestäjä luo kilpailuja, ja kirjautuminen näkyy jäsenlistassa', async () => {
+  const v = await kirjautunut();
+  const uusi = { kilpailu: { nimi: 'Oma', tyyppi: 'COMPAK', alku: '2027-06-01' }, layoutit: [], asemat: [] };
+  await v.tallennaJasen('esim-compak', { sahkoposti: 'seura@example.com', rooli: 'toimisto' });
+  await v.kirjaudu({ sahkoposti: 'seura@example.com' });
+  assert.equal((await v.istunto()).saaLuoda, false);
+  await assert.rejects(() => v.luoKilpailu(uusi), OikeusVirhe);
+  await assert.rejects(() => v.jarjestajat(), OikeusVirhe);
+  await v.kirjaudu({ sahkoposti: 'tero@example.com' });
+  await v.tallennaJarjestaja('Seura@Example.com', true);
+  assert.deepEqual((await v.jarjestajat()).map((j) => [j.sahkoposti, j.luontioikeus]), [['seura@example.com', true], ['tero@example.com', false]]);
+  await v.tallennaJasen('esim-compak', { sahkoposti: 'uusi@example.com', rooli: 'tulossyotto' });
+  const jasenet = (await v.kilpailu('esim-compak')).jasenet;
+  assert.equal(jasenet.find((j) => j.sahkoposti === 'seura@example.com').kirjautunut, true);
+  assert.equal(jasenet.find((j) => j.sahkoposti === 'uusi@example.com').kirjautunut, false);
+  await v.kirjaudu({ sahkoposti: 'seura@example.com' });
+  assert.equal((await v.istunto()).saaLuoda, true);
+  const { id } = await v.luoKilpailu(uusi);
+  assert.equal((await v.kilpailu(id)).rooli, 'omistaja');
+});

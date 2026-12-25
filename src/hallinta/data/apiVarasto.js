@@ -120,7 +120,7 @@ export function muunnaKisa(m) {
       id: i.id, lahde: i.lahde, nimi: i.nimi, sarja: i.sarja || '', seura: i.seura || '', aika: i.luotu, siirretty: i.siirretty || '', varasija: !!i.varasija
     })),
     saapumiset,
-    jasenet: (m.jasenet || []).map((j) => ({ sahkoposti: j.sahkoposti, rooli: ROOLI[j.rooli] || j.rooli })),
+    jasenet: (m.jasenet || []).map((j) => ({ sahkoposti: j.sahkoposti, rooli: ROOLI[j.rooli] || j.rooli, kirjautunut: !!j.kirjautunut })),
     seuraLyhenteet: {},
     _ilmoittautumisetApi: ilmoittautumiset
   };
@@ -220,6 +220,10 @@ export function luoApiVarasto() {
       for (const m of kisat.values()) m.seuraLyhenteet = lyhenteet;
       return lista.map((x) => ({ nimi: x.nimi, lyhenne: x.lyhenne || '' }));
     },
+
+    // Pääkäyttäjä hyväksyy järjestäjät, jotka saavat luoda omia kisoja (luontioikeus).
+    jarjestajat: () => pyynto('jarjestajat').then((d) => d.jarjestajat || []),
+    tallennaJarjestaja: (sahkoposti, luontioikeus) => pyynto('tallennaJarjestaja', { runko: { sahkoposti, luontioikeus } }).then((d) => d.jarjestaja),
 
     async luoKilpailu({ kilpailu, layoutit, asemat }) {
       const { id } = await pyynto('luoKisa', { runko: kilpailu });
@@ -514,7 +518,8 @@ export function luoApiVarasto() {
     async tallennaJasen(id, { sahkoposti, rooli }) {
       const malli = await muisti(id);
       const s = String(sahkoposti || '').trim().toLowerCase();
-      const jasenet = malli.jasenet.filter((j) => j.sahkoposti !== s).concat([{ sahkoposti: s, rooli }]);
+      const jasenet = malli.jasenet.filter((j) => j.sahkoposti !== s)
+        .concat([{ sahkoposti: s, rooli, kirjautunut: !!malli.jasenet.find((j) => j.sahkoposti === s)?.kirjautunut }]);
       await pyynto('tallennaJasenet', { runko: { id, jasenet: jasenet.map((j) => ({ sahkoposti: j.sahkoposti, rooli: ROOLI_API[j.rooli] || j.rooli })) } });
       malli.jasenet = jasenet;
       return jasenet;

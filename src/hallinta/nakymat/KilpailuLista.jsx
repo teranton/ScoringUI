@@ -1,6 +1,6 @@
 // src/hallinta/nakymat/KilpailuLista.jsx
 import { useEffect, useState } from 'react';
-import { Plus, Shield } from 'lucide-react';
+import { Plus, Shield, UserCog } from 'lucide-react';
 import { Button } from '../../components/ui/button';
 import { KILPAILUTYYPIT } from '../logiikka/kilpailuTyypit.js';
 import { ROOLIT } from '../logiikka/oikeudet.js';
@@ -8,7 +8,7 @@ import { reitti } from '../reititys.js';
 import { TILAT, pvm } from '../logiikka/muotoilu.js';
 import { Latautuu, Merkki, Sivu, Viesti } from '../komponentit/Yhteiset.jsx';
 
-export default function KilpailuLista({ varasto }) {
+export default function KilpailuLista({ varasto, istunto }) {
   const [kisat, setKisat] = useState(null);
   const [virhe, setVirhe] = useState('');
   useEffect(() => {
@@ -27,13 +27,15 @@ export default function KilpailuLista({ varasto }) {
       toiminnot={(
         <>
           <Button asChild variant="outline"><a href={reitti('seurat')}><Shield className="h-4 w-4" aria-hidden /> Seurojen lyhenteet</a></Button>
-          <Button asChild><a href={reitti('uusi')}><Plus className="h-4 w-4" aria-hidden /> Uusi kilpailu</a></Button>
+          {istunto?.paakayttaja ? <Button asChild variant="outline"><a href={reitti('jarjestajat')}><UserCog className="h-4 w-4" aria-hidden /> Järjestäjät</a></Button> : null}
+          {istunto?.saaLuoda ? <Button asChild><a href={reitti('uusi')}><Plus className="h-4 w-4" aria-hidden /> Uusi kilpailu</a></Button> : null}
         </>
       )}
     >
       <Viesti tyyppi="virhe">{virhe}</Viesti>
       {!kisat && !virhe ? <Latautuu /> : null}
-      {kisat && !kisat.length ? <Viesti>Sinulla ei ole vielä kilpailuja. Luo uusi tai pyydä omistajaa lisäämään sinut.</Viesti> : null}
+      {kisat && !kisat.length ? <Viesti>{istunto?.saaLuoda ? 'Sinulla ei ole vielä kilpailuja. Luo uusi tai pyydä omistajaa lisäämään sinut.'
+        : 'Sinulla ei ole kilpailuja. Pyydä kilpailun omistajaa lisäämään sinut, tai pääkäyttäjää hyväksymään sinut luomaan omia kilpailuja.'}</Viesti> : null}
       {[...vuosittain].map(([vuosi, lista]) => (
         <div key={vuosi} className="space-y-2">
           <h2 className="text-sm font-semibold text-[hsl(var(--muted-foreground))]">{vuosi}</h2>
