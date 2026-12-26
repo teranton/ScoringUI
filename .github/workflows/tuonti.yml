@@ -9,10 +9,7 @@ on:
   push:
     branches: [neon, 'claude/**']
     paths: ['db/tuonti/ajo.json']
-  # Taulukkokausien rankingit (RANKING_LAHDE = TAULUKKO) tietokantaan tunnin välein klo 7–23 Suomen aikaa.
-  # GitHub ajaa ajastuksen vain oletushaarasta, joten tämä alkaa, kun tiedosto on mainissa.
-  schedule:
-    - cron: '17 4-21 * * *'
+  # Rankingit päivitetään käsin (hallinnan Ranking-näkymä tai tämä ajo): kausien tulokset kerätään myös muualta.
   workflow_dispatch:
     inputs:
       kisat:
@@ -20,6 +17,10 @@ on:
         required: false
       lataa:
         description: Kirjoita Neoniin
+        type: boolean
+        default: false
+      rankingit:
+        description: Päivitä taulukkokausien rankingit (aja.js kaikki --rankingit, kirjoittaa Neoniin)
         type: boolean
         default: false
 
@@ -52,21 +53,18 @@ jobs:
           TAPAHTUMA: ${{ github.event_name }}
           SYOTE_KISAT: ${{ inputs.kisat }}
           SYOTE_LATAA: ${{ inputs.lataa }}
+          SYOTE_RANKINGIT: ${{ inputs.rankingit }}
         run: |
           RANKINGIT=false
-          if [ "$TAPAHTUMA" = "schedule" ]; then
-            KISAT=""
-            LATAA=true
-            RANKINGIT=true
-          elif [ "$TAPAHTUMA" = "workflow_dispatch" ]; then
+          if [ "$TAPAHTUMA" = "workflow_dispatch" ]; then
             KISAT="$SYOTE_KISAT"
             LATAA="$SYOTE_LATAA"
+            if [ "$SYOTE_RANKINGIT" = "true" ]; then RANKINGIT=true; LATAA=true; fi
           else
             KISAT="$(node -p "require('./db/tuonti/ajo.json').kisat.join(',')")"
             LATAA="$(node -p "Boolean(require('./db/tuonti/ajo.json').lataa)")"
           fi
           KORVAA="$(node -p "Boolean(require('./db/tuonti/ajo.json').korvaa)")"
-          [ "$TAPAHTUMA" = "schedule" ] && KORVAA=false
           # Tunnukset menevät komentoriville: vain kirjaimet, numerot, _ - ja pilkku.
           if ! [[ "$KISAT" =~ ^[A-Za-z0-9_,-]*$ ]]; then
             echo "::error::kisat: sallittuja ovat A-Z, 0-9, _, - ja pilkku"

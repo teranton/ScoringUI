@@ -62,7 +62,7 @@ Säännöt `kilpailu.asetuksissa`: `RANKING_SM_PAKOLLISET` (oletus 2), `RANKING_
 
 Kauden lähde `RANKING_LAHDE` (`rankingLahde`; ilman asetusta `TAULUKKO`, jos kaudella on `sheet_id`, muuten `TIETOKANTA`):
 - `TAULUKKO`: rankingtaulukko on muokkauspaikka. Julkinen `/api/kisa` lukee taulukkoa suoraan (`tietokantaKisat.js` ohittaa
-  kauden), ja tietokannan kopio päivittyy tuonnista (ajastettu `tuonti.yml` tunnin välein, `aja.js --rankingit`) tai
+  kauden), ja tietokannan kopio päivittyy tuonnista (käsin: `tuonti.yml`:n `rankingit`-valinta, `aja.js --rankingit`; ei ajastusta, koska kausien tuloksia kerätään myös muualta) tai
   hallinnan napista (`paivitaRankingTaulukosta`). `tallennaRanking` hylkää (409). Tuonti asettaa tämän arvon.
 - `TIETOKANTA`: kisat ja tulokset muokataan hallinnassa (`tallennaRanking`), tuonti ohittaa kauden (ilman `korvaa`-valintaa),
   ja julkinen sivu lukee tietokantaa. Vaihto `tallennaKisa`-toiminnon asetuksilla; `TAULUKKO` vaatii `sheet_id`:n.

@@ -236,7 +236,7 @@ export async function lataaRanking(asiakas, malli, { korvaa = false } = {}) {
     testi: false,
     joukkuekisa: false,
     sheet_id: malli.lahde.sheetId,
-    // Tuotu kausi on taulukkokausi: taulukko on muokkauspaikka ja ajastettu tuonti päivittää kopion.
+    // Tuotu kausi on taulukkokausi: taulukko on muokkauspaikka ja käsin ajettu tuonti päivittää kopion.
     asetukset: JSON.stringify({ ...(k.asetukset || {}), RANKING_LAHDE: 'TAULUKKO' })
   };
   await asiakas.query('begin');

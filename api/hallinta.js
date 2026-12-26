@@ -1027,7 +1027,7 @@ const kirjoitusToiminnot = {
     });
   },
 
-  // Taulukkokauden päivitys heti (sama tuonti kuin ajastettu ajo, db/tuonti/ranking.js). Taulukkoa vain luetaan.
+  // Taulukkokauden päivitys heti (sama tuonti kuin tuonti.yml:n rankingit-ajo, db/tuonti/ranking.js). Taulukkoa vain luetaan.
   async paivitaRankingTaulukosta({ kayttaja, runko, haeRankingKuva }) {
     const { kilpailuId } = await vaadiRooli(kayttaja, runko.id, 'toimisto');
     const [k] = await kysy('select id, nimi, tyyppi, alku, loppu, paikka, piilotettu, sheet_id, asetukset from kilpailu where id = $1', [kilpailuId]);
