@@ -186,7 +186,9 @@ rivi korvaa saman taulukon rivin) ja `/api/kisa?sheetId=<sama>` muodostaa välil
 `X-ScoringUI-Lahde: tietokanta`. Yksityisiä tietoja (Sportti-ID, huom, maksut, yhteystiedot) ei muodosteta.
 Mobiilikirjauksen välilehdet (`MOBIILI Rata N`, `MOBIILI_LAITTEET`, `MOBIILI Layout N`, `MOBIILI_RYHMAT`) tulevat
 `kirjaus_valilehti`-riveistä vain julkisin sarakkein (`sheetsData.julkisetSarakkeet`), joten Radat live ja kiekot
-tuloksissa toimivat. Siirtämättömät ilmoittautumiset näkyvät `ILMOITTAUTUMISET`-välilehtenä (nimi, sarja, seura, varasija).
+tuloksissa toimivat. Käynnissä olevan kisan pelkkien mobiilivälilehtien vastaus on CDN:ssä 2 s (`tietokantaLive`,
+taulukkokisalla 10 s + 5 s), ja `api/kirjaus.js` kertoo avauksessa laitteelle otsakkeella `X-Kirjaus-Kesken-Viive: 2000`, että
+kesken olevat merkinnät lähetetään 2 s:ssa (taulukkokisalla 8 s, `src/kirjaus/lahetys.js`). Siirtämättömät ilmoittautumiset näkyvät `ILMOITTAUTUMISET`-välilehtenä (nimi, sarja, seura, varasija).
 
 ## Mobiilikirjaus ja ilmoittautumislomake
 

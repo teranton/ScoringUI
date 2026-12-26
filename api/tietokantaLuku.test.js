@@ -54,6 +54,10 @@ before(async () => {
   await q(`insert into ilmoittautuminen (kilpailu_id, lahde, nimi, sarja, seura, sahkoposti, varasija) values
            ('kisa2_1234567890abcdefghij', 'LOMAKE', 'Cee Cecilia', 'N', 'HAS', 'cee@example.com', false),
            ('kisa2_1234567890abcdefghij', 'LOMAKE', 'Dee Dan', 'Y', 'OMAS', null, true)`);
+  // Käynnissä oleva kisa (Radat live).
+  const tanaan = new Date().toISOString().slice(0, 10);
+  await q(`insert into kilpailu (id, nimi, tyyppi, alku, loppu, piilotettu, asetukset)
+           values ('kisa3_1234567890abcdefghij', 'Compak käynnissä', 'COMPAK', $1, $1, false, '{"KILPAILUNSTATUS":"RUNNING"}')`, [tanaan]);
 });
 after(async () => { await kanta?.lopeta(); });
 
@@ -135,4 +139,14 @@ test('rekisteri: tietokannan kisa korvaa saman taulukon rivin', () => {
   ]));
   assert.deepEqual(rivit.map((r) => r[1]), ['Nimi', 'Compak testi', 'Vanha kisa']);
   assert.equal(rivit[1][4], SHEET);
+});
+
+test('käynnissä olevan tietokantakisan Radat live: lyhyt CDN-aika', { skip: ohita }, async () => {
+  const id = 'kisa3_1234567890abcdefghij';
+  const live = await hae(['MOBIILI_LAITTEET', 'MOBIILI Rata 1'], id);
+  assert.equal(live.headers['x-scoringui-lahde'], 'tietokanta');
+  assert.match(live.headers['cache-control'], /s-maxage=2\b/);
+  assert.equal(live.headers['vercel-cdn-cache-control'], 'max-age=2');
+  const muu = await hae(['Tulokset Y'], id);
+  assert.doesNotMatch(muu.headers['cache-control'], /s-maxage=2\b/);
 });

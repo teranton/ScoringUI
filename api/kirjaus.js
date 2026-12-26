@@ -39,6 +39,7 @@ import { luoKirjuriValitsin } from './_lib/kirjuriTilit.js';
 import { lueJulkisetTietokannasta } from './_lib/tietokanta.js';
 import { tietokannanKisaId } from './_lib/tietokantaKisat.js';
 import { tietokantaPyynto } from './_lib/kirjausTietokanta.js';
+import { KESKEN_VIIVE_OTSAKE, TIETOKANTA_KESKEN_VIIVE_MS } from '../src/kirjaus/lahetys.js';
 import { kohdistaValilehdet, valilehtiAlue } from './_lib/sheetsData.js';
 import { MAKS_SARAKE, tarkistaAvain } from './_lib/kirjausAvain.js';
 import {
@@ -1132,6 +1133,8 @@ export default async function handler(req, res) {
     // Tietokantakisa (NEON_LUKU=1): samat välilehdet Neonissa (api/_lib/kirjausTietokanta.js), ei kirjuritilejä.
     const kisaId = lueJulkisetTietokannasta() ? await tietokannanKisaId(avain.sheetId) : null;
     if (!kisaId && !onKirjuriMaaritetty()) return laheta(res, 503, { error: 'Mobiilikirjausta ei ole otettu käyttöön palvelimella' });
+    // Ei Googlen kiintiötä: laite lähettää kesken olevat merkinnät tiheämmin, jotta Radat live päivittyy nopeammin.
+    if (kisaId) res.setHeader(KESKEN_VIIVE_OTSAKE, String(TIETOKANTA_KESKEN_VIIVE_MS));
     const pyynto = (numero) => (kisaId ? tietokantaPyynto(kisaId) : kirjuriValitsin()(avain.sheetId, numero));
     const ryhmalle = avain.ryhma !== undefined;
     // Compak ryhmittäin -layoutkoodi: puhelin kertoo kirjattavan layoutin (?layout=N, oletus koodin layout).

@@ -16,6 +16,9 @@ const SAANNOT = {
   // välilehtilistaa (rata) ja CDN-sijaintia kohden korkeintaan 10 s välein katsojien määrästä riippumatta
   // (src/hooks/useLiveData.js): kaksi kisaa, joissa kummassakin kolme rataa, on noin 36 lukua minuutissa (raja 60).
   kaynnissaLive: { tuore: 10, vanha: 5 },
+  // Sama tietokantakisalle (api/kisa.js vastaaTietokannasta): ei Googlen lukukiintiötä, ja CDN yhdistää katsojat
+  // yhdeksi tietokantakyselyksi 2 s välein.
+  tietokantaLive: { tuore: 2, vanha: 2 },
   tulossa: { tuore: 60, vanha: 300 }
 };
 
