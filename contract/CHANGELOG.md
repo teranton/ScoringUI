@@ -4,7 +4,7 @@
 
 - `KISANSPEKSIT` in four levels (ScoringLib PR 49): 1 Perusasetukset, 2 Kisan aikana, 3 Lisäasetukset, 4 Järjestelmä, each
   with a band row and its own colours; levels 3 and 4 are collapsed row groups. Some keys moved section (`MOBIILI_TULOKSET`
-  to Kisan aikana, `ALOITUS_AIKA` to Radat ja aloitus, `RATAn_OHJELMA` to the level-3 section Ratojen ohjelmat, `POISTETUT_KIEKOT`, `MOBIILI_NOLLATTU`, `AIKATAULU_MALLI`, `ALKUPAIVA`
+  to Kisan aikana, `ALOITUS_AIKA` to Kisainfo, `RATAn_NIMI` and `RATAn_OHJELMA` to the level-3 section Radat ja ohjelmat, `POISTETUT_KIEKOT`, `MOBIILI_NOLLATTU`, `AIKATAULU_MALLI`, `ALKUPAIVA`
   to Järjestelmä). No key, value or tab changes: keys are read by name and collapsed rows are served, so no UI change.
 
 - New `KISANSPEKSIT` key `POISTETUT_KIEKOT` (section "Mobiilikirjaus ja tuloskortit"): targets removed from every card
