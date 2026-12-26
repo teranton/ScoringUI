@@ -62,7 +62,7 @@ Säännöt `kilpailu.asetuksissa`: `RANKING_SM_PAKOLLISET` (oletus 2), `RANKING_
 
 Kauden lähde `RANKING_LAHDE` (`rankingLahde`; ilman asetusta `TAULUKKO`, jos kaudella on `sheet_id`, muuten `TIETOKANTA`):
 - `TAULUKKO`: rankingtaulukko on muokkauspaikka. Julkinen `/api/kisa` lukee taulukkoa suoraan (`tietokantaKisat.js` ohittaa
-  kauden), ja tietokannan kopio päivittyy tuonnista (ajastettu `tuonti.yml` tunnin välein, `aja.js --rankingit`) tai
+  kauden), ja tietokannan kopio päivittyy tuonnista (käsin: `tuonti.yml`:n `rankingit`-valinta, `aja.js --rankingit`; ei ajastusta, koska kausien tuloksia kerätään myös muualta) tai
   hallinnan napista (`paivitaRankingTaulukosta`). `tallennaRanking` hylkää (409). Tuonti asettaa tämän arvon.
 - `TIETOKANTA`: kisat ja tulokset muokataan hallinnassa (`tallennaRanking`), tuonti ohittaa kauden (ilman `korvaa`-valintaa),
   ja julkinen sivu lukee tietokantaa. Vaihto `tallennaKisa`-toiminnon asetuksilla; `TAULUKKO` vaatii `sheet_id`:n.
@@ -186,7 +186,9 @@ rivi korvaa saman taulukon rivin) ja `/api/kisa?sheetId=<sama>` muodostaa välil
 `X-ScoringUI-Lahde: tietokanta`. Yksityisiä tietoja (Sportti-ID, huom, maksut, yhteystiedot) ei muodosteta.
 Mobiilikirjauksen välilehdet (`MOBIILI Rata N`, `MOBIILI_LAITTEET`, `MOBIILI Layout N`, `MOBIILI_RYHMAT`) tulevat
 `kirjaus_valilehti`-riveistä vain julkisin sarakkein (`sheetsData.julkisetSarakkeet`), joten Radat live ja kiekot
-tuloksissa toimivat. Siirtämättömät ilmoittautumiset näkyvät `ILMOITTAUTUMISET`-välilehtenä (nimi, sarja, seura, varasija).
+tuloksissa toimivat. Käynnissä olevan kisan pelkkien mobiilivälilehtien vastaus on CDN:ssä 2 s (`tietokantaLive`,
+taulukkokisalla 10 s + 5 s), ja `api/kirjaus.js` kertoo avauksessa laitteelle otsakkeella `X-Kirjaus-Kesken-Viive: 2000`, että
+kesken olevat merkinnät lähetetään 2 s:ssa (taulukkokisalla 8 s, `src/kirjaus/lahetys.js`). Siirtämättömät ilmoittautumiset näkyvät `ILMOITTAUTUMISET`-välilehtenä (nimi, sarja, seura, varasija).
 
 ## Mobiilikirjaus ja ilmoittautumislomake
 

@@ -6,7 +6,7 @@
 //   node db/tuonti/aja.js lataa                                           mallit → DATABASE_URL, luetaan takaisin ja verrataan
 //   node db/tuonti/aja.js kaikki   [--kisa …] [--kaikki]                 kaikki kolme peräkkäin
 //   node db/tuonti/aja.js kaikki --rankingit                             käynnissä olevat ja juuri päättyneet rankingkaudet
-//                                                                        (ajastettu päivitys; tietokantakaudet ohitetaan)
+//                                                                        (käsin ajettava päivitys; tietokantakaudet ohitetaan)
 //
 // Valinnat: --hakemisto <polku> (oletus db/tuonti/data, gitignoressa: tilannekuvissa on nimiä), --raportti <tiedosto.md>.
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';

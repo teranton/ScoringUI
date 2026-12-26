@@ -154,7 +154,7 @@ export default function Ranking({ varasto, kisa, setKisa, istunto }) {
       {!muokattava ? (
         <Viesti tyyppi="tieto">
           Kisat ja tulokset muokataan <a className="underline" href={`https://docs.google.com/spreadsheets/d/${k.sheet_id}/edit`} target="_blank" rel="noreferrer">rankingtaulukossa</a>.
-          Julkinen sivu lukee taulukkoa suoraan, ja tietokannan kopio päivittyy tunnin välein tai tästä.
+          Julkinen sivu lukee taulukkoa suoraan, ja tietokannan kopio päivittyy vain tästä (tai tuonti.yml:n rankingit-ajosta).
           <Button className="ml-3" size="sm" disabled={kiireinen} onClick={paivitaTaulukosta}>Päivitä taulukosta nyt</Button>
           {paivitys ? (
             <span className="mt-2 block">

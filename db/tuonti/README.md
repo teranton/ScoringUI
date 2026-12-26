@@ -69,10 +69,10 @@ admin page is edited there and skipped by the import ("ohitettu" in the report) 
 before the source setting existed and then edited in the database (`muokkaaja` isn't `tuonti`, or change log rows) is
 refused without `korvaa`. A non-ranking competition with the same id is never turned into a ranking.
 
-Scheduled refresh: `tuonti.yml` runs hourly 7-23 Finnish time (`aja.js kaikki --rankingit`): every registry ranking whose
-last day is at most 30 days ago (running and upcoming seasons too) is read and loaded. GitHub runs schedules only from the
-default branch, so this starts once the workflow is on `main`; until then the admin page's "Päivitä taulukosta nyt" button
-(`paivitaRankingTaulukosta`) does the same import for one season.
+Ranking refresh is manual (season results are also collected from sources outside this project): the admin page's
+"Päivitä taulukosta nyt" button (`paivitaRankingTaulukosta`) imports one season, and `tuonti.yml` run with `rankingit`
+(`aja.js kaikki --rankingit`) imports every registry ranking whose last day is at most 30 days ago (running and upcoming
+seasons too). There is no schedule.
 
 The report (`raportti.js`) has registry ids, tab names, counts and sheet row numbers only, never names, because it goes
 to the Actions log and to a PR comment. The process exits with 1 when any competition has a difference.
