@@ -171,9 +171,10 @@ the old fallback cells noted below, such as B20 and J:L), so the order is for pe
 |---|---|---|
 | 1 · Kisainfo | `Järjestävät seurat:` (and the Info page keys) | Lib or sheet formulas |
 | 1 · Ilmoittautuminen ja saapuminen | `ILMOITTAUTUMISTAPA`, `ILMOITTAUTUMINEN_PAATTYY`, `ILMOITTAUTUMISEN_SARJAT`, `ILMOITTAUTUMISEN_MAKSIMI`, `ILMOITTAUTUMISEN_VARASIJAT`; `MAKSU_KISAPAIKALLA`, `OSALLISTUMISMAKSU` | sign-up keys UI and Lib, payment keys Lib |
-| 1 · Radat ja aloitus (Radat ja asemat) | `RATAn_NIMI`, `RATAn_OHJELMA`, `ALOITUS_AIKA`, the station table (columns F:I) | UI and Lib (`ALOITUS_AIKA` Lib) |
+| 1 · Radat ja aloitus (Radat ja asemat) | `RATAn_NIMI`, `ALOITUS_AIKA`, the station table (columns F:I) | UI and Lib (`ALOITUS_AIKA` Lib) |
 | 2 · Kisan aikana | `KILPAILUNSTATUS`, `AIKATAULU_NAKYVYYS`, `LOGOT_NAKYVYYS`, `MOBIILI_TULOKSET` | UI (`MOBIILI_TULOKSET` UI and Lib) |
 | 3 · Aikataulu ja ryhmät | `AMPUJAN_AIKA`, `LAYOUT/PÄIVÄ`, `AIKATAULURYHMAKOKO`, `RYHMAVALI`, `ISTUNTOTAUKO`, `ALOITUSTAPA`, `RATOJA_RINNAKKAIN` | `LAYOUT/PÄIVÄ`, `AIKATAULURYHMAKOKO`, `RATOJA_RINNAKKAIN` UI, all Lib |
+| 3 · Ratojen ohjelmat | `RATAn_OHJELMA` (older copies: under Radat) | UI and Lib |
 | 3 · Tuomarointi ja korostukset | `Ei tuomaroivat:`, `Bib tuomaroivat`, `Korostukset päällä`, `Syötössä korostukset`, `Isäntäseura` | `Ei tuomaroivat:` UI (squad editor), all Lib or sheet formulas |
 | 3 · Mobiilikirjaus ja tuloskortit | `TOIMINTAHAIRIOT`, `Tyhjän ruudun symboli` | `TOIMINTAHAIRIOT` UI, the symbol Lib |
 | 3 · Tulokset ja palkintojako | `RATKO_PALKINTO_SIJA`, `OPEN_SARJA`, `HIGH_GUN`, `HIGH_GUN_POIS_SARJOISTA` | UI and Lib (`RATKO_PALKINTO_SIJA` UI only) |
