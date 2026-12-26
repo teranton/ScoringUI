@@ -76,7 +76,9 @@ timetables for competitions run on Google Sheets. Deployed on Vercel.
   time follows the registry dates (finished 1 h, served stale up to 1 day in the 14-day correction window and 30 days after it; running 15 s,
   or 10 s + 5 s stale for a request of only mobile-entry tabs (Radat live, `kaynnissaLive`, polled every 5 s); upcoming 60 s).
   Mobile devices send a finished station after 1.5 s and other marks at most 8 s after the first unsent one (`src/kirjaus/lahetys.js`,
-  about 8 saves a minute per scoring device: one writer account covers about 7 devices at once).
+  about 8 saves a minute per scoring device: one writer account covers about 7 devices at once). Database competitions have no
+  Google quota: `api/kirjaus.js` sends `X-Kirjaus-Kesken-Viive: 2000` on open, so devices send other marks within 2 s, and their
+  Radat live response is cached 2 s (`tietokantaLive`, Vercel 2 s), so a mark shows in about 5 s instead of about 25 s.
   With `BLOB_READ_WRITE_TOKEN` set, finished competitions are also stored in Vercel Blob and served from there.
   After the 14-day correction window a Blob copy older than 1 day is still served at once (up to 30 days) and
   refreshed from Google in the background (`waitUntil`; awaited when there is no Vercel request context, e.g. `vercel dev`).
@@ -97,12 +99,71 @@ timetables for competitions run on Google Sheets. Deployed on Vercel.
   (`api/_lib/valimuisti.js`), so `vercel dev`, where every request runs in a new process, doesn't hit Google
   on every request. Google 429s are retried once, then old data is served if there is any.
   The browser keeps the registry and the last 20 opened competitions in `localStorage`.
+- Printouts without Sheets or Slides (`tulosteet.html`, `src/tulosteet/`, part of the Neon move): Compak layout cards
+  (25 timetable rows per card, like ScoringLib's `Tuloskortit.js`), squad cards (FITASC / Sporting, a row per shooter, shooters
+  turned one place per layout like `ScoreCardFill.planJobs`), ESP shooter cards (6 per A4, greyed boxes past a stand's targets),
+  bibs (layout of NoSA's ESP 200k Slides bib: logo top left, title `name dates - organiser` in Impact, number 170 pt, name / club / class 30 pt, logos from `materiaalit` along the bottom, Drive images through `/api/logoProxy`; red bar for `Ei tuomaroivat` classes when `Bib tuomaroivat` is on; A5 is the same bib with CSS `zoom`) and the prize list (`PrizeModule.js` order), printed
+  with the browser at A4 (`@page`). Pages are built by the pure functions in `malli.js`; data comes only through `lataus.js` (`rajapinta.js` maps the `db/API.md` model, results from `laskeTulokset`)
+  (Neon API `/api/hallinta?toiminto=kisa`, page `?kisa=<id>`), or made-up competitions with `?demo=compak|sporting|fitasc|esp`. Sheet-based printing is unchanged.
+  Bibs can also use a saved template (table `tulostepohja`, `src/tulosteet/pohja.js` format, `Pohja.jsx`, `PohjaPaneeli.jsx`): imported from Google Slides
+  (`api/_lib/slidesTuonti.js`: read with the reader account and `presentations.readonly`, so the file must be shared with it; BibModule's
+  `{{X}}`, `{{Etunimi}} {{Sukunimi}}`, `{{Seura}}`, `{{Sarja}}` and the `RED_BAR` shape; images stored as data URLs) or an image exported from Canva or
+  any tool with text fields placed on it. Templates are per competition or shared; the competition default is setting `NUMEROLAPPU_POHJA`.
 - `api/saa.js` serves the weather forecast for a competition's place (registry column I) from the
   Finnish Meteorological Institute open data (WFS, edited 10-day forecast, free, no key, CC BY 4.0; place names resolved by FMI). Forecasts are kept in `api/_lib/valimuisti.js` (1 h, CDN 30 min).
 
+## Kilpailutietokanta (integraatiohaara `neon`)
+
+- Kisat siirtyvät Google Sheetsistä Neon Postgresiin. Työ tehdään haarassa `neon` (PR:t sinne); `main` ja taulukot
+  pysyvät pääversiona, kunnes haara on valmis. Sopimus: `db/API.md`; skeema: `db/migraatiot/` (uusi muutos = uusi tiedosto,
+  ajettua ei muuteta; ajo Neoniin pushista, `.github/workflows/neon-migraatiot.yml`).
+- `api/hallinta.js` (järjestäjien API, `?toiminto=`), kirjautuminen Googlen ID-tokenilla → allekirjoitettu eväste
+  (`api/_lib/hallintaIstunto.js`), roolit omistaja / toimisto / kirjuri + pääkäyttäjät.
+  Pääkäyttäjä hyväksyy järjestäjiä (`kayttaja.luontioikeus`, Järjestäjät-sivu), jotka luovat omia kisoja ja ovat niiden
+  omistajia ilman oikeuksia muihin kisoihin. Omistajan kutsulinkki (`src/hallinta/logiikka/kutsu.js`) ei anna oikeuksia:
+  jäsenyys on sähköpostilla, joten edelleen lähetetty linkki ei avaa kisaa muille.
+- Ampujarekisteri (`api/_lib/ampujarekisteri.js`, migraatio 009, `db/API.md`): `henkilo` on jokainen ampuja, myös ilman
+  Sportti-ID:tä; ID:ttömät osallistujat linkitetään nimen ja seuran mukaan (`osallistuja.henkilo_paatelty`) tallennuksessa,
+  tuonnissa ja pääkäyttäjän Päivitä rekisteri -napista. Päätelty ID ei mene kisan tietoihin eikä Kitiin. Hallinnan
+  Ampujat-sivu (`#/ampujat`, `nakymat/Ampujat.jsx`, toiminto `ampujahaku`) näyttää ampujan tulokset vuosittain: pääkäyttäjälle
+  kaikista kisoista, muille kisoista, joissa he ovat toimistossa tai omistajia.
+- Uusi kisa vanhan pohjalta (Yleiskatsaus › Kopioi uudeksi kilpailuksi tai Uusi kilpailu › Pohja, `#/uusi/<kisa>`, toiminto
+  `kopioiKisa`, `src/hallinta/logiikka/kisaKopio.js`): radat, asetukset ilman kisakohtaisia, valinnoilla materiaalit (ladatut
+  tiedostot kopioina), kisan numerolappupohjat ja järjestäjät; ampujat, ja halutessa alkuperäiset tulokset, ratkot, joukkueet ja finaali (tasatilanteiden kokeiluun), vain testikilpailuun. Toimii myös taulukosta tuoduille.
+- Tulokset lasketaan koodissa (`src/tietokanta/tuloslaskenta.js`, master-pohjan kaavojen säännöt); tasoituskiekot sarjan mukaan
+  asetuksella `TASOITUKSET` (`src/tietokanta/tasoitus.js`, vain tietokantakisat: layoutin tulos tasoituksineen enintään maksimi).
+- Julkinen puoli: `NEON_LUKU=1` → `api/rekisteri.js` ja `api/kisa.js` lukevat tietokannan kisat ja muodostavat välilehdet
+  taulukon muodossa (`api/_lib/tietokantaValilehdet.js`), joten näkymät eivät muutu.
+- Järjestäjien hallinta: oma sivu `hallinta.html` (`src/hallinta/`), käännetään omana ajonaan (`vite.hallinta.config.js`,
+  `npm run build` ajaa molemmat), joten julkisen sivun ja mobiilikirjauksen paketit eivät muutu; Tailwind ohittaa
+  `src/hallinta`:n julkisessa CSS:ssä (`src/index.css` `@source not`, yhteinen teema `src/teemaTyylit.css`). Näkymät
+  (`nakymat/`) korvaavat taulukon ja ScoringLibin valikot: luonti, asetukset, radat, osallistujat ja Suomisport-tuonti,
+  arvonta ja ryhmät, aikataulu, tulossyöttö (offline-jono `data/tulosjono.js`), ratkot, finaali (pudotuspelikaavio, `logiikka/finaali.js` = Finaali.js), joukkueet, saapuminen,
+  logot ja ohjeet (tiedostot Vercel Blobiin `api/_lib/materiaalit.js`, tarjoilu `/api/logoProxy?materiaali=`,
+  tunnistus `src/utils/omatMateriaalit.js`), mobiilikirjaus (koodit, vaihto-PIN:t, laitteiden tila, paperille, poistetut kiekot, nollaus; `logiikka/mobiili.js`,
+  koodit ja PIN:t allekirjoittaa palvelin), Kiti, käyttöoikeudet, muutosloki, sekä seurojen lyhenteet (`#/seurat`,
+  ScoringLibin lista `data/seuraluettelo.js`). Tiedot `data/varasto.js`: `VITE_HALLINTA_DATA=api` → `data/apiVarasto.js` (`api/hallinta.js`),
+  muuten `data/mallivarasto.js` (esimerkkikisat selaimen localStoragessa). ScoringLibistä siirretty logiikka on
+  `logiikka/` (kilpailuTyypit = KilpailuPohja.suunnittele, arvonta = Distributor, aikataulu = ryhmaAikataulu, compakAikataulu = TimetableTauko.js (Compak aikataulu -lomake), tuonti =
+  SuomiSport, mobiili = Mobiilikirjaus, kiti = Kiti.js): pidä samat säännöt, kunnes taulukkoversio poistuu.
+- Excel-vienti (Yleiskatsaus › Vienti, `komponentit/VientiNappi.jsx`): koko kisa .xlsx-tiedostona varaventtiiliksi
+  (`logiikka/vienti.js`: Kilpailu ja KISANSPEKSIT, Osallistujat pääsivun muodossa asemat 1..N ja TULOS-kaava, tulokset ja
+  joukkueet `laskeTulokset`-moduulista, aikataulu, radat; toimistolle ilmoittautumiset, saapuminen ja kassa, omistajalle
+  käyttöoikeudet). Tulossyöttö ei saa Sportti-ID:tä, huomioita eikä maksuja. Kirjoitin `logiikka/xlsx.js` ilman riippuvuuksia
+  (zip + deflate `CompressionStream`illa), ladataan vasta painettaessa.
+- Kiti (`api/_lib/kiti.js`, `api/hallinta.js` `kitiTuomarit` / `kitiLahetys`): tunnukset `KITI_USERNAME`, `KITI_PASSWORD`
+  palvelimella. Tuomarikortit luetaan tuotannosta (`KITI_TUOMARIT_URL`), tulokset lähtevät oletuksena testipalveluun
+  (`KITI_TULOKSET_URL`, oletus kiti-testi); tuotantoon lähettäminen on Teron päätös. Muita osoitteita ei hyväksytä.
+- Mobiilikirjaus ja ilmoittautumislomake tietokantakisoissa: `api/kirjaus.js` käyttää Sheets-kutsujen sijaan
+  `api/_lib/kirjausTietokanta.js`:ää (laitteiden välilehdet taulussa `kirjaus_valilehti`, muistitaulukko
+  `api/_lib/muistiTaulukko.js` sama kuin simulaattorissa), ja `api/ilmoittaudu.js` kirjoittaa `ilmoittautuminen`-tauluun.
+  Toimiston koodit, PINit, paperitila, kiekon poisto (`api/_lib/poistetutKiekot.js`, ScoringLibin PoistetutKiekot.js:n
+  apufunktiot: pidä samoina) ja nollaus ovat `api/hallinta.js`:n `kirjaus*`-toimintoja.
+- Tietokantatestit tarvitsevat `TEST_DATABASE_URL`:n (CI:ssä Postgres-palvelu; paikallisesti ilman sitä ne ohitetaan).
+
 ## Commands
 
-- `npm ci`, `npm run dev` (needs `vercel dev` on port 3000 for `/api`), `npm test`, `npm run build`, `npm run lint`.
+- `npm ci`, `npm run dev` (needs `vercel dev` on port 3000 for `/api`), `npm test`, `npm run build` (separate Vite builds: the app and `kirjaus.html`, then `hallinta.html` and `tulosteet.html` with their own configs, so those pages never change the public chunks), `npm run lint`.
 - `npm run tarkista -- <url>` checks that the API reads every registry sheet from Google (sharing with the service account);
   `npm run mittaa -- <url>` measures load times per cache level (`scripts/mittaa-kisat.mjs`).
 - `npm test` runs with `--experimental-test-module-mocks` (`api/kisa.test.js` mocks Google and Blob with `mock.module`).

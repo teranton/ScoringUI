@@ -9,6 +9,8 @@
 // Useampi käännös (CI: base=base/dist head=dist) mitataan vuorotellen, jotta koneen kuorma vaikuttaa kaikkiin samoin.
 import { chromium } from 'playwright';
 import { writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { kaynnistaPalvelin } from './palvelin.mjs';
 import { KELLO, luoAineisto, nimi } from './aineisto.mjs';
 import { raportti } from './vertaa.mjs';
@@ -38,13 +40,17 @@ const SKENAARIOT = [
     nappi: (s) => s.getByRole('button', { name: 'Taulukko' }),
     vaihdettu: (s) => s.locator('table').first().waitFor() },
   { nimi: 'radat-live', kuvaus: 'Käynnissä: Radat live (Compak, 6 rataa)', polku: '/#kisa-C1',
-    valmis: (s) => s.getByRole('button', { name: 'Radat live' }).waitFor(),
+    // Nappi näkyy ennen kuin oletusnäkymä (Tulokset) on hakenut laiskan palansa: odotetaan verkon hiljenemistä,
+    // muuten avauksen tavut vaihtelevat ajosta toiseen (148 / 168 kt) sen mukaan, ehtiikö pala mukaan.
+    valmis: async (s) => { await s.getByRole('button', { name: 'Radat live' }).waitFor(); await s.waitForLoadState('networkidle'); },
     nappi: (s) => s.getByRole('button', { name: 'Radat live' }),
     vaihdettu: (s) => s.getByText('Rata 1', { exact: false }).first().waitFor() },
   { nimi: 'paattynyt', kuvaus: 'Päättynyt: Tulokset (Sporting, 180 ampujaa)', polku: '/#kisa-P1',
     valmis: (s) => s.getByText(nimi(1)).first().waitFor() },
   { nimi: 'kirjaus', kuvaus: 'Mobiilikirjaus (kirjaus.html, ilman koodia)', polku: '/kirjaus.html',
-    valmis: (s) => s.locator('#root *').first().waitFor(), eiLivea: true }
+    valmis: (s) => s.locator('#root *').first().waitFor(), eiLivea: true },
+  { nimi: 'tulosteet', kuvaus: 'Tulosteet (tulosteet.html, Compak-kortit demo-datasta)', polku: '/tulosteet.html?demo=compak',
+    sivu: 'tulosteet.html', valmis: (s) => s.locator('.tuloste-sivu').first().waitFor(), eiLivea: true }
 ];
 
 function yhteenveto(loki) {
@@ -144,6 +150,8 @@ async function main() {
       if (toisto % 2 === 1) jarjestys.reverse();
       for (const skenaario of SKENAARIOT) {
         for (const i of jarjestys) {
+          // Uusi sivu, jota pohjaversiossa ei vielä ole: ei mitata (raportti näyttää sen ilman vertailua).
+          if (skenaario.sivu && !existsSync(join(versiot[i].dist, skenaario.sivu))) continue;
           ajot[i][skenaario.nimi].push(await ajaSkenaario(selain, palvelimet[i], skenaario, { live: toisto === 0 }));
         }
       }
@@ -157,7 +165,7 @@ async function main() {
   const tulokset = {
     kello: new Date(KELLO).toISOString(), toistot, cpuHidastus: CPU_HIDASTUS, liveMin: LIVE_MIN,
     skenaariot: SKENAARIOT.map(({ nimi, kuvaus }) => ({ nimi, kuvaus })),
-    versiot: Object.fromEntries(versiot.map((v, i) => [v.nimi, Object.fromEntries(SKENAARIOT.map((s) => {
+    versiot: Object.fromEntries(versiot.map((v, i) => [v.nimi, Object.fromEntries(SKENAARIOT.filter((s) => ajot[i][s.nimi].length).map((s) => {
       const lista = ajot[i][s.nimi];
       // Tavut ja haut ajosta, jossa API-hakuja oli vähiten: hidas kone voi ehtiä laukaista ajastimen avauksen aikana.
       const hauin = (r) => r.avaus.apiPyynnot + (r.toimi?.apiPyynnot || 0);

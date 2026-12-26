@@ -41,7 +41,7 @@ import { avauksenPohja, nollausVastaus, onUusiNollaus } from './nollaus.js';
 import { Asennus, NapitAsetus, SynkMerkki } from './Yhteiset.jsx';
 import { TapahtumaNapit, VetoKahva } from './TapahtumaVeto.jsx';
 import { useVeto } from './veto.js';
-import { lahetysViive } from './lahetys.js';
+import { KESKEN_VIIVE_MS, KESKEN_VIIVE_OTSAKE, keskenViiveOtsakkeesta, lahetysViive } from './lahetys.js';
 
 const SYNKRONOINTI_VALI_MS = 15000;
 const TARKISTUS_VALI_MS = 60000;
@@ -154,6 +154,8 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi', layoutNro 
   // Ensimmäisen lähettämättömän merkinnän aika (src/kirjaus/lahetys.js); nollataan jokaisen lähetyksen jälkeen,
   // ettei kesken lähetyksen tai epäonnistuneen lähetyksen aikana tullut napautus lähetä 1,5 s välein.
   const odottaaAlkaenRef = useRef(null);
+  // Kesken olevien merkintöjen enimmäisviive palvelimen avausvastauksesta (tietokantakisassa lyhyempi, lahetys.js).
+  const keskenViiveRef = useRef(KESKEN_VIIVE_MS);
   // Viimeisin poistolistan lyhenemä, jonka takia ryhmä avattiin uudelleen (sama muutos vain kerran).
   const poistoLatausRef = useRef('');
   const otetaanRef = useRef(false);
@@ -220,6 +222,7 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi', layoutNro 
     if (tilaRef.current.haltija) headers['X-Kirjaus-Haltija'] = tilaRef.current.haltija;
     fetch(`/api/kirjaus?toiminto=avaa${kysely}`, { headers, cache: 'no-store' })
       .then(async (res) => {
+        if (res.ok) keskenViiveRef.current = keskenViiveOtsakkeesta(res.headers?.get?.(KESKEN_VIIVE_OTSAKE));
         const data = await res.json().catch(() => ({}));
         if (peruttu) return;
         if (!res.ok) {
@@ -518,7 +521,7 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi', layoutNro 
       return undefined;
     }
     if (odottaaAlkaenRef.current == null) odottaaAlkaenRef.current = Date.now();
-    const ajastin = setTimeout(laheta, lahetysViive({ heti: asemaValmis, odottaaAlkaen: odottaaAlkaenRef.current }));
+    const ajastin = setTimeout(laheta, lahetysViive({ heti: asemaValmis, odottaaAlkaen: odottaaAlkaenRef.current, kesken: keskenViiveRef.current }));
     return () => clearTimeout(ajastin);
   }, [tila.kortit, lahettamatta, asemaValmis, laheta]);
 
