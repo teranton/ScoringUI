@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { suunnitteleRakenne, jaaKiekot, oletusAsetukset } from './kilpailuTyypit.js';
 import { tarkistaAsetus, osiotTyypille, sarjatAsetuksista, tasotTyypille, ASETUSOSIOT } from './asetukset.js';
 import { arvoJarjestys, seuraParit, jaaRyhmiin } from './arvonta.js';
-import { ryhmaAikataulu, aikataulunPaikat, paivienNimet, vaihdaLinjanPaikat } from './aikataulu.js';
+import { ryhmaAikataulu, aikataulunPaikat, paivienNimet, vaihdaLinjanPaikat, aikataulunJarjestys, linjanRadat } from './aikataulu.js';
 import { siistiNimi, nimienMuoto, nimiAvain } from './nimet.js';
 import { jasennaIlmoittautumiset, erotin, seuraLyhenteet, jasennaSeuralista } from './tuonti.js';
 import { sarjanTulokset, ratkottavat } from './tulokset.js';
@@ -282,4 +282,16 @@ test('vaihdaLinjanPaikat: kaksi ampujaa, vapaa paikka ja kaikki radat', () => {
   assert.deepEqual(vapaa.slice(4).map((p) => p.osallistujaId), [2, 1]);
   // Tauko ei vaihdu.
   assert.equal(vaihdaLinjanPaikat(paikat, 0, 3), paikat);
+});
+
+test('aikataulunJarjestys: tulossyöttö radan kortin järjestyksessä, vaihdot mukana', () => {
+  const o = (id, numero) => ({ id, numero, nimi: `A${id}` });
+  const ampujat = [o(1, 1), o(2, 2), o(3, 3), o(4, 4)];
+  const r = (layoutNro, osallistujaId, paiva = 1) => ({ paiva, layoutNro, osallistujaId });
+  let aikataulu = [r(1, 1), r(1, 2), r(1, 3), r(2, 3), r(2, 1), r(2, 2)];
+  assert.deepEqual(linjanRadat(aikataulu), [1, 2]);
+  assert.deepEqual(aikataulunJarjestys(ampujat, aikataulu, 2).map((x) => x.id), [3, 1, 2, 4]);
+  aikataulu = vaihdaLinjanPaikat(aikataulu, 0, 2, { kaikilla: true });
+  assert.deepEqual(aikataulunJarjestys(ampujat, aikataulu, 1).map((x) => x.id), [3, 2, 1, 4]);
+  assert.deepEqual(aikataulunJarjestys(ampujat, aikataulu, 2).map((x) => x.id), [1, 3, 2, 4]);
 });

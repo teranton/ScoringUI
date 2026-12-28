@@ -151,3 +151,23 @@ export function vaihdaLinjanPaikat(paikat, i, j, { kaikilla = false } = {}) {
   }
   return uudet;
 }
+
+/** Linja-aikataulun radat, joilla on ampujia (Compak): [{ layoutNro }] radan numeron mukaan. */
+export function linjanRadat(aikataulu = []) {
+  return [...new Set(aikataulu.filter((p) => p.osallistujaId != null).map((p) => p.layoutNro))].sort((a, b) => a - b);
+}
+
+/**
+ * Ampujat radan kortin järjestyksessä (linja-aikataulu, päivä ja rivijärjestys): sama järjestys kuin
+ * aikataulussa ja tuloskortilla. Aikataulusta puuttuvat tulevat perään numerojärjestyksessä.
+ */
+export function aikataulunJarjestys(osallistujat, aikataulu = [], layoutNro) {
+  const paikka = new Map();
+  aikataulu
+    .map((p, i) => ({ p, i }))
+    .filter(({ p }) => p.layoutNro === layoutNro && p.osallistujaId != null)
+    .sort((x, y) => (x.p.paiva || 1) - (y.p.paiva || 1) || x.i - y.i)
+    .forEach(({ p }, k) => { if (!paikka.has(String(p.osallistujaId))) paikka.set(String(p.osallistujaId), k); });
+  const sija = (o) => paikka.get(String(o.id)) ?? Infinity;
+  return [...osallistujat].sort((a, b) => sija(a) - sija(b) || (a.numero || 0) - (b.numero || 0));
+}
