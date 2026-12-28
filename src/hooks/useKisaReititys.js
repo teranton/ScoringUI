@@ -5,7 +5,9 @@ import { lueHashinKisaId } from '../utils/kisaHash';
 
 export function useKisaReititys({ kisat, ladataanKisalista, rekisteriHaettu }) {
   const [valittuKisa, setValittuKisa] = useState(null);
-  const [aktiivinenSivu, setAktiivinenSivu] = useState('tulokset');
+  // 'oletus': sivu valitaan kisan tilan mukaan (competitionView.js), kun kisan tiedot ovat tiedossa: tuleva kisa
+  // avautuu Info-sivulle, käynnissä oleva ja päättynyt tuloksiin.
+  const [aktiivinenSivu, setAktiivinenSivu] = useState('oletus');
   // Kasvaa selaimen Takaisin/Eteenpäin-siirrossa, jotta hash luetaan uudelleen (Eteenpäin kisaan).
   const [historiaSiirto, setHistoriaSiirto] = useState(0);
   // Etusivun vierityskohta talteen, kun kisa avataan; palautetaan, kun palataan listalle.
@@ -16,7 +18,7 @@ export function useKisaReititys({ kisat, ladataanKisalista, rekisteriHaettu }) {
   const avaaKisa = (kisa) => {
     etusivunVieritysRef.current = window.scrollY;
     vieritysKohdeRef.current = 0;
-    setAktiivinenSivu('tulokset');
+    setAktiivinenSivu('oletus');
     setValittuKisa(kisa);
     window.history.pushState(
       { view: 'competition', competitionId: kisa.id, directLink: false },
@@ -33,7 +35,7 @@ export function useKisaReititys({ kisat, ladataanKisalista, rekisteriHaettu }) {
 
     vieritysKohdeRef.current = 0;
     setValittuKisa(null);
-    setAktiivinenSivu('tulokset');
+    setAktiivinenSivu('oletus');
     window.history.replaceState({ view: 'home' }, '', `${window.location.pathname}${window.location.search}`);
   };
 
@@ -61,7 +63,7 @@ export function useKisaReititys({ kisat, ladataanKisalista, rekisteriHaettu }) {
         vieritysKohdeRef.current = etusivunVieritysRef.current;
       }
       setValittuKisa(null);
-      setAktiivinenSivu('tulokset');
+      setAktiivinenSivu('oletus');
       setHistoriaSiirto((n) => n + 1);
     };
 
@@ -80,7 +82,7 @@ export function useKisaReititys({ kisat, ladataanKisalista, rekisteriHaettu }) {
 
     // Synkronointi ulkoisesta lähteestä (URL-hash): suora linkki ja selaimen Eteenpäin-painike.
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    setAktiivinenSivu('tulokset');
+    setAktiivinenSivu('oletus');
     setValittuKisa(loydettyKisa);
 
     if (window.history.state?.view !== 'competition' || window.history.state?.competitionId !== loydettyKisa.id) {
