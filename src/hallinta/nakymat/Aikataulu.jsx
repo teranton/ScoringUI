@@ -4,7 +4,7 @@
 // Esikatselu ensin, sitten tallennus. Aloitustuomari merkitään napauttamalla nimeä (taulukon korostus, U+200B).
 import { useState } from 'react';
 import { Button } from '../../components/ui/button';
-import { aikataulunPaikat, paivienNimet, ryhmaAikataulu, vaihdaLinjanPaikat } from '../logiikka/aikataulu.js';
+import { aikataulunPaikat, paivienNimet, ryhmaAikataulu, linjanNumerot, vaihdaLinjanPaikat } from '../logiikka/aikataulu.js';
 import { COMPAK_OLETUKSET, compakAikataulu } from '../logiikka/compakAikataulu.js';
 import { reitti } from '../reititys.js';
 import { Kentta, Paneeli, Sivu, Viesti } from '../komponentit/Yhteiset.jsx';
@@ -148,7 +148,9 @@ function LinjaTaulu({ paikat, kisa, napauta, valittu, tila, setTila, kaikilla, s
           {tila === 'siirto' ? <label className="flex items-center gap-1"><input type="checkbox" checked={kaikilla} onChange={(e) => setKaikilla(e.target.checked)} /> Kaikilla radoilla</label> : null}
         </div>
         <p className="mb-2 text-xs text-[hsl(var(--muted-foreground))]">{tila === 'siirto'
-          ? `Napauta kahta ampujaa (tai ampujaa ja vapaata paikkaa): he vaihtavat paikkaa${kaikilla ? ' jokaisella radalla, jolla molemmat ovat' : ' tällä radalla'}. Aloitustuomari kulkee ampujan mukana.`
+          ? `Napauta kahta ampujaa (tai ampujaa ja vapaata paikkaa): ${kaikilla
+            ? 'numerot pysyvät paikoillaan ja ampujat vaihtavat numeroa, joten vaihto näkyy kaikilla radoilla ja säilyy uudelleenlaskussa'
+            : 'he vaihtavat paikkaa vain tällä radalla ja vievät numeronsa mukanaan (poikkeus)'}. Aloitustuomari kulkee ampujan mukana.`
           : 'Napauta nimeä merkitäksesi aloitustuomarin (näkyy aikataulussa korostettuna).'}</p>
         </> : null}
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
@@ -169,7 +171,7 @@ function LinjaTaulu({ paikat, kisa, napauta, valittu, tila, setTila, kaikilla, s
                   return (
                     <tr key={i} className={`border-t border-[hsl(var(--border))] ${valittu === i ? 'bg-[hsl(var(--primary))] text-white' : p.tuomari ? 'bg-red-50 font-semibold text-red-700' : ''}`}>
                       <td className={`${tdLuokka} tabular-nums`}>{p.aika}</td>
-                      <td className={tdLuokka}>{o?.numero ?? p.numero ?? ''}</td>
+                      <td className={tdLuokka}>{p.numero ?? o?.numero ?? ''}</td>
                       <td className={tdLuokka}>
                         {o ? (
                           <button type="button" className="text-left hover:underline" title={tila === 'siirto' ? 'Vaihda paikkaa' : 'Aloitustuomari'} onClick={() => napauta(i)}>
@@ -271,7 +273,25 @@ export default function Aikataulu({ varasto, kisa, setKisa }) {
     return setValittu(null);
   };
   const tallenna = (paikatTallennettavaksi, uusiLaskenta = false) => aja(async () => {
-    const paikat = await varasto.tallennaAikataulu(kisa.kilpailu.id, paikatTallennettavaksi);
+    // Kaikilla radoilla tehdyt vaihdot antavat ampujille paikan numeron (kuten taulukon pääsivu): numerot ensin,
+    // koska tallennettu rivi lukee numeron osallistujalta.
+    const numerot = linjanNumerot(paikatTallennettavaksi, kisa.osallistujat);
+    if (numerot.length) {
+      const osallistujat = await varasto.tallennaJarjestys(kisa.kilpailu.id, numerot);
+      setKisa((x) => ({ ...x, osallistujat }));
+    }
+    let paikat;
+    try {
+      paikat = await varasto.tallennaAikataulu(kisa.kilpailu.id, paikatTallennettavaksi);
+    } catch (e) {
+      // Aikataulu ei tallentunut: vanhat numerot takaisin, ettei tallennettu linja näytä vaihdettuja numeroita.
+      if (numerot.length) {
+        const vanhat = new Map(kisa.osallistujat.map((o) => [String(o.id), o]));
+        const palautetut = await varasto.tallennaJarjestys(kisa.kilpailu.id, numerot.map(({ id }) => ({ id, numero: vanhat.get(String(id))?.numero ?? null, ryhma: vanhat.get(String(id))?.ryhma ?? null }))).catch(() => null);
+        if (palautetut) setKisa((x) => ({ ...x, osallistujat: palautetut }));
+      }
+      throw e;
+    }
     setKisa((x) => ({ ...x, aikataulu: paikat }));
     if (uusiLaskenta && !ryhmittain) {
       const teksti = JSON.stringify(valinnat);
@@ -301,7 +321,7 @@ export default function Aikataulu({ varasto, kisa, setKisa }) {
       <Viesti tyyppi="ok">{ok}</Viesti>
       {!ryhmittain ? <CompakValinnat valinnat={valinnat} aseta={asetaValinnat} kisa={kisa} /> : null}
       {esikatselu ? <Viesti tyyppi="varoitus">Esikatselu: tallenna, jotta aikataulu näkyy yleisölle ja laitteille.</Viesti> : null}
-      {!esikatselu && muokattu ? <Viesti tyyppi="varoitus">Paikkoja tai aloitustuomareita on muutettu: tallenna muutokset. Laske uudelleen tekee linjan alusta, jolloin käsin tehdyt vaihdot katoavat.</Viesti> : null}
+      {!esikatselu && muokattu ? <Viesti tyyppi="varoitus">Paikkoja tai aloitustuomareita on muutettu: tallenna muutokset. Kaikilla radoilla tehdyt vaihdot vaihtavat ampujien numerot ja säilyvät, kun linja lasketaan uudelleen; yhden radan poikkeukset katoavat.</Viesti> : null}
       {!naytettava ? <Viesti>Aikataulua ei ole vielä tehty.</Viesti>
         : naytettava.aikataulu ? <RyhmaTaulu aikataulu={naytettava.aikataulu} kisa={kisa} />
           : naytettava.malli === 'GROUPS' ? <TallennettuRyhmaTaulu paikat={naytettava.paikat} kisa={kisa} />
