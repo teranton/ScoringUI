@@ -20,7 +20,7 @@ export const KILPAILUTYYPIT = {
     oletusLayoutNimi: 'RATA'
   },
   SPORTING: {
-    nimi: 'Sporting (asemittain)',
+    nimi: 'Sporting',
     kiekotPerLayout: 50,
     tasanJaettava: true,
     asemiaPerLayout: 5,
