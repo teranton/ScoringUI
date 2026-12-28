@@ -31,7 +31,8 @@ export async function haeAmpujat(kysy, { haku, kilpailuIdt = null }) {
   const irralliset = osumat.filter((r) => !r.henkilo_id && r.id).map((r) => String(r.id));
   if (!henkilot.length && !irralliset.length) return { ampujat: [], rajattu: false };
 
-  // 2. Henkilöiden kaikki osallistumiset sallituissa kisoissa, tulos ja sija sarjassa (tuloksen mukaan, tasatulos jaettu).
+  // 2. Henkilöiden kaikki osallistumiset sallituissa kisoissa, tulos ja sija sarjassa (tuloksen mukaan, tasatulos jaettu;
+  //    sarjassa Y sija kaikista kisan ampujista).
   const rivit = await kysy(`with valitut as (
       select o.id from osallistuja o join kilpailu k on k.id = o.kilpailu_id
       where ${kisat} and (o.henkilo_id = any($2::bigint[]) or o.id = any($3::bigint[]))
@@ -40,9 +41,14 @@ export async function haeAmpujat(kysy, { haku, kilpailuIdt = null }) {
       select o.*, (select sum(t.osumat) from tulos t where t.osallistuja_id = o.id)::int as tulos
       from osallistuja o where o.kilpailu_id in (select oo.kilpailu_id from osallistuja oo where oo.id in (select id from valitut))
     ), sijat as (
-      select x.*, case when x.mukana then rank() over (partition by x.kilpailu_id, coalesce(x.sarja, ''), x.mukana order by x.tulos desc) end as sija,
-        count(*) filter (where x.mukana) over (partition by x.kilpailu_id, coalesce(x.sarja, '')) as sarjassa
-      from (select kk.*, (kk.tulos is not null and kk.tila <> 'PERUTTU' and coalesce(kk.tulostila, '') = '' and kk.nimi !~ '^[0-9]+$') as mukana
+      -- Sarja Y (yleinen) on kaikki kisan ampujat yhdessä kuten Tulokset Y; muut sarjat omina ryhminään.
+      select x.*,
+        case when not x.mukana then null when x.onY then rank() over (partition by x.kilpailu_id, x.mukana order by x.tulos desc)
+          else rank() over (partition by x.kilpailu_id, coalesce(x.sarja, ''), x.mukana order by x.tulos desc) end as sija,
+        case when x.onY then count(*) filter (where x.mukana) over (partition by x.kilpailu_id)
+          else count(*) filter (where x.mukana) over (partition by x.kilpailu_id, coalesce(x.sarja, '')) end as sarjassa
+      from (select kk.*, (kk.tulos is not null and kk.tila <> 'PERUTTU' and coalesce(kk.tulostila, '') = '' and kk.nimi !~ '^[0-9]+$') as mukana,
+              upper(btrim(coalesce(kk.sarja, ''))) = 'Y' as onY
             from kisojen kk) x
     )
     select s.id, s.kilpailu_id, s.henkilo_id, s.henkilo_paatelty, s.nimi, s.sarja, s.seura, s.tila, s.tulostila, s.tulos,
