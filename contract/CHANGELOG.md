@@ -9,8 +9,8 @@
   instead of always 10:00 on the first day, so an evening competition's form stays open until its start. The UI now reads
   `ALOITUS_AIKA` for this too.
 
-- Competition info: new optional `KISANSPEKSIT` section Kisainfo with the keys `KUVAUS`, `LAJI`, `KIEKKOMAARA`, `KISAPAIKKA`,
-  `JARJESTAJA`, `YHTEYSTIETO`, `ILMOITTAUTUMISLINKKI`, shown on ScoringUI's new Info tab (the default page of an upcoming
+- Competition info: new optional `KISANSPEKSIT` section Kisainfo with the keys `KUVAUS`, `LAJI`, `KISAPAIKKA`,
+  `YHTEYSTIETO`, `ILMOITTAUTUMISLINKKI`, shown on ScoringUI's new Info tab (the default page of an upcoming
   competition; it replaces the Materiaalit tab and lists the `OHJE:` rows). The UI now also shows
   `KILPAILUTYYPPI`, `OSALLISTUMISMAKSU`, `ALOITUS_AIKA` and `Järjestävät seurat:` there. New optional registry columns
   J (discipline) and K (organiser); the API reads A:K. Discipline values add `TRAP`, `SKEET` (shot on the Compak structure,

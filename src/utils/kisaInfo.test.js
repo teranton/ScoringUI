@@ -14,9 +14,8 @@ test('kisanInfo lukee Kisainfo-avaimet ja OHJE-rivit', () => {
     ['Maksu', 'OSALLISTUMISMAKSU', '45'],
     ['Kisainfo'],
     ['Kisan kuvaus', 'KUVAUS', 'Kauden avaus.\r\nKahvio auki.\n\n\n\u0007Tervetuloa!'],
-    ['Kiekkoja', 'KIEKKOMAARA', '80'],
     ['Kilpailupaikka', 'KISAPAIKKA', 'Oulaisten ampumarata'],
-    ['Järjestävä seura', 'JARJESTAJA', 'OMAS'],
+    ['Järjestävät', 'Järjestävät seurat:', 'OMAS'],
     ['Yhteyshenkilö', 'YHTEYSTIETO', 'Matti 040 123 4567'],
     ['Suomisport', 'ILMOITTAUTUMISLINKKI', 'javascript:alert(1)'],
     ['Logot ja ohjeet'],
@@ -27,7 +26,6 @@ test('kisanInfo lukee Kisainfo-avaimet ja OHJE-rivit', () => {
   const info = kisanInfo(rivit, { paikka: 'Oulainen', jarjestaja: 'Ei käytetä' });
   assert.equal(kisanInfo([...otsikko, ['Järjestävät', 'Järjestävät seurat:', 'NoSA']], { jarjestaja: 'Vanha' }).jarjestaja, 'NoSA');
   assert.equal(info.laji, 'English Sporting');
-  assert.equal(info.kiekkoja, 80);
   assert.equal(info.kuvaus, 'Kauden avaus.\nKahvio auki.\n\nTervetuloa!');
   assert.equal(info.paikka, 'Oulaisten ampumarata');
   assert.match(info.karttaUrl, /^https:\/\/www\.google\.com\/maps\/search\/\?api=1&query=Oulaisten%20ampumarata$/);
@@ -52,7 +50,6 @@ test('kisanInfo vanhalle kisalle: rekisterin tiedot varana, koordinaatteja ei n�
   assert.equal(info.jarjestaja, 'NoSA');
   assert.equal(info.aloitusAika, '9.30');
   assert.equal(info.kuvaus, '');
-  assert.equal(info.kiekkoja, 0);
   assert.deepEqual(info.yhteystieto, []);
   assert.equal(info.kutsu, null);
 

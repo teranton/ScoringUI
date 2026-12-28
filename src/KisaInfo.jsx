@@ -70,10 +70,9 @@ export default function KisaInfo({
   }
 
   const aika = [kisaPaivat, info.aloitusAika && `${tx.firstStart} ${info.aloitusAika}`].filter(Boolean).join(', ');
-  const laji = [info.laji, info.kiekkoja > 0 && `${info.kiekkoja} ${tx.targets}`].filter(Boolean).join(', ');
   const tiedot = [
     aika && { otsikko: tx.date, arvo: aika },
-    laji && { otsikko: tx.discipline, arvo: laji },
+    info.laji && { otsikko: tx.discipline, arvo: info.laji },
     info.paikka && {
       otsikko: tx.place,
       arvo: (

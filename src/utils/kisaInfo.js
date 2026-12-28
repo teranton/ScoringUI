@@ -1,5 +1,5 @@
-// Kisan Info-sivun tiedot: KISANSPEKSIT-välilehden Kisainfo-osio (KUVAUS, LAJI, KIEKKOMAARA, KISAPAIKKA, JARJESTAJA,
-// YHTEYSTIETO, ILMOITTAUTUMISLINKKI), kisan muut asetukset (KILPAILUTYYPPI, OSALLISTUMISMAKSU, ALOITUS_AIKA,
+// Kisan Info-sivun tiedot: KISANSPEKSIT-välilehden Kisainfo-osio (KUVAUS, LAJI, KISAPAIKKA, YHTEYSTIETO,
+// ILMOITTAUTUMISLINKKI), kisan muut asetukset (KILPAILUTYYPPI, OSALLISTUMISMAKSU, ALOITUS_AIKA,
 // ILMOITTAUTUMISEN_SARJAT, Järjestävät seurat:) ja OHJE:-rivien asiakirjat. Rekisterin sarakkeet I (paikka),
 // J (laji) ja K (järjestäjä) ovat varana. Puhtaita funktioita; näytetään vain täytetyt tiedot.
 import { speksiArvo, puhdasTeksti } from './radanJono.js';
@@ -39,12 +39,6 @@ export function turvallinenLinkki(arvo) {
   } catch {
     return '';
   }
-}
-
-// Kokonaisluku tekstistä ("200", "200 kiekkoa") tai 0.
-function kokonaisluku(arvo) {
-  const osuma = String(arvo ?? '').replace(/\s/g, '').match(/^\d+/);
-  return osuma ? Number(osuma[0]) : 0;
 }
 
 // Osallistumismaksu: pelkkä luku euroina ("60" → "60 €", "45,50" → "45,50 €"), muu teksti sellaisenaan.
@@ -142,12 +136,11 @@ export function kisanInfo(speksiRivit, kisa = {}) {
     // LAJI ensin (Trap, Skeet, muu laji Compakin rakenteella), sitten rekisterin J (luonti kirjoittaa saman lajin)
     // ja vasta sitten KILPAILUTYYPPI, joka on Trapillekin COMPAK.
     laji: lajinNimi(arvo('LAJI') || kisa.laji || arvo('KILPAILUTYYPPI')),
-    kiekkoja: kokonaisluku(arvo('KIEKKOMAARA')),
     kuvaus: monirivinen(speksiArvo(rivit, 'KUVAUS'), 2000),
     paikka,
     karttaUrl: karttaLinkki(paikka),
     // Taulukon arvot ensin, jotta järjestäjän korjaus näkyy; rekisterin K on vara (vanhat kisat).
-    jarjestaja: arvo('JARJESTAJA') || arvo('Järjestävät seurat:') || rekisteri.jarjestaja,
+    jarjestaja: arvo('Järjestävät seurat:') || rekisteri.jarjestaja,
     yhteystieto: yhteystiedonOsat(speksiArvo(rivit, 'YHTEYSTIETO')),
     ilmoittautumisLinkki,
     ilmoittautuminenSuomisportissa: onkoSuomisport(ilmoittautumisLinkki),
