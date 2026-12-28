@@ -154,6 +154,12 @@ test('hallinta: kisan luonti, rakenne, osallistujat, tulokset, oikeudet', { skip
   assert.equal(varasija.body.ilmoittautumiset[0].puhelin, '040');
   assert.equal(varasija.body.ilmoittautumiset[0].varasija, true);
 
+  // Jaettu maksu: käteinen (KÄTEINEN kuten MAKSUTAVAT) + liikuntaetu.
+  const jaettu = await kutsu('tallennaSaapuminen', { evaste: tero, runko: { id, osallistuja_id: aki.id, saapunut: '2027-05-01T08:00:00Z', maksutapa: 'KÄTEINEN', summa: 15, maksutapa2: 'LIIKUNTAETU', summa2: 30 } });
+  assert.equal(jaettu.statusCode, 200, JSON.stringify(jaettu.body));
+  assert.equal(jaettu.body.saapuminen.maksutapa, 'KÄTEINEN');
+  assert.equal(Number(jaettu.body.saapuminen.summa2), 30);
+
   // Tuloksellista ampujaa ei poisteta ilman pakota-lippua; palautetuissa riveissä on Sportti-ID.
   const poistoTuloksin = await kutsu('tallennaOsallistujat', { evaste: tero, runko: { id, poista: [bea.id] } });
   assert.equal(poistoTuloksin.statusCode, 409, JSON.stringify(poistoTuloksin.body));
