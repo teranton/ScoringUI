@@ -72,8 +72,10 @@ async function ajaSkenaario(selain, palvelin, skenaario, { live }) {
   sivu.on('request', () => { kesken++; });
   sivu.on('requestfinished', () => { kesken--; });
   sivu.on('requestfailed', (r) => { kesken--; if (!r.url().startsWith(palvelin.osoite)) ulkoiset++; });
+  // Verkko hiljaa 500 ms: näkymäpalojen esilataus (App.jsx, requestIdleCallback) alkaa vasta sisällön jälkeen. Lyhyempi
+  // ikkuna laski sen avaukseen vain joskus, joten sama käännös antoi Radat livessä 152 kt tai 171 kt ajoituksen mukaan.
   const hiljaista = async () => {
-    for (let hiljaa = 0; hiljaa < 3;) {
+    for (let hiljaa = 0; hiljaa < 25;) {
       await new Promise((r) => setTimeout(r, 20));
       hiljaa = kesken <= 0 ? hiljaa + 1 : 0;
     }
