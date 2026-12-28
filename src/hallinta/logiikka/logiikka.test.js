@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { suunnitteleRakenne, jaaKiekot, oletusAsetukset } from './kilpailuTyypit.js';
 import { tarkistaAsetus, osiotTyypille, sarjatAsetuksista, tasotTyypille, ASETUSOSIOT } from './asetukset.js';
 import { arvoJarjestys, seuraParit, jaaRyhmiin } from './arvonta.js';
-import { ryhmaAikataulu, aikataulunPaikat, paivienNimet, vaihdaLinjanPaikat, aikataulunJarjestys, linjanRadat } from './aikataulu.js';
+import { ryhmaAikataulu, aikataulunPaikat, paivienNimet, vaihdaLinjanPaikat, aikataulunJarjestys, linjanRadat, linjanNumerot } from './aikataulu.js';
 import { siistiNimi, nimienMuoto, nimiAvain } from './nimet.js';
 import { jasennaIlmoittautumiset, erotin, seuraLyhenteet, jasennaSeuralista } from './tuonti.js';
 import { sarjanTulokset, ratkottavat } from './tulokset.js';
@@ -273,13 +273,19 @@ test('vaihdaLinjanPaikat: kaksi ampujaa, vapaa paikka ja kaikki radat', () => {
   const yksi = vaihdaLinjanPaikat(paikat, 0, 1);
   assert.deepEqual(yksi.slice(0, 2).map((p) => [p.aika, p.osallistujaId, p.numero, p.tuomari]), [['9.00', 2, 2, false], ['9.04', 1, 1, true]]);
   assert.deepEqual(yksi.slice(4).map((p) => p.osallistujaId), [2, 1]);
-  // Kaikilla radoilla: myös radan 2 paikat vaihtuvat.
+  // Kaikilla radoilla: numerot pysyvät paikoillaan, ampujat vaihtavat numeroa, myös radalla 2.
   const kaikki = vaihdaLinjanPaikat(paikat, 0, 1, { kaikilla: true });
-  assert.deepEqual(kaikki.map((p) => p.osallistujaId ?? null), [2, 1, null, null, 1, 2]);
-  // Vapaa paikka: ampuja siirtyy siihen, vain tällä radalla.
-  const vapaa = vaihdaLinjanPaikat(paikat, 1, 2, { kaikilla: true });
-  assert.deepEqual(vapaa.slice(0, 3).map((p) => [p.osallistujaId, p.numero]), [[1, 1], [null, 3], [2, 2]]);
-  assert.deepEqual(vapaa.slice(4).map((p) => p.osallistujaId), [2, 1]);
+  assert.deepEqual(kaikki.map((p) => [p.osallistujaId ?? null, p.numero ?? null]), [[2, 1], [1, 2], [null, 3], [null, null], [1, 2], [2, 1]]);
+  assert.deepEqual(kaikki.slice(0, 2).map((p) => p.tuomari), [false, true]);
+  assert.deepEqual(linjanNumerot(kaikki, [{ id: 1, numero: 1 }, { id: 2, numero: 2, ryhma: 4 }]), [{ id: 1, numero: 2, ryhma: null }, { id: 2, numero: 1, ryhma: 4 }]);
+  // Vapaa paikka (napautus kumpaan tahansa järjestykseen): ampuja saa vapaan numeron, vanha numero vapautuu.
+  for (const vapaa of [vaihdaLinjanPaikat(paikat, 1, 2, { kaikilla: true }), vaihdaLinjanPaikat(paikat, 2, 1, { kaikilla: true })]) {
+    assert.deepEqual(vapaa.slice(0, 3).map((p) => [p.osallistujaId, p.numero]), [[1, 1], [null, 2], [2, 3]]);
+    assert.deepEqual(vapaa.slice(4).map((p) => [p.osallistujaId, p.numero]), [[2, 3], [1, 1]]);
+    assert.deepEqual(linjanNumerot(vapaa, [{ id: 1, numero: 1 }, { id: 2, numero: 2 }]), [{ id: 2, numero: 3, ryhma: null }]);
+  }
+  // Yhden radan poikkeus ei muuta numeroita.
+  assert.deepEqual(linjanNumerot(yksi, [{ id: 1, numero: 1 }, { id: 2, numero: 2 }]), []);
   // Tauko ei vaihdu.
   assert.equal(vaihdaLinjanPaikat(paikat, 0, 3), paikat);
 });
@@ -287,7 +293,7 @@ test('vaihdaLinjanPaikat: kaksi ampujaa, vapaa paikka ja kaikki radat', () => {
 test('aikataulunJarjestys: tulossyöttö radan kortin järjestyksessä, vaihdot mukana', () => {
   const o = (id, numero) => ({ id, numero, nimi: `A${id}` });
   const ampujat = [o(1, 1), o(2, 2), o(3, 3), o(4, 4)];
-  const r = (layoutNro, osallistujaId, paiva = 1) => ({ paiva, layoutNro, osallistujaId });
+  const r = (layoutNro, osallistujaId, paiva = 1) => ({ paiva, layoutNro, osallistujaId, numero: osallistujaId });
   let aikataulu = [r(1, 1), r(1, 2), r(1, 3), r(2, 3), r(2, 1), r(2, 2)];
   assert.deepEqual(linjanRadat(aikataulu), [1, 2]);
   assert.deepEqual(aikataulunJarjestys(ampujat, aikataulu, 2).map((x) => x.id), [3, 1, 2, 4]);

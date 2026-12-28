@@ -116,25 +116,32 @@ export function aikataulunPaikat(aikataulu, layoutit) {
 
 // Ampujan tiedot aikataulun rivillä: ne siirtyvät vaihdossa, aika, rata ja päivä jäävät paikalleen.
 const AMPUJAN_KENTAT = ['osallistujaId', 'numero', 'nimi', 'tuomari'];
-const ampuja = (p) => Object.fromEntries(AMPUJAN_KENTAT.map((k) => [k, p[k] ?? null]));
-const onAmpuja = (p) => p.osallistujaId != null || Boolean(p.nimi);
+const ampuja = (p, kentat = AMPUJAN_KENTAT) => Object.fromEntries(kentat.map((k) => [k, p[k] ?? null]));
+// Kaikilla radoilla numero jää paikalle (kuten taulukossa nimi siirtyy pääsivun riville, numero ei).
+const NIMEN_KENTAT = ['osallistujaId', 'nimi', 'tuomari'];
 
 /**
  * Vaihtaa linja-aikataulun (Compak) kahden rivin ampujat keskenään (vapaa paikka käy toiseksi). Aloitustuomari
- * kulkee ampujan mukana. kaikilla: kahden ampujan paikat vaihdetaan kaikilla radoilla ja päivillä, joilla molemmat
- * ovat; vapaan paikan kanssa vain nämä kaksi riviä. Palauttaa uuden listan; tauot eivät vaihdu.
+ * kulkee ampujan mukana. kaikilla (oletus näkymässä): numerot pysyvät paikoillaan ja ampujat vaihtavat numeroa,
+ * kuten taulukossa nimien siirto pääsivulla. Vaihto tehdään jokaisella radalla ja päivällä, jolla molemmat
+ * (tai sama vapaa numero) ovat, ja muilla riveillä heidän numeronsa päivitetään, joten linja pysyy numerojärjestyksessä
+ * ja säilyy uudelleenlaskussa. Ilman kaikilla: yhden radan poikkeus, ampuja vie oman numeronsa mukanaan.
+ * Palauttaa uuden listan; tauot eivät vaihdu.
  */
 export function vaihdaLinjanPaikat(paikat, i, j, { kaikilla = false } = {}) {
   const a = paikat[i];
   const b = paikat[j];
   if (!a || !b || i === j || a.tauko || b.tauko) return paikat;
-  const tunnus = (p) => (p.osallistujaId != null ? `o${p.osallistujaId}` : p.nimi ? `n${p.nimi}` : null);
+  const vaihdaRivit = () => paikat.map((p, k) => (k === i ? { ...p, ...ampuja(b) } : k === j ? { ...p, ...ampuja(a) } : p));
+  if (!kaikilla) return vaihdaRivit();
+  // Vapaa paikka napautettiin ensin: sama vaihto toisin päin.
+  if (a.osallistujaId == null && b.osallistujaId != null) return vaihdaLinjanPaikat(paikat, j, i, { kaikilla });
+  // Numerot vaihtuvat vain ampujan ja ampujan tai vapaan numeron välillä; muuten (pelkkä nimi, numeroton) rivit.
+  if (a.osallistujaId == null || a.numero == null || b.numero == null || (b.osallistujaId == null && b.nimi)) return vaihdaRivit();
+  // Ampuja tai vapaa numero: o<id> tai v<numero>.
+  const tunnus = (p) => (p.tauko ? null : p.osallistujaId != null ? `o${p.osallistujaId}` : !p.nimi && p.numero != null ? `v${p.numero}` : null);
   const ta = tunnus(a);
   const tb = tunnus(b);
-  if (!kaikilla || !ta || !tb || !onAmpuja(a) || !onAmpuja(b)) {
-    return paikat.map((p, k) => (k === i ? { ...p, ...ampuja(b) } : k === j ? { ...p, ...ampuja(a) } : p));
-  }
-  // Kaikilla radoilla: jokaisella (päivä, rata) -linjalla, jolla molemmat ovat, he vaihtavat paikkaa.
   const linja = (p) => `${p.paiva || 1}:${p.layoutNro}`;
   const rivit = new Map();
   paikat.forEach((p, k) => {
@@ -146,10 +153,33 @@ export function vaihdaLinjanPaikat(paikat, i, j, { kaikilla = false } = {}) {
   const uudet = paikat.slice();
   for (const { a: ka, b: kb } of rivit.values()) {
     if (ka == null || kb == null) continue;
-    uudet[ka] = { ...paikat[ka], ...ampuja(paikat[kb]) };
-    uudet[kb] = { ...paikat[kb], ...ampuja(paikat[ka]) };
+    uudet[ka] = { ...paikat[ka], ...ampuja(paikat[kb], NIMEN_KENTAT) };
+    uudet[kb] = { ...paikat[kb], ...ampuja(paikat[ka], NIMEN_KENTAT) };
   }
-  return uudet;
+  // Linjoilla, joilla vain toinen on, ampuja saa uuden numeronsa.
+  const uusiNumero = new Map([[a.osallistujaId, b.numero ?? null]]);
+  if (b.osallistujaId != null) uusiNumero.set(b.osallistujaId, a.numero ?? null);
+  return uudet.map((p) => (p.osallistujaId != null && uusiNumero.has(p.osallistujaId) && p.numero !== uusiNumero.get(p.osallistujaId)
+    ? { ...p, numero: uusiNumero.get(p.osallistujaId) } : p));
+}
+
+/**
+ * Numerot, jotka linjan vaihdot antoivat ampujille: [{ id, numero, ryhma }] niille, joiden numero aikataulussa
+ * eroaa osallistujan numerosta (tallennaJarjestys). Ristiriitainen numero (yhden radan poikkeus) ei muutu.
+ */
+export function linjanNumerot(paikat = [], osallistujat = []) {
+  const numerot = new Map();
+  for (const p of paikat) {
+    if (p.osallistujaId == null || p.tauko) continue;
+    const id = String(p.osallistujaId);
+    if (!numerot.has(id)) numerot.set(id, new Set());
+    numerot.get(id).add(p.numero ?? null);
+  }
+  return osallistujat
+    .filter((o) => numerot.get(String(o.id))?.size === 1)
+    .map((o) => ({ o, numero: [...numerot.get(String(o.id))][0] }))
+    .filter(({ o, numero }) => numero != null && numero !== o.numero)
+    .map(({ o, numero }) => ({ id: o.id, numero, ryhma: o.ryhma ?? null }));
 }
 
 /** Linja-aikataulun radat, joilla on ampujia (Compak): [{ layoutNro }] radan numeron mukaan. */
