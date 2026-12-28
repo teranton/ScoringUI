@@ -280,7 +280,18 @@ export default function Aikataulu({ varasto, kisa, setKisa }) {
       const osallistujat = await varasto.tallennaJarjestys(kisa.kilpailu.id, numerot);
       setKisa((x) => ({ ...x, osallistujat }));
     }
-    const paikat = await varasto.tallennaAikataulu(kisa.kilpailu.id, paikatTallennettavaksi);
+    let paikat;
+    try {
+      paikat = await varasto.tallennaAikataulu(kisa.kilpailu.id, paikatTallennettavaksi);
+    } catch (e) {
+      // Aikataulu ei tallentunut: vanhat numerot takaisin, ettei tallennettu linja näytä vaihdettuja numeroita.
+      if (numerot.length) {
+        const vanhat = new Map(kisa.osallistujat.map((o) => [String(o.id), o]));
+        const palautetut = await varasto.tallennaJarjestys(kisa.kilpailu.id, numerot.map(({ id }) => ({ id, numero: vanhat.get(String(id))?.numero ?? null, ryhma: vanhat.get(String(id))?.ryhma ?? null }))).catch(() => null);
+        if (palautetut) setKisa((x) => ({ ...x, osallistujat: palautetut }));
+      }
+      throw e;
+    }
     setKisa((x) => ({ ...x, aikataulu: paikat }));
     if (uusiLaskenta && !ryhmittain) {
       const teksti = JSON.stringify(valinnat);
