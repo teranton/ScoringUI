@@ -9,11 +9,55 @@ import { COMPAK_OLETUKSET, compakAikataulu } from '../logiikka/compakAikataulu.j
 import { reitti } from '../reititys.js';
 import { Kentta, Paneeli, Sivu, Viesti } from '../komponentit/Yhteiset.jsx';
 import { kenttaLuokka, thLuokka, tdLuokka, useToiminto } from '../komponentit/apu.js';
+import { KOROSTUSVARIT, korostusVarit, tallennetutKorostukset, vaihdaKorostus } from '../../utils/ryhmaNakyma.js';
 
 // Lomakkeen valinnat tallennetaan aikataulun kanssa kisan asetukseen COMPAK_AIKATAULU_VALINNAT (JSON), jotta
 // uudelleenlasku toisella koneella käyttää samoja. Tallentamattomat muutokset muistetaan selaimessa.
 export const VALINTA_ASETUS = 'COMPAK_AIKATAULU_VALINNAT';
 const valintaAvain = (id) => `tt-hallinta-compak-aikataulu:${id}`;
+// Linjan sarjakorostukset muistetaan selaimessa kisoittain (kuten julkisen sivun ryhmien muokkauksessa).
+const korostusAvain = (id) => `tt-hallinta-linja-korostus:${id}`;
+function lueKorostukset(id) {
+  try { return tallennetutKorostukset(JSON.parse(localStorage.getItem(korostusAvain(id)) || '[]')); } catch { return []; }
+}
+const eiTuomaroivatSarjat = (a) => new Set(String(a?.['Ei tuomaroivat:'] || '').split(',').map((x) => x.trim()).filter(Boolean));
+
+/** Sarjojen korostusnapit: linjan ampujien sarjat ja määrät, ei tuomaroivat violetilla. */
+function Korostukset({ paikat, kisa, korostetut, setKorostetut }) {
+  const henkilo = new Map(kisa.osallistujat.map((o) => [String(o.id), o]));
+  const ampujat = new Set(paikat.filter((p) => p.osallistujaId != null).map((p) => String(p.osallistujaId)));
+  const maarat = new Map();
+  for (const id of ampujat) {
+    const sarja = henkilo.get(id)?.sarja;
+    if (sarja) maarat.set(sarja, (maarat.get(sarja) || 0) + 1);
+  }
+  const sarjat = [...maarat].sort((x, y) => x[0].localeCompare(y[0], 'fi', { numeric: true }));
+  if (!sarjat.length) return null;
+  const voimassa = korostetut.filter((k) => maarat.has(k.sarja));
+  const varit = korostusVarit(voimassa);
+  const eiTuomaroivat = [...eiTuomaroivatSarjat(kisa.kilpailu.asetukset)].filter((x) => maarat.has(x));
+  return (
+    <div className="flex flex-wrap items-center gap-1.5">
+      <span className="mr-1 text-sm font-medium">Korosta sarjat</span>
+      {sarjat.map(([sarja, maara]) => {
+        const vari = varit.get(sarja);
+        return (
+          <button key={sarja} type="button" aria-pressed={Boolean(vari)} disabled={!vari && voimassa.length >= KOROSTUSVARIT.length}
+            onClick={() => setKorostetut(vaihdaKorostus(voimassa, sarja))}
+            className={`min-h-8 rounded-full border px-3 text-sm ${vari ? `${vari.merkki} border-transparent` : 'border-[hsl(var(--border))] bg-[hsl(var(--card))] disabled:opacity-50'}`}>
+            {sarja} <span className="opacity-75">{maara}</span>
+          </button>
+        );
+      })}
+      {voimassa.length ? <Button size="sm" variant="ghost" onClick={() => setKorostetut([])}>Poista korostukset</Button> : null}
+      {eiTuomaroivat.length ? (
+        <span className="ml-2 flex items-center gap-1 text-xs text-[hsl(var(--muted-foreground))]">
+          <span className="h-2.5 w-2.5 rounded-sm bg-violet-500" aria-hidden="true" /> ei tuomaroiva sarja ({eiTuomaroivat.join(', ')})
+        </span>
+      ) : null}
+    </div>
+  );
+}
 const jasenna = (teksti) => { try { return JSON.parse(teksti || '{}') || {}; } catch { return {}; } };
 function lueValinnat(kilpailu) {
   let selain = {};
@@ -131,8 +175,10 @@ function CompakValinnat({ valinnat, aseta, kisa }) {
   );
 }
 
-function LinjaTaulu({ paikat, kisa, napauta, valittu, tila, setTila, kaikilla, setKaikilla }) {
+function LinjaTaulu({ paikat, kisa, napauta, valittu, tila, setTila, kaikilla, setKaikilla, korostetut, setKorostetut }) {
   const nimet = new Map(kisa.osallistujat.map((o) => [String(o.id), o]));
+  const varit = korostusVarit(korostetut);
+  const eiTuomaroivat = eiTuomaroivatSarjat(kisa.kilpailu.asetukset);
   const layoutNimi = new Map(kisa.layoutit.map((l) => [l.nro, l.nimi]));
   const paivat = [...new Set(paikat.map((p) => p.paiva || 1))].sort((x, y) => x - y);
   return paivat.map((paiva) => {
@@ -147,6 +193,7 @@ function LinjaTaulu({ paikat, kisa, napauta, valittu, tila, setTila, kaikilla, s
           <label className="flex items-center gap-1"><input type="radio" checked={tila === 'tuomari'} onChange={() => setTila('tuomari')} /> Aloitustuomari</label>
           {tila === 'siirto' ? <label className="flex items-center gap-1"><input type="checkbox" checked={kaikilla} onChange={(e) => setKaikilla(e.target.checked)} /> Kaikilla radoilla</label> : null}
         </div>
+        <div className="mb-2"><Korostukset paikat={paikat} kisa={kisa} korostetut={korostetut} setKorostetut={setKorostetut} /></div>
         <p className="mb-2 text-xs text-[hsl(var(--muted-foreground))]">{tila === 'siirto'
           ? `Napauta kahta ampujaa (tai ampujaa ja vapaata paikkaa): ${kaikilla
             ? 'numerot pysyvät paikoillaan ja ampujat vaihtavat numeroa, joten vaihto näkyy kaikilla radoilla ja säilyy uudelleenlaskussa'
@@ -168,14 +215,26 @@ function LinjaTaulu({ paikat, kisa, napauta, valittu, tila, setTila, kaikilla, s
                   }
                   // Taulukosta tuodulla rivillä voi olla pelkkä nimi ilman osallistujaa.
                   const o = p.osallistujaId != null ? nimet.get(String(p.osallistujaId)) : (p.nimi ? { nimi: p.nimi } : null);
+                  const korostus = o?.sarja ? varit.get(o.sarja) : null;
+                  const eiTuomaroiva = Boolean(o?.sarja) && eiTuomaroivat.has(o.sarja);
+                  const rivi = valittu === i ? 'bg-[hsl(var(--primary))] text-white'
+                    : `${korostus ? korostus.rivi.replace(/border-\S+ /, '') : eiTuomaroiva ? 'bg-violet-50' : ''}${p.tuomari ? ' font-semibold text-red-700' : ''}`;
+                  const lisatiedot = o?.sarja || o?.seura ? (
+                    <span className={`block text-xs ${valittu === i ? '' : 'text-[hsl(var(--muted-foreground))]'}`}>
+                      {o.sarja ? <span className={korostus || eiTuomaroiva ? `rounded px-1 font-semibold ${korostus ? `${korostus.merkki}${eiTuomaroiva ? ' ring-2 ring-violet-500' : ''}` : 'bg-violet-600 text-white'}` : ''}
+                        title={eiTuomaroiva ? 'Ei tuomaroiva sarja' : undefined}>{o.sarja}</span> : null}
+                      {o.sarja && o.seura ? ' · ' : ''}{o.seura || ''}
+                    </span>
+                  ) : null;
                   return (
-                    <tr key={i} className={`border-t border-[hsl(var(--border))] ${valittu === i ? 'bg-[hsl(var(--primary))] text-white' : p.tuomari ? 'bg-red-50 font-semibold text-red-700' : ''}`}>
+                    <tr key={i} className={`border-t border-[hsl(var(--border))] ${rivi}${eiTuomaroiva && korostus && valittu !== i ? ' shadow-[inset_4px_0_0_rgb(139_92_246)]' : ''}`}>
                       <td className={`${tdLuokka} tabular-nums`}>{p.aika}</td>
                       <td className={tdLuokka}>{p.numero ?? o?.numero ?? ''}</td>
                       <td className={tdLuokka}>
                         {o ? (
                           <button type="button" className="text-left hover:underline" title={tila === 'siirto' ? 'Vaihda paikkaa' : 'Aloitustuomari'} onClick={() => napauta(i)}>
                             {o.nimi}{p.tuomari ? ' (tuomari)' : ''}
+                            {lisatiedot}
                           </button>
                         ) : tila === 'siirto' && valittu != null
                           ? <button type="button" className="text-left text-[hsl(var(--muted-foreground))] hover:underline" onClick={() => napauta(i)}>vapaa: siirrä tähän</button>
@@ -228,6 +287,11 @@ export default function Aikataulu({ varasto, kisa, setKisa }) {
   const [tila, setTila] = useState('siirto'); // linjan napautus: siirto (vaihda paikkaa) tai tuomari
   const [kaikilla, setKaikilla] = useState(true);
   const [valittu, setValittu] = useState(null); // ensimmäinen napautettu rivi vaihdossa
+  const [korostetut, setKorostetutTila] = useState(() => lueKorostukset(kisa.kilpailu.id));
+  const setKorostetut = (lista) => {
+    setKorostetutTila(lista);
+    try { localStorage.setItem(korostusAvain(kisa.kilpailu.id), JSON.stringify(lista)); } catch { /* yksityinen tila */ }
+  };
   const [valinnat, setValinnat] = useState(() => lueValinnat(kisa.kilpailu));
   const [laskuVirhe, setLaskuVirhe] = useState('');
   const [ok, setOk] = useState('');
@@ -325,7 +389,7 @@ export default function Aikataulu({ varasto, kisa, setKisa }) {
       {!naytettava ? <Viesti>Aikataulua ei ole vielä tehty.</Viesti>
         : naytettava.aikataulu ? <RyhmaTaulu aikataulu={naytettava.aikataulu} kisa={kisa} />
           : naytettava.malli === 'GROUPS' ? <TallennettuRyhmaTaulu paikat={naytettava.paikat} kisa={kisa} />
-            : <LinjaTaulu paikat={naytettava.paikat} kisa={kisa} napauta={napauta} valittu={valittu} tila={tila} setTila={(t) => { setTila(t); setValittu(null); }} kaikilla={kaikilla} setKaikilla={setKaikilla} />}
+            : <LinjaTaulu paikat={naytettava.paikat} kisa={kisa} napauta={napauta} valittu={valittu} tila={tila} setTila={(t) => { setTila(t); setValittu(null); }} kaikilla={kaikilla} setKaikilla={setKaikilla} korostetut={korostetut} setKorostetut={setKorostetut} />}
     </Sivu>
   );
 }
