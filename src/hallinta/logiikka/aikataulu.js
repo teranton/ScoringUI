@@ -113,3 +113,61 @@ export function aikataulunPaikat(aikataulu, layoutit) {
   });
   return paikat;
 }
+
+// Ampujan tiedot aikataulun rivillä: ne siirtyvät vaihdossa, aika, rata ja päivä jäävät paikalleen.
+const AMPUJAN_KENTAT = ['osallistujaId', 'numero', 'nimi', 'tuomari'];
+const ampuja = (p) => Object.fromEntries(AMPUJAN_KENTAT.map((k) => [k, p[k] ?? null]));
+const onAmpuja = (p) => p.osallistujaId != null || Boolean(p.nimi);
+
+/**
+ * Vaihtaa linja-aikataulun (Compak) kahden rivin ampujat keskenään (vapaa paikka käy toiseksi). Aloitustuomari
+ * kulkee ampujan mukana. kaikilla: kahden ampujan paikat vaihdetaan kaikilla radoilla ja päivillä, joilla molemmat
+ * ovat; vapaan paikan kanssa vain nämä kaksi riviä. Palauttaa uuden listan; tauot eivät vaihdu.
+ */
+export function vaihdaLinjanPaikat(paikat, i, j, { kaikilla = false } = {}) {
+  const a = paikat[i];
+  const b = paikat[j];
+  if (!a || !b || i === j || a.tauko || b.tauko) return paikat;
+  const tunnus = (p) => (p.osallistujaId != null ? `o${p.osallistujaId}` : p.nimi ? `n${p.nimi}` : null);
+  const ta = tunnus(a);
+  const tb = tunnus(b);
+  if (!kaikilla || !ta || !tb || !onAmpuja(a) || !onAmpuja(b)) {
+    return paikat.map((p, k) => (k === i ? { ...p, ...ampuja(b) } : k === j ? { ...p, ...ampuja(a) } : p));
+  }
+  // Kaikilla radoilla: jokaisella (päivä, rata) -linjalla, jolla molemmat ovat, he vaihtavat paikkaa.
+  const linja = (p) => `${p.paiva || 1}:${p.layoutNro}`;
+  const rivit = new Map();
+  paikat.forEach((p, k) => {
+    const t = tunnus(p);
+    if (t !== ta && t !== tb) return;
+    if (!rivit.has(linja(p))) rivit.set(linja(p), {});
+    rivit.get(linja(p))[t === ta ? 'a' : 'b'] = k;
+  });
+  const uudet = paikat.slice();
+  for (const { a: ka, b: kb } of rivit.values()) {
+    if (ka == null || kb == null) continue;
+    uudet[ka] = { ...paikat[ka], ...ampuja(paikat[kb]) };
+    uudet[kb] = { ...paikat[kb], ...ampuja(paikat[ka]) };
+  }
+  return uudet;
+}
+
+/** Linja-aikataulun radat, joilla on ampujia (Compak): [{ layoutNro }] radan numeron mukaan. */
+export function linjanRadat(aikataulu = []) {
+  return [...new Set(aikataulu.filter((p) => p.osallistujaId != null).map((p) => p.layoutNro))].sort((a, b) => a - b);
+}
+
+/**
+ * Ampujat radan kortin järjestyksessä (linja-aikataulu, päivä ja rivijärjestys): sama järjestys kuin
+ * aikataulussa ja tuloskortilla. Aikataulusta puuttuvat tulevat perään numerojärjestyksessä.
+ */
+export function aikataulunJarjestys(osallistujat, aikataulu = [], layoutNro) {
+  const paikka = new Map();
+  aikataulu
+    .map((p, i) => ({ p, i }))
+    .filter(({ p }) => p.layoutNro === layoutNro && p.osallistujaId != null)
+    .sort((x, y) => (x.p.paiva || 1) - (y.p.paiva || 1) || x.i - y.i)
+    .forEach(({ p }, k) => { if (!paikka.has(String(p.osallistujaId))) paikka.set(String(p.osallistujaId), k); });
+  const sija = (o) => paikka.get(String(o.id)) ?? Infinity;
+  return [...osallistujat].sort((a, b) => sija(a) - sija(b) || (a.numero || 0) - (b.numero || 0));
+}

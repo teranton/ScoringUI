@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { suunnitteleRakenne, jaaKiekot, oletusAsetukset } from './kilpailuTyypit.js';
 import { tarkistaAsetus, osiotTyypille, sarjatAsetuksista, tasotTyypille, ASETUSOSIOT } from './asetukset.js';
 import { arvoJarjestys, seuraParit, jaaRyhmiin } from './arvonta.js';
-import { ryhmaAikataulu, aikataulunPaikat, paivienNimet } from './aikataulu.js';
+import { ryhmaAikataulu, aikataulunPaikat, paivienNimet, vaihdaLinjanPaikat, aikataulunJarjestys, linjanRadat } from './aikataulu.js';
 import { siistiNimi, nimienMuoto, nimiAvain } from './nimet.js';
 import { jasennaIlmoittautumiset, erotin, seuraLyhenteet, jasennaSeuralista } from './tuonti.js';
 import { sarjanTulokset, ratkottavat } from './tulokset.js';
@@ -44,6 +44,9 @@ test('asetusten tarkistus', () => {
   assert.match(tarkistaAsetus('KILPAILUNSTATUS', 'KÄYNNISSÄ'), /Valitse/);
   assert.equal(tarkistaAsetus('RYHMAVALI', '15'), '');
   assert.match(tarkistaAsetus('RYHMAVALI', '15 min'), /Kokonaisluku/);
+  // Taulukosta tuotu aika sekunteineen (16:30:00) kelpaa: muuten asetuksia (ja nimeä) ei voi tallentaa.
+  assert.equal(tarkistaAsetus('ALOITUS_AIKA', '16:30:00'), '');
+  assert.match(tarkistaAsetus('ALOITUS_AIKA', '16:30:99'), /Kellonaika/);
   assert.equal(tarkistaAsetus('ALOITUS_AIKA', '9.30'), '');
   assert.equal(tarkistaAsetus('RYHMAVALI', ''), '');
   assert.ok(osiotTyypille('SPORTING').every((o) => o.asetukset.every((a) => a.avain !== 'AMPUJAN_AIKA')));
@@ -257,4 +260,38 @@ test('ranking: liitetyt tulosrivit, luonnos ja koodin vaihto', async () => {
   const api = luonnosApiksi(l);
   assert.deepEqual(api.tulokset.map((t) => [t.koodi, t.tulos, t.rivi]), [['SM', '190', 1], ['R2', '90', 2]]);
   assert.ok(api.kisat.every((k) => !('_avain' in k)));
+});
+
+test('vaihdaLinjanPaikat: kaksi ampujaa, vapaa paikka ja kaikki radat', () => {
+  const r = (paiva, layoutNro, aika, osallistujaId, numero, tuomari = false) => ({ paiva, layoutNro, aika, osallistujaId, numero, tuomari });
+  const paikat = [
+    r(1, 1, '9.00', 1, 1, true), r(1, 1, '9.04', 2, 2), r(1, 1, '9.08', null, 3),
+    { paiva: 1, layoutNro: 1, aika: '9.12', tauko: true, teksti: 'TAUKO' },
+    r(1, 2, '9.00', 2, 2), r(1, 2, '9.04', 1, 1)
+  ];
+  // Vain nämä kaksi riviä: aika ja rata pysyvät, tuomari kulkee ampujan mukana.
+  const yksi = vaihdaLinjanPaikat(paikat, 0, 1);
+  assert.deepEqual(yksi.slice(0, 2).map((p) => [p.aika, p.osallistujaId, p.numero, p.tuomari]), [['9.00', 2, 2, false], ['9.04', 1, 1, true]]);
+  assert.deepEqual(yksi.slice(4).map((p) => p.osallistujaId), [2, 1]);
+  // Kaikilla radoilla: myös radan 2 paikat vaihtuvat.
+  const kaikki = vaihdaLinjanPaikat(paikat, 0, 1, { kaikilla: true });
+  assert.deepEqual(kaikki.map((p) => p.osallistujaId ?? null), [2, 1, null, null, 1, 2]);
+  // Vapaa paikka: ampuja siirtyy siihen, vain tällä radalla.
+  const vapaa = vaihdaLinjanPaikat(paikat, 1, 2, { kaikilla: true });
+  assert.deepEqual(vapaa.slice(0, 3).map((p) => [p.osallistujaId, p.numero]), [[1, 1], [null, 3], [2, 2]]);
+  assert.deepEqual(vapaa.slice(4).map((p) => p.osallistujaId), [2, 1]);
+  // Tauko ei vaihdu.
+  assert.equal(vaihdaLinjanPaikat(paikat, 0, 3), paikat);
+});
+
+test('aikataulunJarjestys: tulossyöttö radan kortin järjestyksessä, vaihdot mukana', () => {
+  const o = (id, numero) => ({ id, numero, nimi: `A${id}` });
+  const ampujat = [o(1, 1), o(2, 2), o(3, 3), o(4, 4)];
+  const r = (layoutNro, osallistujaId, paiva = 1) => ({ paiva, layoutNro, osallistujaId });
+  let aikataulu = [r(1, 1), r(1, 2), r(1, 3), r(2, 3), r(2, 1), r(2, 2)];
+  assert.deepEqual(linjanRadat(aikataulu), [1, 2]);
+  assert.deepEqual(aikataulunJarjestys(ampujat, aikataulu, 2).map((x) => x.id), [3, 1, 2, 4]);
+  aikataulu = vaihdaLinjanPaikat(aikataulu, 0, 2, { kaikilla: true });
+  assert.deepEqual(aikataulunJarjestys(ampujat, aikataulu, 1).map((x) => x.id), [3, 2, 1, 4]);
+  assert.deepEqual(aikataulunJarjestys(ampujat, aikataulu, 2).map((x) => x.id), [1, 3, 2, 4]);
 });

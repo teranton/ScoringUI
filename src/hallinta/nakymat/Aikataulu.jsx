@@ -4,7 +4,7 @@
 // Esikatselu ensin, sitten tallennus. Aloitustuomari merkitään napauttamalla nimeä (taulukon korostus, U+200B).
 import { useState } from 'react';
 import { Button } from '../../components/ui/button';
-import { aikataulunPaikat, paivienNimet, ryhmaAikataulu } from '../logiikka/aikataulu.js';
+import { aikataulunPaikat, paivienNimet, ryhmaAikataulu, vaihdaLinjanPaikat } from '../logiikka/aikataulu.js';
 import { COMPAK_OLETUKSET, compakAikataulu } from '../logiikka/compakAikataulu.js';
 import { reitti } from '../reititys.js';
 import { Kentta, Paneeli, Sivu, Viesti } from '../komponentit/Yhteiset.jsx';
@@ -131,7 +131,7 @@ function CompakValinnat({ valinnat, aseta, kisa }) {
   );
 }
 
-function LinjaTaulu({ paikat, kisa, vaihdaTuomari }) {
+function LinjaTaulu({ paikat, kisa, napauta, valittu, tila, setTila, kaikilla, setKaikilla }) {
   const nimet = new Map(kisa.osallistujat.map((o) => [String(o.id), o]));
   const layoutNimi = new Map(kisa.layoutit.map((l) => [l.nro, l.nimi]));
   const paivat = [...new Set(paikat.map((p) => p.paiva || 1))].sort((x, y) => x - y);
@@ -140,7 +140,17 @@ function LinjaTaulu({ paikat, kisa, vaihdaTuomari }) {
     const layoutit = [...new Set(omat.map(({ p }) => p.layoutNro))];
     return (
       <Paneeli key={paiva} otsikko={paivat.length > 1 ? `Päivä ${paiva}` : 'Linja'}>
-        <p className="mb-2 text-xs text-[hsl(var(--muted-foreground))]">Napauta nimeä merkitäksesi aloitustuomarin (näkyy aikataulussa korostettuna).</p>
+        {paiva === paivat[0] ? <>
+        <div className="mb-2 flex flex-wrap items-center gap-3 text-sm">
+          <span className="text-xs text-[hsl(var(--muted-foreground))]">Napautus:</span>
+          <label className="flex items-center gap-1"><input type="radio" checked={tila === 'siirto'} onChange={() => setTila('siirto')} /> Vaihda paikkaa</label>
+          <label className="flex items-center gap-1"><input type="radio" checked={tila === 'tuomari'} onChange={() => setTila('tuomari')} /> Aloitustuomari</label>
+          {tila === 'siirto' ? <label className="flex items-center gap-1"><input type="checkbox" checked={kaikilla} onChange={(e) => setKaikilla(e.target.checked)} /> Kaikilla radoilla</label> : null}
+        </div>
+        <p className="mb-2 text-xs text-[hsl(var(--muted-foreground))]">{tila === 'siirto'
+          ? `Napauta kahta ampujaa (tai ampujaa ja vapaata paikkaa): he vaihtavat paikkaa${kaikilla ? ' jokaisella radalla, jolla molemmat ovat' : ' tällä radalla'}. Aloitustuomari kulkee ampujan mukana.`
+          : 'Napauta nimeä merkitäksesi aloitustuomarin (näkyy aikataulussa korostettuna).'}</p>
+        </> : null}
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
           {layoutit.map((l) => (
             <div key={l}>
@@ -157,15 +167,17 @@ function LinjaTaulu({ paikat, kisa, vaihdaTuomari }) {
                   // Taulukosta tuodulla rivillä voi olla pelkkä nimi ilman osallistujaa.
                   const o = p.osallistujaId != null ? nimet.get(String(p.osallistujaId)) : (p.nimi ? { nimi: p.nimi } : null);
                   return (
-                    <tr key={i} className={`border-t border-[hsl(var(--border))] ${p.tuomari ? 'bg-red-50 font-semibold text-red-700' : ''}`}>
+                    <tr key={i} className={`border-t border-[hsl(var(--border))] ${valittu === i ? 'bg-[hsl(var(--primary))] text-white' : p.tuomari ? 'bg-red-50 font-semibold text-red-700' : ''}`}>
                       <td className={`${tdLuokka} tabular-nums`}>{p.aika}</td>
                       <td className={tdLuokka}>{o?.numero ?? p.numero ?? ''}</td>
                       <td className={tdLuokka}>
                         {o ? (
-                          <button type="button" className="text-left hover:underline" title="Aloitustuomari" onClick={() => vaihdaTuomari(i)}>
+                          <button type="button" className="text-left hover:underline" title={tila === 'siirto' ? 'Vaihda paikkaa' : 'Aloitustuomari'} onClick={() => napauta(i)}>
                             {o.nimi}{p.tuomari ? ' (tuomari)' : ''}
                           </button>
-                        ) : <span className="text-[hsl(var(--muted-foreground))]">vapaa</span>}
+                        ) : tila === 'siirto' && valittu != null
+                          ? <button type="button" className="text-left text-[hsl(var(--muted-foreground))] hover:underline" onClick={() => napauta(i)}>vapaa: siirrä tähän</button>
+                          : <span className={valittu === i ? '' : 'text-[hsl(var(--muted-foreground))]'}>vapaa</span>}
                       </td>
                     </tr>
                   );
@@ -210,7 +222,10 @@ function TallennettuRyhmaTaulu({ paikat, kisa }) {
 
 export default function Aikataulu({ varasto, kisa, setKisa }) {
   const [esikatselu, setEsikatselu] = useState(null);
-  const [muokattu, setMuokattu] = useState(null); // tallennettu linja, jonka aloitustuomareita on muutettu
+  const [muokattu, setMuokattu] = useState(null); // tallennettu linja, jonka paikkoja tai aloitustuomareita on muutettu
+  const [tila, setTila] = useState('siirto'); // linjan napautus: siirto (vaihda paikkaa) tai tuomari
+  const [kaikilla, setKaikilla] = useState(true);
+  const [valittu, setValittu] = useState(null); // ensimmäinen napautettu rivi vaihdossa
   const [valinnat, setValinnat] = useState(() => lueValinnat(kisa.kilpailu));
   const [laskuVirhe, setLaskuVirhe] = useState('');
   const [ok, setOk] = useState('');
@@ -231,6 +246,7 @@ export default function Aikataulu({ varasto, kisa, setKisa }) {
   };
   const luo = () => {
     setOk('');
+    setValittu(null);
     try {
       setLaskuVirhe('');
       const uusi = laske(kisa, valinnat);
@@ -243,10 +259,16 @@ export default function Aikataulu({ varasto, kisa, setKisa }) {
       setLaskuVirhe(e.message);
     }
   };
-  const vaihdaTuomari = (i) => {
-    const vaihda = (lista) => lista.map((p, j) => (j === i ? { ...p, tuomari: !p.tuomari } : p));
-    if (esikatselu) setEsikatselu((e) => ({ ...e, paikat: vaihda(e.paikat) }));
-    else setMuokattu((m) => vaihda(m || kisa.aikataulu));
+  const muuta = (f) => {
+    setOk('');
+    if (esikatselu) setEsikatselu((e) => ({ ...e, paikat: f(e.paikat) }));
+    else setMuokattu((m) => f(m || kisa.aikataulu));
+  };
+  const napauta = (i) => {
+    if (tila === 'tuomari') return muuta((lista) => lista.map((p, j) => (j === i ? { ...p, tuomari: !p.tuomari } : p)));
+    if (valittu == null) return setValittu(i);
+    if (valittu !== i) muuta((lista) => vaihdaLinjanPaikat(lista, valittu, i, { kaikilla }));
+    return setValittu(null);
   };
   const tallenna = (paikatTallennettavaksi, uusiLaskenta = false) => aja(async () => {
     const paikat = await varasto.tallennaAikataulu(kisa.kilpailu.id, paikatTallennettavaksi);
@@ -261,6 +283,7 @@ export default function Aikataulu({ varasto, kisa, setKisa }) {
     }
     setEsikatselu(null);
     setMuokattu(null);
+    setValittu(null);
     setOk('Aikataulu tallennettu.');
   });
   const naytettava = esikatselu || tallennettu;
@@ -272,17 +295,17 @@ export default function Aikataulu({ varasto, kisa, setKisa }) {
         <Button variant="outline" asChild><a href={reitti('k', kisa.kilpailu.id, 'asetukset')}>Asetukset</a></Button>
         <Button variant="outline" onClick={luo}>{kisa.aikataulu.length ? 'Laske uudelleen' : 'Laske aikataulu'}</Button>
         {esikatselu ? <Button onClick={() => tallenna(esikatselu.paikat, true)} disabled={kiireinen}>Tallenna aikataulu</Button> : null}
-        {!esikatselu && muokattu ? <Button onClick={() => tallenna(muokattu)} disabled={kiireinen}>Tallenna aloitustuomarit</Button> : null}
+        {!esikatselu && muokattu ? <Button onClick={() => tallenna(muokattu)} disabled={kiireinen}>Tallenna muutokset</Button> : null}
       </>}>
       <Viesti tyyppi="virhe">{laskuVirhe || virhe}</Viesti>
       <Viesti tyyppi="ok">{ok}</Viesti>
       {!ryhmittain ? <CompakValinnat valinnat={valinnat} aseta={asetaValinnat} kisa={kisa} /> : null}
       {esikatselu ? <Viesti tyyppi="varoitus">Esikatselu: tallenna, jotta aikataulu näkyy yleisölle ja laitteille.</Viesti> : null}
-      {!esikatselu && muokattu ? <Viesti tyyppi="varoitus">Aloitustuomareita on muutettu: tallenna muutokset.</Viesti> : null}
+      {!esikatselu && muokattu ? <Viesti tyyppi="varoitus">Paikkoja tai aloitustuomareita on muutettu: tallenna muutokset. Laske uudelleen tekee linjan alusta, jolloin käsin tehdyt vaihdot katoavat.</Viesti> : null}
       {!naytettava ? <Viesti>Aikataulua ei ole vielä tehty.</Viesti>
         : naytettava.aikataulu ? <RyhmaTaulu aikataulu={naytettava.aikataulu} kisa={kisa} />
           : naytettava.malli === 'GROUPS' ? <TallennettuRyhmaTaulu paikat={naytettava.paikat} kisa={kisa} />
-            : <LinjaTaulu paikat={naytettava.paikat} kisa={kisa} vaihdaTuomari={vaihdaTuomari} />}
+            : <LinjaTaulu paikat={naytettava.paikat} kisa={kisa} napauta={napauta} valittu={valittu} tila={tila} setTila={(t) => { setTila(t); setValittu(null); }} kaikilla={kaikilla} setKaikilla={setKaikilla} />}
     </Sivu>
   );
 }

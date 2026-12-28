@@ -8,6 +8,7 @@ import { CloudOff, RefreshCw, Save } from 'lucide-react';
 import { Button } from '../../components/ui/button';
 import { luoTulosjono } from '../data/tulosjono.js';
 import { yhteistulos } from '../logiikka/tulokset.js';
+import { aikataulunJarjestys, linjanRadat } from '../logiikka/aikataulu.js';
 import { Merkki, Paneeli, Sivu, Viesti } from '../komponentit/Yhteiset.jsx';
 import { pieniKentta, thLuokka, tdLuokka } from '../komponentit/apu.js';
 import { cn } from '../../lib/utils';
@@ -24,11 +25,18 @@ export default function Tulossyotto({ varasto, kisa, setKisa, lataa }) {
   const [luonnokset, setLuonnokset] = useState({}); // solu → kirjoitettu teksti, jota ei vielä hyväksytty
   const [ryhma, setRyhma] = useState('');
   const [asema, setAsema] = useState('');
+  // Järjestys: null = oletus (valitun aseman rata tai ensimmäinen linjan rata), '' = ampujanumero, muuten radan numero:
+  // rivit radan aikataulun (kortin) järjestyksessä, myös käsin vaihdetut paikat.
+  const [valittuJarjestys, setJarjestys] = useState(null);
   const ajastin = useRef(null);
 
   const mukana = useMemo(() => kisa.osallistujat.filter((o) => !o.peruttu).sort((a, b) => (a.numero || 0) - (b.numero || 0)), [kisa.osallistujat]);
   const ryhmat = useMemo(() => [...new Set(mukana.map((o) => o.ryhma).filter(Boolean))].sort((a, b) => a - b), [mukana]);
-  const rivit = mukana.filter((o) => !ryhma || String(o.ryhma) === ryhma);
+  const radat = useMemo(() => linjanRadat(kisa.aikataulu), [kisa.aikataulu]);
+  const asemanRata = kisa.asemat.find((x) => String(x.nro) === asema)?.layoutNro;
+  const jarjestys = valittuJarjestys ?? (radat.includes(asemanRata) ? String(asemanRata) : radat.length ? String(radat[0]) : '');
+  const jarjestetyt = useMemo(() => (jarjestys ? aikataulunJarjestys(mukana, kisa.aikataulu, Number(jarjestys)) : mukana), [mukana, kisa.aikataulu, jarjestys]);
+  const rivit = jarjestetyt.filter((o) => !ryhma || String(o.ryhma) === ryhma);
   const sarakkeet = kisa.asemat.filter((a) => !asema || String(a.nro) === asema);
   const layoutNimi = new Map(kisa.layoutit.map((l) => [l.nro, l.nimi]));
   const jonossa = useMemo(() => new Map(odottavat.map((m) => [`${m.osallistujaId}:${m.asemaNro}`, m])), [odottavat]);
@@ -163,10 +171,18 @@ export default function Tulossyotto({ varasto, kisa, setKisa, lataa }) {
             </select>
           </label>
           <label className="flex items-center gap-2">Asema
-            <select className={pieniKentta} value={asema} onChange={(e) => setAsema(e.target.value)}>
+            <select className={pieniKentta} value={asema} onChange={(e) => { setAsema(e.target.value); setJarjestys(null); }}>
               <option value="">Kaikki</option>{kisa.asemat.map((a) => <option key={a.nro} value={a.nro}>{a.nro} ({layoutNimi.get(a.layoutNro)})</option>)}
             </select>
           </label>
+          {radat.length ? (
+            <label className="flex items-center gap-2">Järjestys
+              <select className={pieniKentta} value={jarjestys} onChange={(e) => setJarjestys(e.target.value)}>
+                <option value="">Ampujanumero</option>
+                {radat.map((l) => <option key={l} value={l}>Aikataulu: {layoutNimi.get(l) || `Rata ${l}`}</option>)}
+              </select>
+            </label>
+          ) : null}
         </div>
         <div className="overflow-x-auto">
           <table className="text-sm">
