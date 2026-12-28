@@ -45,8 +45,8 @@ test('ampujarekisteri: tallennus linkittää nimen ja seuran mukaan, haku näytt
   ], [22, 24, 10]);
   const k2 = await kisa('Kesäkisa', '2026-06-01', [
     { numero: 1, nimi: 'Aki Aalto', sarja: 'Y', seura: 'Haapajärven Ampumaseura' },
-    { numero: 2, nimi: 'Uusi Ulla', sarja: 'Y', seura: 'OSUMA' },
-    { numero: 3, nimi: 'Böök Bea', sarja: 'Y', seura: 'OSUMA' },
+    { numero: 2, nimi: 'Uusi Ulla', sarja: 'N', seura: 'OSUMA' },
+    { numero: 3, nimi: 'Böök Bea', sarja: 'N', seura: 'OSUMA' },
     { numero: 4, nimi: 'äijä  MÄKI', sarja: 'Y', seura: 'OSUMA' }
   ], [25, 20, 23, 11]);
   // Ääkköset ja sanajärjestys: yhden kisan ajon SQL-esisuodatin löytää saman nimen kuin nimiAvain.
@@ -76,6 +76,8 @@ test('ampujarekisteri: tallennus linkittää nimen ja seuran mukaan, haku näytt
   assert.equal(ulla.length, 1);
   assert.equal(ulla[0].sportti_id, null);
   assert.deepEqual(ulla[0].tulokset.map((t) => t.paatelty), ['REKISTERI', 'REKISTERI']);
+  // Sarja Y = kaikki ampujat (Akin 1/4 yllä), muut sarjat omina: Ulla 2/2 N-sarjassa.
+  assert.deepEqual(ulla[0].tulokset.map((t) => [t.kilpailu, t.sarja, t.sija, t.sarjassa]), [['Kesäkisa', 'N', 2, 2], ['Kevätkisa', 'Y', 1, 3]]);
 
   // Ullan Sportti-ID löytyy: toinenkin kisa siirtyy ID:lliseen henkilöön, ID:tön henkilö poistuu.
   const ulla1 = k1.osallistujat.find((o) => o.numero === 2);

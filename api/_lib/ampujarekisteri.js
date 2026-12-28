@@ -2,11 +2,12 @@
 // Ampujarekisteri: jokainen kisan osallistuja linkitetään henkilöön (henkilo), myös ilman Sportti-ID:tä, jotta saman
 // ampujan tulokset löytyvät kisojen yli (hallinnan Ampujat-sivu, toiminto ampujahaku). Migraatio 009.
 //
-// Säännöt osallistujalle, jolla ei ole Sportti-ID:tä (linkki Sportti-ID:llä tai käsin pysyy aina ennallaan):
+// Säännöt osallistujalle, jolla ei ole Sportti-ID:tä (nimen sanajärjestys ohitetaan aina) (linkki Sportti-ID:llä tai käsin pysyy aina ennallaan):
 //   1. NIMI_SEURA: sama nimi (sanajärjestys ohitetaan) ja seura (lyhenne = seuran nimi) kuin täsmälleen yhdellä
 //      ID:llisellä henkilöllä.
 //   2. NIMI: nimi ja seura eivät täsmää kehenkään, mutta nimellä on täsmälleen yksi ID:llinen henkilö (seura vaihtunut).
 //   3. REKISTERI: muuten ID:tön henkilö nimen ja seuran mukaan (avain "nimi|seura"); saman nimen ja seuran rivit yhdistyvät.
+//      Rivi ilman seuraa liittyy saman nimen ainoaan seuralliseen ID:ttömään henkilöön (useampi: oma seuraton henkilö).
 //   Kaksi ID:llistä samannimistä samassa seurassa (tai eri seuroissa, kun seura ei ratkaise): ei linkkiä (epäselvä).
 // Päätelty linkki merkitään osallistuja.henkilo_paatelty-sarakkeeseen. Päätelty Sportti-ID ei mene kisan tietoihin
 // (kisaMalli.js) eikä Kitiin: vain Sportti-ID:llä tai käsin tehty linkki on varma.
@@ -68,6 +69,20 @@ export function paatteleHenkilot({ henkilot, osallistujat, seurat = [], paatelta
     lisaa(nimiSeuralla, `${nimi}|${seuraAvain(o.seura)}`, String(o.henkilo_id));
   }
 
+  // Seuralliset ID:ttömät avaimet nimittäin (rekisterin henkilöt ja osallistujat): seuraton rivi liittyy nimen ainoaan.
+  const seurallisetNimella = new Map();
+  const lisaaSeurallinen = (avain, tieto) => {
+    const [nimi, seura] = avain.split('|');
+    if (!nimi || !seura) return;
+    if (!seurallisetNimella.has(nimi)) seurallisetNimella.set(nimi, new Map());
+    if (!seurallisetNimella.get(nimi).has(avain)) seurallisetNimella.get(nimi).set(avain, tieto);
+  };
+  for (const h of henkilot) if (!h.sportti_id && h.avain) lisaaSeurallinen(h.avain, { nimi: siisti(h.nimi), seura: siisti(h.seura) || null });
+  for (const o of osallistujat) {
+    if (o.testi || !onAmpuja(o.nimi) || (o.henkilo_id && !o.henkilo_paatelty)) continue;
+    lisaaSeurallinen(`${nimiAvain(o.nimi)}|${seuraAvain(o.seura)}`, { nimi: siisti(o.nimi), seura: siisti(o.seura) || null });
+  }
+
   const tilasto = { osallistujia: 0, varmat: 0, NIMI_SEURA: 0, NIMI: 0, REKISTERI: 0, epaselvat: 0 };
   const linkit = [];
   const uudet = new Map();
@@ -88,8 +103,10 @@ export function paatteleHenkilot({ henkilot, osallistujat, seurat = [], paatelta
     else if (!samat && nimiset?.size === 1) linkki = { henkilo_id: [...nimiset][0], henkilo_paatelty: 'NIMI' };
     else if (samat || nimiset) linkki = { henkilo_id: null, henkilo_paatelty: null };
     else {
-      const avain = `${nimi}|${seura}`;
-      if (!uudet.has(avain)) uudet.set(avain, { nimi: siisti(o.nimi), seura: siisti(o.seura) || null });
+      // Seuraton rivi (seura puuttuu kisan tiedoista) liittyy saman nimen ainoaan seuralliseen ID:ttömään henkilöön.
+      const seuralliset = seura ? null : seurallisetNimella.get(nimi);
+      const avain = seuralliset?.size === 1 ? [...seuralliset.keys()][0] : `${nimi}|${seura}`;
+      if (!uudet.has(avain)) uudet.set(avain, seuralliset?.size === 1 ? seuralliset.get(avain) : { nimi: siisti(o.nimi), seura: siisti(o.seura) || null });
       linkki = { henkilo_id: null, henkilo_paatelty: 'REKISTERI', avain };
     }
     tilasto[linkki.henkilo_paatelty || 'epaselvat'] += 1;

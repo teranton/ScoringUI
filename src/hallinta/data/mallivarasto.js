@@ -174,7 +174,9 @@ export function luoMallivarasto({ tallennus = selainTallennus(), viive = 0, nyt 
           const nimi = String(o.nimi || '').toLowerCase();
           if (h.sporttiId ? String(o.sporttiId || '') !== h.sporttiId : !h.sanat.every((s) => nimi.includes(s))) continue;
           const tulos = summa(o);
-          const sarja = mukana.filter((x) => x.sarja === o.sarja);
+          // Sarja Y = kaikki ampujat (Tulokset Y), kuten api/_lib/ampujahaku.js.
+          const onY = (x) => String(x.sarja || '').trim().toUpperCase() === 'Y';
+          const sarja = onY(o) ? mukana : mukana.filter((x) => !onY(x) && x.sarja === o.sarja);
           const ok = mukana.includes(o);
           rivit.push({ id: o.id, henkilo_id: o.sporttiId || null, sportti_id: o.sporttiId || null, henkilo_nimi: o.nimi, nimi: o.nimi,
             sarja: o.sarja, seura: o.seura, tila: o.peruttu ? 'PERUTTU' : 'MUKANA', tulostila: o.tulostila || null, tulos,
