@@ -86,6 +86,9 @@ test('tulokset: yhteinen sarja, sarjat, High Gun, joukkueet palkintolistaan', ()
   assert.deepEqual(osiot[2].rivit.map((r) => [r.sija, r.nimi]), [[1, 'B']]);
   assert.deepEqual(osiot[3].rivit.map((r) => r.nimi), ['A', 'B', 'C']);
   assert.deepEqual(osiot[0].rivit[0].jasenet, ['A', 'B', 'C']);
+  // Tulosluetteloon layoutien summat ja numero.
+  assert.deepEqual(d.tulokset.sarjat[0].ampujat[0].radat, { 1: 25 });
+  assert.equal(d.tulokset.sarjat[0].ampujat[0].nro, 1);
 });
 
 test('tulokset: tulostilallinen pois ilman aukkoa sijoissa, High Gun yli 3 paikkaa', () => {

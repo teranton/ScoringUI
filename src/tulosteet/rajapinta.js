@@ -73,35 +73,54 @@ function sijat(rivit) {
   return new Map(rivit.map((r) => [r, 1 + rivit.filter((m) => m !== r && parempi(m, r)).length]));
 }
 
-const yksilo = (r, sija) => ({ sija, nimi: r.nimi, seura: r.seura, tulos: r.tulos, ratko1: r.ratko1Arvo ?? '', ratko2: r.ratko2Arvo ?? '' });
+// Rivin radat (layoutien summat tulosluetteloon): { [layoutin nro]: summa }, vain radat, joilla on tulos.
+const radoittain = (r, sarakkeet, layoutAsemalle) => {
+  const summat = {};
+  sarakkeet.forEach((nro, i) => {
+    const arvo = r.asemat?.[i];
+    if (arvo == null) return;
+    const l = layoutAsemalle.get(Number(nro)) ?? Number(nro);
+    summat[l] = (summat[l] || 0) + arvo;
+  });
+  return summat;
+};
+const yksilo = (r, sija, radat = {}) => ({
+  sija, nro: r.numero, nimi: r.nimi, sarja: r.sarja, seura: r.seura, tulos: r.tulos, ratko1: r.ratko1Arvo ?? '', ratko2: r.ratko2Arvo ?? '', radat
+});
 
 export function tulostenSarjat(malli) {
   const asetukset = malli?.kilpailu?.asetukset || {};
-  const { henkilot, joukkueet } = laskeTulokset(malli || {});
+  const { henkilot, joukkueet, sarakkeet } = laskeTulokset(malli || {});
+  const layoutAsemalle = new Map((malli?.asemat || []).filter((a) => a.layout_nro != null).map((a) => [Number(a.nro), Number(a.layout_nro)]));
+  const radatRivilla = new Map(henkilot.map((r) => [r, radoittain(r, sarakkeet || [], layoutAsemalle)]));
+  const yksilo_ = (r, sija) => yksilo(r, sija, radatRivilla.get(r));
   const mukana = henkilot.filter((r) => !r.tulostila);
   const sarjanimet = [...new Set(mukana.map((r) => r.sarja))];
   const yhteinen = yhteinenSarja(asetukset.OPEN_SARJA, sarjanimet);
   const sarjat = [];
   const kokonaisSija = sijat(mukana);
-  if (yhteinen && mukana.length) sarjat.push({ nimi: yhteinen, ampujat: mukana.map((r) => yksilo(r, kokonaisSija.get(r))) });
+  if (yhteinen && mukana.length) sarjat.push({ nimi: yhteinen, ampujat: mukana.map((r) => yksilo_(r, kokonaisSija.get(r))) });
   // Sarjaton ampuja on Y (PrizeModule), paitsi luokkakilpailussa; yhteisen sarjan rinnalla erillistä Y:tä ei palkita.
   const sarjanNimi = (r) => r.sarja || (yhteinen ? 'Y' : '');
   for (const nimi of [...new Set(mukana.map(sarjanNimi))].filter(Boolean)) {
     if (yhteinen && nimi.toUpperCase() === 'Y') continue;
     const rivit = mukana.filter((r) => sarjanNimi(r) === nimi);
     const sarjaSija = sijat(rivit);
-    sarjat.push({ nimi, ampujat: rivit.map((r) => yksilo(r, sarjaSija.get(r))) });
+    sarjat.push({ nimi, ampujat: rivit.map((r) => yksilo_(r, sarjaSija.get(r))) });
   }
   const paikat = luku(asetukset.HIGH_GUN) || 0;
-  const highGun = paikat > 0 ? mukana.filter((r) => kokonaisSija.get(r) <= paikat).map((r) => yksilo(r, kokonaisSija.get(r))) : [];
+  const highGun = paikat > 0 ? mukana.filter((r) => kokonaisSija.get(r) <= paikat).map((r) => yksilo_(r, kokonaisSija.get(r))) : [];
   const joukkueSarjat = new Map();
   for (const j of joukkueet) {
     const sarja = j.sarja || 'Y';
     if (!joukkueSarjat.has(sarja)) joukkueSarjat.set(sarja, []);
     joukkueSarjat.get(sarja).push({ sija: j.sija, nimi: j.nimi, tulos: j.tulos, jasenet: j.jasenet.map((r) => r.nimi) });
   }
+  // Tulosluetteloon myös ampujat, joilla on tulostila (DNF, DSQ …): ilman sijaa, tila näkyy tuloksen paikalla.
+  const tulostilat = henkilot.filter((r) => r.tulostila).map((r) => ({ ...yksilo_(r, ''), tulostila: r.tulostila }));
   return {
     sarjat,
+    tulostilat,
     joukkueet: [...joukkueSarjat.entries()].map(([sarja, lista_]) => ({ sarja, joukkueet: lista_.filter((j) => j.tulos > 0) })),
     highGun
   };

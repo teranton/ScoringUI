@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   ampujaKorttiSivut, compakKiekkoMerkit, compakKortit, kierraAmpujat, kisanPaivat, muodostaRyhmat, numerolaput,
   lyhytPaivavali, numerolapunLogot, numerolapunOtsikko, ohjelmanKiekot, oletusKortti, onRyhmittain, palkintolista, parsiNumerot, radanAsemat, radanKiekot, ruutujaAsemalla,
-  ryhmaKorttiTyot, ryhmienKierrokset
+  ryhmaKorttiTyot, ryhmienKierrokset, aikataulunTuloste, tulosLuettelo
 } from './malli.js';
 import { demoData, DEMO_NIMET } from './demo.js';
 import { lataaTulosteData, sovitaRajapinnasta } from './lataus.js';
@@ -197,7 +197,7 @@ test('lataaTulosteData: demo ilman kisaa, rajapinta kisalle', async () => {
   assert.deepEqual(d.radat, []);
   await assert.rejects(lataaTulosteData({ kisa: 'x' }, { fetchFn: async () => ({ ok: false, status: 404 }) }), /404/);
   await assert.rejects(lataaTulosteData({ kisa: 'x' }, { fetchFn: async () => ({ ok: false, status: 401 }) }), /Kirjaudu/);
-  assert.deepEqual(sovitaRajapinnasta(null).tulokset, { sarjat: [], joukkueet: [], highGun: [] });
+  assert.deepEqual(sovitaRajapinnasta(null).tulokset, { sarjat: [], joukkueet: [], highGun: [], tulostilat: [] });
 });
 
 test('numerolapun otsikko ja logot kuten mallilapussa', () => {
@@ -209,4 +209,36 @@ test('numerolapun otsikko ja logot kuten mallilapussa', () => {
   assert.deepEqual(numerolapunLogot(['a', 'b', 'c']), { vasen: 'a', oikea: null, ala: ['b', 'c'] });
   assert.deepEqual(numerolapunLogot(['a', 'b', 'c', 'd', 'e']), { vasen: 'a', oikea: 'b', ala: ['c', 'd', 'e'] });
   assert.deepEqual(numerolapunLogot(null), { vasen: null, oikea: null, ala: [] });
+});
+
+test('aikataulunTuloste: Compak-linja päivittäin, ryhmäaikataulu ja ryhmien ampujat', () => {
+  const osallistujat = [
+    { nro: 1, nimi: 'A', sarja: 'Y', seura: 'S1', ryhma: 1 }, { nro: 2, nimi: 'B', sarja: 'N', seura: 'S2', ryhma: 1 },
+    { nro: 3, nimi: 'C', sarja: 'Y', seura: 'S1', ryhma: 2, peruttu: true }
+  ];
+  const radat = [{ nro: 1, nimi: 'Rata 1', paiva: '2027-05-15' }, { nro: 2, nimi: 'Rata 2', paiva: '2027-05-16' }];
+  const linja = aikataulunTuloste({ radat, osallistujat, ryhmaAikataulu: [], aikataulu: {
+    1: [{ aika: '9.00', nro: 1, nimi: 'A' }, { tauko: true, aika: '9.30', teksti: 'TAUKO' }, { aika: '9.40', nro: 3, nimi: 'C' }],
+    2: [{ aika: '9.00', nro: 2, nimi: 'B' }]
+  } });
+  assert.equal(linja.tyyppi, 'linja');
+  assert.deepEqual(linja.paivat.map((p) => [p.paiva, p.radat.map((r) => r.nimi)]), [['2027-05-15', ['Rata 1']], ['2027-05-16', ['Rata 2']]]);
+  assert.deepEqual(linja.paivat[0].radat[0].rivit, [{ aika: '9.00', nro: 1, nimi: 'A', sarja: 'Y', seura: 'S1' }, { tauko: true, aika: '9.30', teksti: 'TAUKO' }]);
+  const ryhmat = aikataulunTuloste({ radat, osallistujat, aikataulu: {}, ryhmaAikataulu: [
+    { ryhma: 1, rata: 1, paiva: '2027-05-15', aika: '10.00', asema: 1 }, { ryhma: 2, rata: 1, paiva: '2027-05-15', aika: '9.00', asema: 3 }
+  ] });
+  assert.equal(ryhmat.tyyppi, 'ryhmat');
+  assert.deepEqual(ryhmat.paivat[0].ajat, [{ aika: '9.00', solut: { 1: 'Ryhmä 2 · asema 3' } }, { aika: '10.00', solut: { 1: 'Ryhmä 1' } }]);
+  assert.deepEqual(ryhmat.ryhmat.map((r) => [r.ryhma, r.ampujat.map((a) => a.nimi)]), [[1, ['A', 'B']]]);
+  assert.equal(aikataulunTuloste({ radat, osallistujat, aikataulu: {}, ryhmaAikataulu: [] }), null);
+});
+
+test('tulosLuettelo: yhteinen sarja ensin, sitten sarjat, joukkueet ja tulostilat', () => {
+  const r = (nimi) => ({ sija: 1, nimi, tulos: 90 });
+  const osiot = tulosLuettelo({
+    sarjat: [{ nimi: 'N', ampujat: [r('B')] }, { nimi: 'Y', ampujat: [r('A'), r('B')] }, { nimi: 'Y56', ampujat: [r('A')] }, { nimi: 'Y20', ampujat: [] }],
+    joukkueet: [{ sarja: 'Y', joukkueet: [{ sija: 1, nimi: 'J', tulos: 270, jasenet: [] }] }],
+    tulostilat: [{ nimi: 'C', tulostila: 'DNF' }]
+  });
+  assert.deepEqual(osiot.map((o) => [o.otsikko, o.tyyppi]), [['Y', 'yksilo'], ['Y56', 'yksilo'], ['N', 'yksilo'], ['Y joukkue', 'joukkue'], ['Ei tulosta', 'tila']]);
 });

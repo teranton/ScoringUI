@@ -346,3 +346,89 @@ export function oletusKortti(tyyppi, radat = [], { ryhmittain = false } = {}) {
 // Ammuttiinko kisa ryhmittäin: ryhmäaikataulu on, radan ampujajonoja ei.
 export const onRyhmittain = (data) => (data?.ryhmaAikataulu || []).length > 0
   && !Object.values(data?.aikataulu || {}).some((jono) => (jono || []).some((r) => r && !r.tauko));
+
+// --- Aikataulu ja tulosluettelo (ilmoitustaululle) ---
+
+const aikaMinuutteina = (aika) => {
+  const m = teksti(aika).match(/^(\d{1,2})[:.](\d{2})/);
+  return m ? Number(m[1]) * 60 + Number(m[2]) : Infinity;
+};
+
+/**
+ * Aikataulu tulostettavaksi. Compak (radan jonot): { tyyppi: 'linja', paivat: [{ paiva, radat: [{ nro, nimi, rivit }] }] },
+ * rivi { aika, nro, nimi, sarja, seura } tai { tauko, aika, teksti }; perutut jäävät pois kuten korteilta.
+ * Ryhmäaikataulu: { tyyppi: 'ryhmat', paivat: [{ paiva, radat, ajat: [{ aika, solut: { [rata]: 'Ryhmä 1 · asema 2' } }] }],
+ * ryhmat: [{ ryhma, ampujat }] }. Ei aikataulua: null.
+ */
+export function aikataulunTuloste(data) {
+  const radat = data?.radat || [];
+  const osallistujat = (data?.osallistujat || []).filter((o) => !o.peruttu);
+  const nrolla = new Map(osallistujat.filter((o) => o.nro != null).map((o) => [String(o.nro), o]));
+  const paivaRadalle = new Map(radat.map((r) => [Number(r.nro), teksti(r.paiva)]));
+  const nimiRadalle = new Map(radat.map((r) => [Number(r.nro), teksti(r.nimi) || `Rata ${r.nro}`]));
+  const paivittain = (avaimet) => [...new Set(avaimet)].sort((a, b) => a.localeCompare(b));
+
+  if (!onRyhmittain(data) && Object.values(data?.aikataulu || {}).some((jono) => (jono || []).length)) {
+    const linjat = Object.entries(data.aikataulu).map(([nro, jono]) => ({
+      nro: Number(nro),
+      nimi: nimiRadalle.get(Number(nro)) || `Rata ${nro}`,
+      paiva: paivaRadalle.get(Number(nro)) || '',
+      rivit: (jono || []).filter((r) => r && !r.peruttu && (r.tauko || !nrolla.size || r.nro == null || nrolla.has(String(r.nro))))
+        .map((r) => {
+          if (r.tauko) return { tauko: true, aika: teksti(r.aika), teksti: teksti(r.teksti) || 'TAUKO' };
+          const o = r.nro != null ? nrolla.get(String(r.nro)) : null;
+          return { aika: teksti(r.aika), nro: r.nro ?? '', nimi: teksti(r.nimi) || teksti(o?.nimi), sarja: teksti(o?.sarja), seura: teksti(o?.seura) };
+        })
+    })).filter((l) => l.rivit.length).sort((a, b) => a.nro - b.nro);
+    if (!linjat.length) return null;
+    return {
+      tyyppi: 'linja',
+      paivat: paivittain(linjat.map((l) => l.paiva)).map((paiva) => ({ paiva, radat: linjat.filter((l) => l.paiva === paiva) }))
+    };
+  }
+
+  const vuorot = data?.ryhmaAikataulu || [];
+  if (!vuorot.length) return null;
+  const paivat = paivittain(vuorot.map((v) => teksti(v.paiva))).map((paiva) => {
+    const omat = vuorot.filter((v) => teksti(v.paiva) === paiva);
+    const radatPaivalla = [...new Set(omat.map((v) => Number(v.rata)))].sort((a, b) => a - b)
+      .map((nro) => ({ nro, nimi: nimiRadalle.get(nro) || `Layout ${nro}` }));
+    const ajat = [...new Set(omat.map((v) => teksti(v.aika)))].sort((a, b) => aikaMinuutteina(a) - aikaMinuutteina(b))
+      .map((aika) => {
+        const solut = {};
+        for (const v of omat.filter((x) => teksti(x.aika) === aika)) {
+          const ryhma = `Ryhmä ${v.ryhma}${Number(v.asema) > 1 ? ` · asema ${v.asema}` : ''}`;
+          solut[v.rata] = solut[v.rata] ? `${solut[v.rata]}, ${ryhma}` : ryhma;
+        }
+        return { aika, solut };
+      });
+    return { paiva, radat: radatPaivalla, ajat };
+  });
+  const ryhmaNumerot = [...new Set(osallistujat.map((o) => Number(o.ryhma)).filter((n) => Number.isFinite(n) && n > 0))].sort((a, b) => a - b);
+  const ryhmat = ryhmaNumerot.map((ryhma) => ({
+    ryhma,
+    ampujat: osallistujat.filter((o) => Number(o.ryhma) === ryhma).sort((a, b) => (a.nro ?? Infinity) - (b.nro ?? Infinity))
+      .map((o) => ({ nro: o.nro ?? '', nimi: o.nimi, sarja: teksti(o.sarja), seura: teksti(o.seura) }))
+  }));
+  return { tyyppi: 'ryhmat', paivat, ryhmat };
+}
+
+/**
+ * Tulosluettelo: yhteinen sarja (Y / Y (OPEN)) ensin, sitten sarjat palkintojaon järjestyksessä, joukkueet ja lopuksi
+ * ampujat, joilla on tulostila (DNF, DSQ …). [{ otsikko, tyyppi: 'yksilo' | 'joukkue' | 'tila', yhteinen, rivit }].
+ * Radat ovat layoutien summat (data.radat), tyhjä, jos tuloksissa ei ole ratakohtaisia summia (demo).
+ */
+export function tulosLuettelo(tulokset) {
+  const osiot = [];
+  const sarjat = jarjestaSarjoittain(tulokset?.sarjat || [], SARJAJARJESTYS, (s) => s.nimi);
+  const yhteiset = sarjat.filter((s) => onYhteinenSarja(s.nimi));
+  for (const s of [...yhteiset, ...sarjat.filter((x) => !yhteiset.includes(x))]) {
+    if (!(s.ampujat || []).length) continue;
+    osiot.push({ otsikko: teksti(s.nimi), tyyppi: 'yksilo', yhteinen: onYhteinenSarja(s.nimi), rivit: s.ampujat });
+  }
+  for (const j of jarjestaSarjoittain(tulokset?.joukkueet || [], JOUKKUEJARJESTYS, (x) => x.sarja)) {
+    if ((j.joukkueet || []).length) osiot.push({ otsikko: `${teksti(j.sarja)} joukkue`, tyyppi: 'joukkue', rivit: j.joukkueet });
+  }
+  if ((tulokset?.tulostilat || []).length) osiot.push({ otsikko: 'Ei tulosta', tyyppi: 'tila', yhteinen: true, rivit: tulokset.tulostilat });
+  return osiot;
+}
