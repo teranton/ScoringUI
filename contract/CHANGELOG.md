@@ -4,8 +4,22 @@
 
 - `KISANSPEKSIT` in four levels (ScoringLib PR 49): 1 Perusasetukset, 2 Kisan aikana, 3 Lisäasetukset, 4 Järjestelmä, each
   with a band row and its own colours; levels 3 and 4 are collapsed row groups. Some keys moved section (`MOBIILI_TULOKSET`
-  to Kisan aikana, `ALOITUS_AIKA` to Kisainfo, `RATAn_NIMI` and `RATAn_OHJELMA` to the level-3 section Radat ja ohjelmat, `POISTETUT_KIEKOT`, `MOBIILI_NOLLATTU`, `AIKATAULU_MALLI`, `ALKUPAIVA`
+  to Kisan aikana, `ALOITUS_AIKA` to Kisainfo (level 1, with the Info page keys), `RATAn_NIMI` and `RATAn_OHJELMA` to the level-3 section Radat ja ohjelmat, `POISTETUT_KIEKOT`, `MOBIILI_NOLLATTU`, `AIKATAULU_MALLI`, `ALKUPAIVA`
   to Järjestelmä). No key, value or tab changes: keys are read by name and collapsed rows are served, so no UI change.
+
+- `ILMOITTAUTUMISTAPA` takes a third value `PAIKAN PÄÄLLÄ`: sign-up at the range before the competition. The Info page
+  says so (with `ALOITUS_AIKA` when set) and shows no sign-up button or `ILMOITTAUTUMISLINKKI`. Additive.
+
+- `ILMOITTAUTUMINEN_PAATTYY` is now capped at the competition start (first day at `ALOITUS_AIKA`, 10:00 without it)
+  instead of always 10:00 on the first day, so an evening competition's form stays open until its start. The UI now reads
+  `ALOITUS_AIKA` for this too.
+
+- Competition info: new optional `KISANSPEKSIT` section Kisainfo with the keys `KUVAUS`, `LAJI`, `KISAPAIKKA`,
+  `YHTEYSTIETO`, `ILMOITTAUTUMISLINKKI`, shown on ScoringUI's new Info tab (the default page of an upcoming
+  competition; it replaces the Materiaalit tab and lists the `OHJE:` rows). The UI now also shows
+  `KILPAILUTYYPPI`, `OSALLISTUMISMAKSU`, `ALOITUS_AIKA` and `Järjestävät seurat:` there. New optional registry columns
+  J (discipline) and K (organiser); the API reads A:K. Discipline values add `TRAP`, `SKEET` (shot on the Compak structure,
+  `KILPAILUTYYPPI` stays `COMPAK`) and `MUU` (no discipline shown). Additive: sheets and registry rows without them show what they have.
 
 - New `KISANSPEKSIT` key `POISTETUT_KIEKOT` (section "Mobiilikirjaus ja tuloskortit"): targets removed from every card
   (`<result column>/<target>`, comma separated), written by ScoringLib's 📱 Mobiilikirjaus › Poista kiekko kaikilta.

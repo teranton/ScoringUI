@@ -12,7 +12,7 @@ test('parsiKilpailurekisteri ohittaa otsikkorivin ja muuntaa ISO-päivät suomal
   const kisat = parsiKilpailurekisteri([
     ['ID', 'Nimi', 'Alku', 'Loppu', 'SheetId', 'Joukkue', 'Piilotettu'],
     ['k1', 'Kevätkisa', '2026-04-05', '2026-04-05', 'sheet-1', 'true', ''],
-    ['k2', 'SM 2026', '2026-06-06', '2026-06-07', 'sheet-2', '', '1', '', ' Oulainen '],
+    ['k2', 'SM 2026', '2026-06-06', '2026-06-07', 'sheet-2', '', '1', '', ' Oulainen ', 'ESP', ' OulA '],
     ['', '', '', '', '', '', '']
   ]);
 
@@ -27,7 +27,9 @@ test('parsiKilpailurekisteri ohittaa otsikkorivin ja muuntaa ISO-päivät suomal
       piilotettu: true,
       onkoRanking: false,
       onkoTesti: false,
-      paikka: 'Oulainen'
+      paikka: 'Oulainen',
+      laji: 'ESP',
+      jarjestaja: 'OulA'
     },
     {
       id: 'k1',
@@ -39,7 +41,9 @@ test('parsiKilpailurekisteri ohittaa otsikkorivin ja muuntaa ISO-päivät suomal
       piilotettu: false,
       onkoRanking: false,
       onkoTesti: false,
-      paikka: ''
+      paikka: '',
+      laji: '',
+      jarjestaja: ''
     }
   ]);
 });

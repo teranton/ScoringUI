@@ -31,7 +31,7 @@ Layout version: 1 (first pass, written from the UI code on 2026-10-07).
 | `MOBIILI Layout N`, `MOBIILI_RYHMAT` | Squad phone (`api/kirjaus.js`, writer account) | `HenkiloTulokset.jsx`, `utils/mobiiliKiekot.js` through `api/kisa.js`, only the public columns (see "Targets in the results") |
 | `RANKING_vvvv` (season ranking sheet, e.g. `RANKING_2026`) | Sheet formulas from the ranking sheet's `TULOKSET` / `KISAT` tabs | `RankingTulokset.jsx`, `utils/rankingTulokset.js` |
 | `KISAT` (season ranking sheet) | Tero | `RankingTulokset.jsx`, `utils/rankingTulokset.js` (competition names) |
-| Competition registry sheet (fixed id in `api/_lib/sheetAllowlist.js`) | Tero | `App.jsx` through `api/rekisteri.js`, `api/_lib/sheetAllowlist.js` (column E: the API only serves sheets listed here; columns C/D set how long `api/kisa.js` caches a competition; column I is the place for the weather forecast, `api/saa.js`) |
+| Competition registry sheet (fixed id in `api/_lib/sheetAllowlist.js`) | Tero | `App.jsx` through `api/rekisteri.js`, `api/_lib/sheetAllowlist.js` (column E: the API only serves sheets listed here; columns C/D set how long `api/kisa.js` caches a competition; column I is the place for the weather forecast, `api/saa.js`; columns I, J and K are shown on the Info page) |
 
 Tab names are matched case-insensitively, ignoring leading and trailing spaces (`api/_lib/sheetsData.js`). `Timetable` is not requested or served (the API only serves `Aikataulu*`).
 
@@ -85,6 +85,10 @@ so column order can change but header names must not.
 - Competition registry: A id, B name, C start date, D end date, E sheet id (a bare id: the UI passes it to the API unchanged and the API allowlist only accepts ids), F team competition flag,
   G hidden flag (flags: `1`/`true`/`yes`/`on`/`x` = yes, `0`/`false`/`no`/`off` = no), H type (`RANKING` = season ranking,
   `TESTI` = permanent test competition, any other value is ignored),
+  J discipline (optional: `COMPAK`, `SPORTING`, `FITASC`, `ESP`, `TRAP`, `SKEET`, or `MUU` = not shown; ScoringLib writes the new
+  competition form's type, so a Trap competition has `TRAP` here while its `KILPAILUTYYPPI` is `COMPAK`; shown
+  as Laji on the Info page; any other text is shown as it is), K organiser (optional, shown as Järjestäjä on the Info page when
+  the sheet has no `Järjestävät seurat:`). ScoringLib fills J and K for a new competition. The API reads A:K.
   I place (optional): a place name in Finland (`Oulainen`, looked up by the Finnish Meteorological Institute) or
   coordinates with decimals (`64.27, 24.81` or `64,27 24,81`). With a place, upcoming and running competitions show a
   weather forecast from the Finnish Meteorological Institute for one day (the start day of an upcoming competition, the next competition day of a
@@ -120,6 +124,29 @@ runs until `FINISHED`. The API caches it by C and D like a competition (without 
   holds `1` when that result counts in the total.
 - Category filters combine the `Sarja` values: Seniorit = `Y56`, `Y66`, `Y73`; Juniorit = `Y17`, `Y20`;
   Naiset = `N`; Open = everyone. Places inside a filter follow the sheet's order.
+
+## Competition info (Info page)
+
+The competition view's Info tab (`src/KisaInfo.jsx`, `src/utils/kisaInfo.js`) is the page an upcoming competition opens on
+(it is the last tab, where Materiaalit was); running and finished competitions open on results. It shows only
+what is filled. All Kisainfo keys are optional, read like the other keys (Avain column, the cell right of the key):
+
+| Shown as | Key | Value | Fallback |
+|---|---|---|---|
+| Kuvaus | `KUVAUS` | free text, line breaks kept (up to 2000 characters) | none |
+| Laji | `LAJI` | `TRAP`, `SKEET`, `MUU` (no discipline shown) or any text; for a discipline shot on the Compak structure, whose `KILPAILUTYYPPI` is `COMPAK` | registry J, then `KILPAILUTYYPPI` (`COMPAK`, `SPORTING`, `FITASC`, `ESP`, shown as Compak Sporting, Sporting, FITASC Sporting, English Sporting) |
+| Paikka (with a Google Maps search link) | `KISAPAIKKA` | address or place name | registry I unless it is coordinates |
+| Järjestäjä | `Järjestävät seurat:` (Tuomarointi ja korostukset) | club names | registry K |
+| Yhteystiedot | `YHTEYSTIETO` | free text; email addresses and phone numbers (`+358…` or `0…`, 7+ digits) become links | none |
+| Ilmoittaudu (button, for `SUOMISPORT`) | `ILMOITTAUTUMISLINKKI` | `https` link to the sign-up (Suomisport event) | the first `OHJE:` row linking to suomisport.fi |
+| Osallistumismaksu | `OSALLISTUMISMAKSU` | a number (shown as euros) or text | none |
+| Ensimmäinen lähtö | `ALOITUS_AIKA` | `09:00:00` or `9:00` | none |
+| Sarjat | `ILMOITTAUTUMISEN_SARJAT` | as for the sign-up form | none |
+| Kilpailukutsu (button) | `OHJE:` rows | the first row whose title contains "kutsu" | none |
+
+The Info page also lists every `OHJE:` row (it replaces the old Materiaalit tab) and, for an upcoming competition, the
+sign-up state from the sign-up keys and the `Ilmoittautuneet` tab and sources (`ILMOITTAUTUMISTAPA`, the deadline, the
+limit and waiting places).
 
 ## Squad editing (organisers)
 
@@ -169,8 +196,8 @@ the old fallback cells noted below, such as B20 and J:L), so the order is for pe
 
 | Level · section | Keys | Read by |
 |---|---|---|
-| 1 · Kisainfo | `Järjestävät seurat:`, `ALOITUS_AIKA` (and the Info page keys) | Lib or sheet formulas |
-| 1 · Ilmoittautuminen ja saapuminen | `ILMOITTAUTUMISTAPA`, `ILMOITTAUTUMINEN_PAATTYY`, `ILMOITTAUTUMISEN_SARJAT`, `ILMOITTAUTUMISEN_MAKSIMI`, `ILMOITTAUTUMISEN_VARASIJAT`; `MAKSU_KISAPAIKALLA`, `OSALLISTUMISMAKSU` | sign-up keys UI and Lib, payment keys Lib |
+| 1 · Kisainfo | `Järjestävät seurat:`, `ALOITUS_AIKA`, `KUVAUS`, `LAJI`, `KISAPAIKKA`, `YHTEYSTIETO`, `ILMOITTAUTUMISLINKKI` | Info page keys UI; `Järjestävät seurat:` UI (Info page organiser) and Lib or sheet formulas; `ALOITUS_AIKA` UI (Info page, sign-up deadline) and Lib; ScoringLib fills `LAJI` at creation for Trap / Skeet / Muu |
+| 1 · Ilmoittautuminen ja saapuminen | `ILMOITTAUTUMISTAPA`, `ILMOITTAUTUMINEN_PAATTYY`, `ILMOITTAUTUMISEN_SARJAT`, `ILMOITTAUTUMISEN_MAKSIMI`, `ILMOITTAUTUMISEN_VARASIJAT`; `MAKSU_KISAPAIKALLA`, `OSALLISTUMISMAKSU` | sign-up keys and `OSALLISTUMISMAKSU` (Info page) UI and Lib, `MAKSU_KISAPAIKALLA` Lib |
 | 2 · Kisan aikana | `KILPAILUNSTATUS`, `AIKATAULU_NAKYVYYS`, `LOGOT_NAKYVYYS`, `MOBIILI_TULOKSET` | UI (`MOBIILI_TULOKSET` UI and Lib) |
 | 3 · Aikataulu ja ryhmät | `AMPUJAN_AIKA`, `LAYOUT/PÄIVÄ`, `AIKATAULURYHMAKOKO`, `RYHMAVALI`, `ISTUNTOTAUKO`, `ALOITUSTAPA`, `RATOJA_RINNAKKAIN` | `LAYOUT/PÄIVÄ`, `AIKATAULURYHMAKOKO`, `RATOJA_RINNAKKAIN` UI, all Lib |
 | 3 · Radat ja ohjelmat (Radat ja asemat, Radat) | `RATAn_NIMI`, `RATAn_OHJELMA`, the station table beside them (columns F:I, rows 3–28, always visible) | UI and Lib |
@@ -178,8 +205,8 @@ the old fallback cells noted below, such as B20 and J:L), so the order is for pe
 | 3 · Mobiilikirjaus ja tuloskortit | `TOIMINTAHAIRIOT`, `Tyhjän ruudun symboli` | `TOIMINTAHAIRIOT` UI, the symbol Lib |
 | 3 · Tulokset ja palkintojako | `RATKO_PALKINTO_SIJA`, `OPEN_SARJA`, `HIGH_GUN`, `HIGH_GUN_POIS_SARJOISTA` | UI and Lib (`RATKO_PALKINTO_SIJA` UI only) |
 | 3 · Tuonnit | `Vain päivätulokset` | Lib |
-| 4 · Järjestelmä (Kilpailun rakenne) | `KILPAILUTYYPPI`, `OSALLISTUJAT`, `LAYOUT/KISA`, `Asemien määrä`, `Päivätuloksia kpl`, `AIKATAULU_MALLI`, `ALKUPAIVA`, `MOBIILI_NOLLATTU`, `POISTETUT_KIEKOT` | `LAYOUT/KISA`, `AIKATAULU_MALLI` UI and Lib, `KILPAILUTYYPPI` Lib and the squad phone (default `TOIMINTAHAIRIOT`), `MOBIILI_NOLLATTU` written by Lib and read by UI, `POISTETUT_KIEKOT` UI and Lib, others Lib |
-| Logot ja ohjeet | `LOGO:` / `OHJE:` rows, always last | UI |
+| 4 · Järjestelmä (Kilpailun rakenne) | `KILPAILUTYYPPI`, `OSALLISTUJAT`, `LAYOUT/KISA`, `Asemien määrä`, `Päivätuloksia kpl`, `AIKATAULU_MALLI`, `ALKUPAIVA`, `MOBIILI_NOLLATTU`, `POISTETUT_KIEKOT` | `LAYOUT/KISA`, `AIKATAULU_MALLI` UI and Lib, `KILPAILUTYYPPI` UI (Info page), Lib and the squad phone (default `TOIMINTAHAIRIOT`), `MOBIILI_NOLLATTU` written by Lib and read by UI, `POISTETUT_KIEKOT` UI and Lib, others Lib |
+| Logot ja ohjeet | `LOGO:` / `OHJE:` rows, always last | UI (`OHJE:` on the Info page) |
 
 Because keys are read only from the Avain column, a Selite or help text equal to a key (the master had "Ilmoittautumistapa"
 left of `ILMOITTAUTUMISTAPA`) is never taken for the key, in the UI (`avainOsumat`: `speksiArvo`, `haeAsetusSpekseista`,
@@ -198,8 +225,8 @@ left of `ILMOITTAUTUMISTAPA`) is never taken for the key, in the UI (`avainOsuma
 | Classes that don't referee (highlighted in the squad editor) | `Ei tuomaroivat:` | comma-separated classes in the cell right of the key (B20 when the key is missing), matched exactly to `SARJA`, as ScoringLib's shuffle | none |
 | All-shooters category | `OPEN_SARJA` | `Y` (shown as Y, everyone; Finnish rules), `OPEN` or `Y (OPEN)` (shown as Y (OPEN), open to foreign shooters), `EI` or `FALSE` (no all-shooters category, only the classes; a `Y` class is then shown like any other) | none if every `Tulokset Y` category is a class: a letter A–F alone or followed by a non-letter (`A`, `A (Y)`, `B Y56`, `D-metsästäjä`), ignoring manual High Gun categories (`HG`, `1HG`); otherwise `Y` |
 | High Gun prize places | `HIGH_GUN` | whole number; the best overall scores up to this place (ties included) get a High Gun list on screen and in the printout | 0 (no High Gun) |
-| Sign-up form | `ILMOITTAUTUMISTAPA` (not `ILMOITTAUTUMINEN`, which is the section heading) | `LOMAKE` (ScoringUI shows the sign-up form, see "Sign-ups"); `SUOMISPORT` or anything else: no form | no form |
-| Sign-up deadline | `ILMOITTAUTUMINEN_PAATTYY` | `p.k.vvvv` (open to the end of that day) or `p.k.vvvv hh:mm`, Helsinki time; `00:00` also means the end of that day (the master's cell is a date picker formatted `d.m.yyyy hh:mm`); never later than 10:00 on the first day (the list is hidden then) | the start of the first competition day (registry column C) |
+| Sign-up form | `ILMOITTAUTUMISTAPA` (not `ILMOITTAUTUMINEN`, which is the section heading) | `LOMAKE` (ScoringUI shows the sign-up form, see "Sign-ups"); `PAIKAN PÄÄLLÄ` (case, Ä/Ö, spaces and `_` ignored: sign-up at the range before the competition; the Info page says so and shows no sign-up button or link); `SUOMISPORT` or anything else: no form | no form |
+| Sign-up deadline | `ILMOITTAUTUMINEN_PAATTYY` | `p.k.vvvv` (open to the end of that day) or `p.k.vvvv hh:mm`, Helsinki time; `00:00` also means the end of that day (the master's cell is a date picker formatted `d.m.yyyy hh:mm`); never later than the competition start: the first day at `ALOITUS_AIKA`, or 10:00 without it (a later value is taken as a mistake) | the start of the first competition day (registry column C) |
 | Sign-up classes | `ILMOITTAUTUMISEN_SARJAT` | classes separated by commas or semicolons, shown as a dropdown | free text |
 | Sign-up limit | `ILMOITTAUTUMISEN_MAKSIMI` | whole number of shooters; when reached, the form takes waiting-list sign-ups | no limit (empty, 0 or not a number) |
 | Waiting places | `ILMOITTAUTUMISEN_VARASIJAT` | whole number of waiting-list places after the limit; then the form closes as full | 0 |

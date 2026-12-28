@@ -61,6 +61,8 @@ export const haeKisaApista = (url) => (ESIKATSELU ? fetch(url, { cache: 'no-stor
 export function useKisaData({ kisat, valittuKisa }) {
   const [kisaCache, setKisaCache] = useState(() => lueKisat());
   const [ladataanKisaaBySheet, setLadataanKisaaBySheet] = useState({});
+  // Kisat, jotka on haettu tässä istunnossa (ei vain localStoragen välimuistista): oletusvälilehti valitaan vasta niistä.
+  const [tuoreetBySheet, setTuoreetBySheet] = useState({});
   // Kisadatan virhe tallennetaan kisakohtaisesti, jotta vanhan kisan haku ei näytä tai tyhjennä virhettä toisessa kisassa.
   const [kisaVirheBySheet, setKisaVirheBySheet] = useState({});
   const kisaCacheRef = useRef(kisaCache);
@@ -225,6 +227,7 @@ export function useKisaData({ kisat, valittuKisa }) {
       };
       setKisaCache((prevCache) => ({ ...prevCache, [sheetId]: uusiData }));
       tallennaKisa(sheetId, uusiData);
+      setTuoreetBySheet((prev) => (prev[sheetId] ? prev : { ...prev, [sheetId]: true }));
       // Virhe tyhjennetään vasta onnistuneen haun jälkeen, ettei se välky jokaisella epäonnistuvalla päivityksellä.
       setKisaVirheBySheet((prev) => (prev[sheetId] ? { ...prev, [sheetId]: null } : prev));
 
@@ -334,6 +337,7 @@ export function useKisaData({ kisat, valittuKisa }) {
   const nykyisenKisanData = valittuKisa ? kisaCache[valittuKisa.apiUrl] : null;
   const ladataanKisaa = valittuKisa?.apiUrl ? Boolean(ladataanKisaaBySheet[valittuKisa.apiUrl]) : false;
   const valitunKisanVirhe = valittuKisa?.apiUrl ? kisaVirheBySheet[valittuKisa.apiUrl] : null;
+  const onkoKisaTuore = valittuKisa?.apiUrl ? Boolean(tuoreetBySheet[valittuKisa.apiUrl]) : false;
 
-  return { kisaStatusById, nykyisenKisanData, ladataanKisaa, valitunKisanVirhe, ajastaEsihaku, peruEsihaku };
+  return { kisaStatusById, nykyisenKisanData, ladataanKisaa, valitunKisanVirhe, onkoKisaTuore, ajastaEsihaku, peruEsihaku };
 }
