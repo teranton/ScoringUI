@@ -69,7 +69,8 @@ export default function KisaInfo({
     painikkeet.push({ avain: 'kutsu', ikoni: FileText, teksti: tx.invitation, href: info.kutsu.url });
   }
 
-  const aika = [kisaPaivat, info.aloitusAika && `${tx.firstStart} ${info.aloitusAika}`].filter(Boolean).join(', ');
+  // "30.12.2026 klo 16.30" (ALOITUS_AIKA); ilman päivää pelkkä kellonaika.
+  const aika = [kisaPaivat, info.aloitusAika && `${tx.at} ${info.aloitusAika}`].filter(Boolean).join(' ');
   const tiedot = [
     aika && { otsikko: tx.date, arvo: aika },
     info.laji && { otsikko: tx.discipline, arvo: info.laji },
