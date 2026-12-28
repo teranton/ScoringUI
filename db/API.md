@@ -106,7 +106,7 @@ Kaikki POST-pyynnöt: `Content-Type: application/json` ja otsake `X-Hallinta: 1`
 `henkilo` on jokainen ampuja kisojen yli (migraatio 009), myös ilman Sportti-ID:tä. Osallistuja ilman Sportti-ID:tä
 linkitetään (`osallistuja.henkilo_paatelty`): `NIMI_SEURA` = sama nimi (sanajärjestys ohitetaan) ja seura (lyhenne = nimi)
 kuin yhdellä ID:llisellä henkilöllä, `NIMI` = ainoa ID:llinen henkilö tällä nimellä (seura eri), `REKISTERI` = ID:tön
-henkilö nimen ja seuran mukaan (`henkilo.avain`). Samannimiset ID:lliset: ei linkkiä. `tallennaOsallistujat` ja tuonti
+henkilö nimen ja seuran mukaan (`henkilo.avain`; rivi ilman seuraa liittyy nimen ainoaan seuralliseen ID:ttömään). Samannimiset ID:lliset: ei linkkiä. `tallennaOsallistujat` ja tuonti
 päivittävät oman kisansa, `paivitaAmpujarekisteri` kaikki. Päätelty Sportti-ID ei tule kisan malliin (`sportti_id`) eikä
 Kitiin, eikä tyhjä `sportti_id` tallennuksessa irrota päätettyä linkkiä.
 

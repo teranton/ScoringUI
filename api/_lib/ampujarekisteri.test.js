@@ -47,6 +47,27 @@ test('ampujarekisteri: Sportti-ID nimen ja seuran mukaan, ainoa nimi, ID:tön he
   assert.deepEqual(tilasto, { osallistujia: 9, varmat: 4, NIMI_SEURA: 1, NIMI: 1, REKISTERI: 2, epaselvat: 1 });
 });
 
+test('ampujarekisteri: seuraton rivi liittyy nimen ainoaan seuralliseen henkilöön, sanajärjestys ohitetaan', () => {
+  const { linkit, uudet } = paatteleHenkilot({ henkilot: [], osallistujat: [
+    { id: 1, nimi: 'Henri Tolonen', seura: 'Litemy' },
+    { id: 2, nimi: 'Tolonen Henri', seura: '' },
+    { id: 3, nimi: 'Henri Tolonen', seura: 'LiTeMy' },
+    // Kaksi samannimistä eri seuroissa: seuraton jää omaksi henkilökseen.
+    { id: 4, nimi: 'Muu Matti', seura: 'OSUMA' },
+    { id: 5, nimi: 'Muu Matti', seura: 'HaaAs' },
+    { id: 6, nimi: 'Matti Muu', seura: null }
+  ] });
+  const avain = Object.fromEntries(linkit.map((l) => [l.id, l.avain]));
+  assert.equal(avain[1], avain[2]);
+  assert.equal(avain[1], avain[3]);
+  assert.deepEqual(uudet.get(avain[2]), { nimi: 'Henri Tolonen', seura: 'Litemy' });
+  assert.equal(new Set([avain[4], avain[5], avain[6]]).size, 3);
+  // Seurallinen henkilö jo rekisterissä (toisen kisan ajo): seuraton rivi liittyy siihen.
+  const toinen = paatteleHenkilot({ henkilot: [{ id: 7, nimi: 'Henri Tolonen', seura: 'Litemy', avain: avain[1] }],
+    osallistujat: [{ id: 8, nimi: 'Tolonen Henri', seura: '' }] });
+  assert.equal(toinen.linkit[0].avain, avain[1]);
+});
+
 test('ampujahaku: hakusanat ja ryhmittely henkilön mukaan, uusin ensin', () => {
   assert.equal(jasennaHaku('ab'), null);
   assert.deepEqual(jasennaHaku(' 123456 '), { sporttiId: '123456' });
