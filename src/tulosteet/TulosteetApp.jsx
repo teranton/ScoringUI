@@ -1,10 +1,11 @@
-// Tulosteet ilman Sheetsiä ja Slidesia (tulosteet.html): tuloskortit, numerolaput ja palkintojakolista kilpailun
-// tiedoista. Sivu avataan järjestäjän näkymästä osoitteella /tulosteet.html?kisa=<id>&tuloste=kortit|numerolaput|palkinnot;
+// Tulosteet ilman Sheetsiä ja Slidesia (tulosteet.html): tuloskortit, numerolaput, palkintojakolista, aikataulu ja
+// tulosluettelo kilpailun tiedoista. Sivu avataan järjestäjän näkymästä osoitteella
+// /tulosteet.html?kisa=<id>&tuloste=kortit|numerolaput|palkinnot|aikataulu|tulokset;
 // ?demo=compak|sporting|fitasc|esp näyttää keksityn kilpailun. Esikatselu näytöllä, Tulosta avaa selaimen
 // tulostusikkunan (PDF: "Tallenna PDF-tiedostona"); sivun koko ja suunta tulevat @page-säännöstä.
 import { useEffect, useMemo, useState } from 'react';
 import { AmpujaKorttiSivu, CompakKortti, RyhmaKortti } from './Kortit.jsx';
-import { Numerolaput, Palkintolista } from './Muut.jsx';
+import { AikatauluTuloste, Numerolaput, Palkintolista, TulosLuettelo } from './Muut.jsx';
 import { lataaTulosteData } from './lataus.js';
 import { DEMO_NIMET, DEMO_POHJAT, demoPohja } from './demo.js';
 import { PohjaNumerolaput } from './Pohja.jsx';
@@ -12,14 +13,16 @@ import { pohjanSivu } from './pohja.js';
 import PohjaPaneeli from './PohjaPaneeli.jsx';
 import { haePohja, haePohjat } from './pohjat.js';
 import {
-  ampujaKorttiSivut, compakKortit, numerolaput, oletusKortti, onRyhmittain, palkintolista, parsiNumerot, ryhmaKorttiTyot
+  aikataulunTuloste, ampujaKorttiSivut, compakKortit, numerolaput, oletusKortti, onRyhmittain, palkintolista, parsiNumerot, ryhmaKorttiTyot, tulosLuettelo
 } from './malli.js';
 import './tulosteet.css';
 
 const TULOSTEET = [
   { avain: 'kortit', nimi: 'Tuloskortit' },
   { avain: 'numerolaput', nimi: 'Numerolaput' },
-  { avain: 'palkinnot', nimi: 'Palkintojako' }
+  { avain: 'palkinnot', nimi: 'Palkintojako' },
+  { avain: 'aikataulu', nimi: 'Aikataulu' },
+  { avain: 'tulokset', nimi: 'Tulokset' }
 ];
 const KORTIT = [
   { avain: 'compak', nimi: 'Compak-radan kortti (25 ampujaa)' },
@@ -38,10 +41,12 @@ function lueOsoite() {
 }
 
 // Sivun koko ja suunta tulosteen mukaan; selain lukee @page-säännön vain tyylisivulta, joten se vaihdetaan tässä.
-function sivuSaanto(tuloste, lappuKoko, pohja) {
+// Aikataulu ja tulokset: vaaka, kun rinnakkaisia ratoja tai layoutien sarakkeita on paljon.
+function sivuSaanto(tuloste, lappuKoko, pohja, vaakaLista = false) {
   if (tuloste === 'numerolaput' && pohja) return `@page { size: A4 ${pohjanSivu(pohja, lappuKoko).suunta}; margin: 0; }`;
-  const pysty = tuloste === 'palkinnot' || (tuloste === 'numerolaput' && lappuKoko === 'A5');
-  return `@page { size: A4 ${pysty ? 'portrait' : 'landscape'}; margin: ${tuloste === 'palkinnot' ? '12mm' : '0'}; }`;
+  const lista = ['palkinnot', 'aikataulu', 'tulokset'].includes(tuloste);
+  const pysty = (lista && !vaakaLista) || (tuloste === 'numerolaput' && lappuKoko === 'A5');
+  return `@page { size: A4 ${pysty ? 'portrait' : 'landscape'}; margin: ${lista ? '12mm' : '0'}; }`;
 }
 
 function Valinta({ otsikko, arvo, setArvo, vaihtoehdot }) {
@@ -149,6 +154,14 @@ export default function TulosteetApp() {
   const korttiTyyppi = kortti || (data ? oletusKortti(data.kisa?.tyyppi, data.radat, { ryhmittain: onRyhmittain(data) }) : 'compak');
   const valinnat = useMemo(() => ({ radat, jarjestys, ryhmat: parsiNumerot(ryhmaValinta) }), [radat, jarjestys, ryhmaValinta]);
 
+  // Aikataulu vaakaan, kun päivällä on yli kaksi rinnakkaista rataa tai yli viisi layoutia; tulokset yli neljällä layoutilla.
+  const vaakaLista = useMemo(() => {
+    if (!data) return false;
+    const radat = Math.max(0, ...(aikataulunTuloste(data)?.paivat || []).map((p) => p.radat.length));
+    if (tuloste === 'aikataulu') return onRyhmittain(data) || !Object.keys(data.aikataulu || {}).length ? radat > 5 : radat > 2;
+    return tuloste === 'tulokset' && (data.radat || []).length > 4;
+  }, [data, tuloste]);
+
   const sivut = useMemo(() => {
     if (!data) return null;
     const kisa = data.kisa;
@@ -161,6 +174,10 @@ export default function TulosteetApp() {
     if (tuloste === 'palkinnot') {
       return <Palkintolista kisa={kisa} osiot={palkintolista(data.tulokset, { highGunPoisSarjoista: data.asetukset?.highGunPoisSarjoista !== false })} tulostusaika={tulostusaika} />;
     }
+    if (tuloste === 'aikataulu') return <AikatauluTuloste kisa={kisa} aikataulu={aikataulunTuloste(data)} tulostusaika={tulostusaika} vaaka={vaakaLista} />;
+    if (tuloste === 'tulokset') {
+      return <TulosLuettelo kisa={kisa} osiot={tulosLuettelo(data.tulokset)} radat={data.radat} tulostusaika={tulostusaika} vaaka={vaakaLista} />;
+    }
     if (korttiTyyppi === 'compak') {
       return compakKortit(data, { radat }).map((k) => <CompakKortti key={k.avain} kisa={kisa} kortti={k} />);
     }
@@ -170,13 +187,13 @@ export default function TulosteetApp() {
       ));
     }
     return ryhmaKorttiTyot(data, valinnat).map((t) => <RyhmaKortti key={t.avain} kisa={kisa} tyo={t} />);
-  }, [data, tuloste, korttiTyyppi, radat, valinnat, nroValinta, lappuKoko, tulostusaika, pohja]);
+  }, [data, tuloste, korttiTyyppi, radat, valinnat, nroValinta, lappuKoko, tulostusaika, pohja, vaakaLista]);
 
   const sivuja = Array.isArray(sivut) ? sivut.length : null;
 
   return (
     <div className="tulosteet-sovellus">
-      <style>{sivuSaanto(tuloste, lappuKoko, pohja)}</style>
+      <style>{sivuSaanto(tuloste, lappuKoko, pohja, vaakaLista)}</style>
       <header className="tulosteet-tyokalut">
         <div className="flex flex-wrap items-end gap-4">
           <div className="mr-4">

@@ -15,7 +15,9 @@ const TULOSTEET = (k) => {
   return [
     ['Tuloskortit', osoite('kortit', k.tyyppi === 'COMPAK' && k.asetukset?.AIKATAULU_MALLI !== 'GROUPS' ? 'compak' : 'ryhma')],
     ['Numerolaput', osoite('numerolaput')],
-    ['Palkintoluettelo', osoite('palkinnot')]
+    ['Palkintoluettelo', osoite('palkinnot')],
+    ['Aikataulu', osoite('aikataulu')],
+    ['Tulokset', osoite('tulokset')]
   ];
 };
 

@@ -1,5 +1,5 @@
 // Numerolaput ja palkintojakolista.
-import { kisanPaivat, numerolapunLogot, numerolapunOtsikko, sijaArvo } from './malli.js';
+import { kisanPaivat, numerolapunLogot, numerolapunOtsikko, sijaArvo, suomiPaiva } from './malli.js';
 
 // Numerolappu kuten NoSA:n ESP 200k -mallilappu (Slides, A4 vaaka): logo vasemmassa yläkulmassa, otsikko (Impact 24 pt),
 // lähtönumero 170 pt, nimi, seura ja sarja 30 pt lihavoituna, sponsorien logot alarivissä. Punainen palkki ylhäällä,
@@ -86,6 +86,149 @@ export function Palkintolista({ kisa, osiot, tulostusaika }) {
                   <td className="vahva">{r.nimi}</td>
                   <td>{r.seura}</td>
                   <td className="luku vahva">{r.tulos}</td>
+                  <td className="luku">{ratko(r.ratko1)}</td>
+                  <td className="luku">{ratko(r.ratko2)}</td>
+                </tr>
+              )))}
+            </tbody>
+          </table>
+        </div>
+      ))}
+    </section>
+  );
+}
+
+const EPAVIRALLISET = ['KAYNNISSA', 'KÄYNNISSÄ', 'RUNNING', 'PAUSED', 'TAUOLLA'];
+
+function Otsikko({ otsikko, kisa, tulostusaika, epavirallinen }) {
+  return (
+    <div className="palkinto-otsikko">
+      <div>
+        <h1>{otsikko}</h1>
+        <div>{kisa?.nimi}{kisa?.paikka ? `, ${kisa.paikka}` : ''} · {kisanPaivat(kisa)}</div>
+      </div>
+      <div className="palkinto-meta">
+        {epavirallinen && <div className="epavirallinen">Epäviralliset tulokset</div>}
+        <div>Tulostettu {tulostusaika.toLocaleString('fi-FI', { dateStyle: 'short', timeStyle: 'short' })}</div>
+      </div>
+    </div>
+  );
+}
+
+const sarjaJaSeura = (r) => [r.sarja, r.seura].filter(Boolean).join(' · ');
+
+// Aikataulu ilmoitustaululle (malli.aikataulunTuloste): Compak-linja radoittain rinnakkain, ryhmäaikataulu
+// aika × layout ja ryhmien ampujat.
+export function AikatauluTuloste({ kisa, aikataulu, tulostusaika, vaaka = false }) {
+  const paivia = aikataulu?.paivat?.length || 0;
+  const paivanOtsikko = (paiva) => (paivia > 1 && paiva ? <h2>{suomiPaiva(paiva)}</h2> : null);
+  return (
+    <section className={`tuloste-virta palkintolista aikataulu-tuloste${vaaka ? ' vaaka-virta' : ''}`}>
+      <Otsikko otsikko="Aikataulu" kisa={kisa} tulostusaika={tulostusaika} />
+      {!aikataulu && <p>Aikataulua ei ole vielä tallennettu.</p>}
+      {aikataulu?.tyyppi === 'linja' && aikataulu.paivat.map((p) => (
+        <div key={p.paiva} className="aikataulu-paiva">
+          {paivanOtsikko(p.paiva)}
+          <div className="aikataulu-linjat" style={{ gridTemplateColumns: `repeat(${Math.min(p.radat.length, 4)}, minmax(0, 1fr))` }}>
+            {p.radat.map((rata) => (
+              <div key={rata.nro} className="palkinto-osio aikataulu-linja">
+                <h2>{rata.nimi}</h2>
+                <table>
+                  <thead><tr><th className="aika">Aika</th><th className="nro">Nro</th><th>Nimi</th></tr></thead>
+                  <tbody>
+                    {rata.rivit.map((r, i) => (r.tauko ? (
+                      <tr key={i} className="tauko"><td className="aika">{r.aika}</td><td colSpan={2}>{r.teksti}</td></tr>
+                    ) : (
+                      <tr key={i}>
+                        <td className="aika">{r.aika}</td>
+                        <td className="nro">{r.nro}</td>
+                        <td className="rivi-nimi"><div>{r.nimi}</div>{sarjaJaSeura(r) && <div className="jasenet">{sarjaJaSeura(r)}</div>}</td>
+                      </tr>
+                    )))}
+                  </tbody>
+                </table>
+              </div>
+            ))}
+          </div>
+        </div>
+      ))}
+      {aikataulu?.tyyppi === 'ryhmat' && (
+        <>
+          {aikataulu.paivat.map((p) => (
+            <div key={p.paiva} className="palkinto-osio">
+              {paivanOtsikko(p.paiva)}
+              <table>
+                <thead><tr><th className="aika">Aika</th>{p.radat.map((r) => <th key={r.nro}>{r.nimi}</th>)}</tr></thead>
+                <tbody>
+                  {p.ajat.map((a) => (
+                    <tr key={a.aika}><td className="aika vahva">{a.aika}</td>{p.radat.map((r) => <td key={r.nro}>{a.solut[r.nro] || ''}</td>)}</tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ))}
+          {aikataulu.ryhmat.length > 0 && (
+            <div className="aikataulu-ryhmat">
+              {aikataulu.ryhmat.map((g) => (
+                <div key={g.ryhma} className="palkinto-osio">
+                  <h2>Ryhmä {g.ryhma}</h2>
+                  <table>
+                    <tbody>
+                      {g.ampujat.map((a, i) => (
+                        <tr key={i}><td className="nro">{a.nro}</td><td>{a.nimi}</td><td className="jasenet">{sarjaJaSeura(a)}</td></tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ))}
+            </div>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
+
+// Tulosluettelo (malli.tulosLuettelo): sarjoittain sija, numero, nimi, seura, layoutien summat, tulos ja ratkot.
+export function TulosLuettelo({ kisa, osiot, radat = [], tulostusaika, vaaka = false }) {
+  const epavirallinen = EPAVIRALLISET.includes(String(kisa?.tila || '').toUpperCase());
+  const naytettavat = radat.filter((r) => osiot.some((o) => o.tyyppi !== 'joukkue' && o.rivit.some((x) => x.radat?.[r.nro] != null)));
+  const lyhyt = (nimi) => String(nimi || '').replace(/^(Rata|Layout)\s+/i, 'R');
+  return (
+    <section className={`tuloste-virta palkintolista${vaaka ? ' vaaka-virta' : ''}`}>
+      <Otsikko otsikko="Tulokset" kisa={kisa} tulostusaika={tulostusaika} epavirallinen={epavirallinen} />
+      {osiot.length === 0 && <p>Ei vielä tuloksia.</p>}
+      {osiot.map((osio) => (
+        <div key={osio.otsikko} className="palkinto-osio tulos-osio">
+          <h2>{osio.otsikko}</h2>
+          <table>
+            <thead>
+              {osio.tyyppi === 'joukkue'
+                ? <tr><th className="sija">Sija</th><th>Joukkue / jäsenet</th><th className="luku">Tulos</th></tr>
+                : (
+                  <tr>
+                    <th className="sija">Sija</th><th className="nro">Nro</th><th>Nimi</th>{osio.yhteinen && <th className="sarja">Sarja</th>}<th>Seura</th>
+                    {naytettavat.map((r) => <th key={r.nro} className="luku rata" title={r.nimi}>{lyhyt(r.nimi)}</th>)}
+                    <th className="luku">Tulos</th><th className="luku">R1</th><th className="luku">R2</th>
+                  </tr>
+                )}
+            </thead>
+            <tbody>
+              {osio.rivit.map((r, i) => (osio.tyyppi === 'joukkue' ? (
+                <tr key={i}>
+                  <td className="sija">{sijaArvo(r)}.</td>
+                  <td><div className="vahva">{r.nimi}</div>{r.jasenet?.length > 0 && <div className="jasenet">{r.jasenet.join(', ')}</div>}</td>
+                  <td className="luku vahva">{r.tulos}</td>
+                </tr>
+              ) : (
+                <tr key={i}>
+                  <td className="sija">{osio.tyyppi === 'tila' ? '' : `${sijaArvo(r)}.`}</td>
+                  <td className="nro">{r.nro ?? ''}</td>
+                  <td className="vahva">{r.nimi}</td>
+                  {osio.yhteinen && <td className="sarja">{r.sarja}</td>}
+                  <td>{r.seura}</td>
+                  {naytettavat.map((rata) => <td key={rata.nro} className="luku rata">{r.radat?.[rata.nro] ?? ''}</td>)}
+                  <td className="luku vahva">{osio.tyyppi === 'tila' ? r.tulostila : r.tulos}</td>
                   <td className="luku">{ratko(r.ratko1)}</td>
                   <td className="luku">{ratko(r.ratko2)}</td>
                 </tr>

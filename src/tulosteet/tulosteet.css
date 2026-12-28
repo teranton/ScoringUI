@@ -57,6 +57,11 @@
   padding: 12mm;
 }
 
+.tuloste-virta.vaaka-virta {
+  width: 297mm;
+  min-height: 210mm;
+}
+
 /* --- Korttien yhteiset --- */
 
 .kortti-otsikko {
@@ -450,6 +455,25 @@
 .palkinto-osio .luku { width: 16mm; text-align: right; }
 .palkinto-osio .vahva { font-weight: 700; }
 .palkinto-osio .jasenet { font-size: 9pt; }
+
+/* --- Aikataulu ja tulokset --- */
+
+.palkinto-osio .aika { width: 14mm; }
+.palkinto-osio .nro { width: 11mm; text-align: right; }
+.palkinto-osio .sarja { width: 14mm; }
+.palkinto-osio .rata { width: 11mm; }
+.palkinto-osio tr.tauko td { font-weight: 700; background: #eee; }
+.tulos-osio { break-inside: auto; }
+.tulos-osio thead { display: table-header-group; }
+.tulos-osio tr { break-inside: avoid; }
+.aikataulu-paiva > h2 { font-size: 13pt; font-weight: 700; margin: 2mm 0; }
+.aikataulu-linjat { display: grid; gap: 5mm; }
+.aikataulu-linja { break-inside: auto; font-size: 9pt; }
+.aikataulu-linja tr { break-inside: avoid; }
+.aikataulu-linja th, .aikataulu-linja td { padding: 0.6mm 1.2mm; }
+.aikataulu-linja .rivi-nimi div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.aikataulu-linja .jasenet { font-size: 7.5pt; color: #444; }
+.aikataulu-ryhmat { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 5mm; font-size: 9pt; }
 
 @media print {
   .tulosteet-tyokalut {
