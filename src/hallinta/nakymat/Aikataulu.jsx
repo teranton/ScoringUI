@@ -246,6 +246,7 @@ export default function Aikataulu({ varasto, kisa, setKisa }) {
   };
   const luo = () => {
     setOk('');
+    setValittu(null);
     try {
       setLaskuVirhe('');
       const uusi = laske(kisa, valinnat);
@@ -282,6 +283,7 @@ export default function Aikataulu({ varasto, kisa, setKisa }) {
     }
     setEsikatselu(null);
     setMuokattu(null);
+    setValittu(null);
     setOk('Aikataulu tallennettu.');
   });
   const naytettava = esikatselu || tallennettu;
