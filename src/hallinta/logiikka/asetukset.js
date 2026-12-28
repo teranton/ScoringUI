@@ -145,7 +145,7 @@ export function tarkistaAsetus(avain, arvo) {
   if (!k || v === '') return '';
   if (k.valinnat && !k.valinnat.includes(v)) return `Valitse jokin: ${k.valinnat.filter(Boolean).join(', ')}.`;
   if (k.tyyppi === 'luku' && !/^\d+$/.test(v)) return 'Kokonaisluku.';
-  if (k.tyyppi === 'kello' && !/^([01]?\d|2[0-3])[:.][0-5]\d$/.test(v)) return 'Kellonaika, esim. 09:00.';
+  if (k.tyyppi === 'kello' && !/^([01]?\d|2[0-3])[:.][0-5]\d([:.][0-5]\d)?$/.test(v)) return 'Kellonaika, esim. 09:00.';
   if (k.tyyppi === 'pvm' && !/^\d{4}-\d{2}-\d{2}$/.test(v)) return 'Päivämäärä.';
   if (k.tyyppi === 'aika' && Number.isNaN(Date.parse(v))) return 'Päivä ja kellonaika.';
   if (k.tyyppi === 'tasoitus') {

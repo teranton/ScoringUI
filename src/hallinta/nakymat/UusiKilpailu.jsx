@@ -72,7 +72,9 @@ function KopioLomake({ varasto, istunto, lahdeId }) {
   const omistaja = lahde.rooli === 'omistaja' || !!istunto?.paakayttaja;
   const aseta = (avain) => (e) => {
     const arvo = e.target.type === 'checkbox' ? e.target.checked : e.target.value;
-    setT((x) => ({ ...x, [avain]: arvo, ...(avain === 'alku' ? { nimi: kopionNimi(k.nimi, k.alku, arvo) } : {}) }));
+    // Alkupäivä päivittää nimiehdotuksen vain, jos nimeä ei ole muutettu ehdotuksesta.
+    setT((x) => ({ ...x, [avain]: arvo,
+      ...(avain === 'alku' && x.nimi === kopionNimi(k.nimi, k.alku, x.alku) ? { nimi: kopionNimi(k.nimi, k.alku, arvo) } : {}) }));
   };
   const muitaJarjestajia = (lahde.jasenet || []).filter((j) => j.sahkoposti !== istunto?.sahkoposti).length;
   const puuttuu = [!t.nimi.trim() && 'nimi', !t.alku && 'alkupäivä', t.loppu && t.loppu < t.alku && 'päättymispäivä alun jälkeen'].filter(Boolean);

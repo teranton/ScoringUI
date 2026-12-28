@@ -44,6 +44,9 @@ test('asetusten tarkistus', () => {
   assert.match(tarkistaAsetus('KILPAILUNSTATUS', 'KÄYNNISSÄ'), /Valitse/);
   assert.equal(tarkistaAsetus('RYHMAVALI', '15'), '');
   assert.match(tarkistaAsetus('RYHMAVALI', '15 min'), /Kokonaisluku/);
+  // Taulukosta tuotu aika sekunteineen (16:30:00) kelpaa: muuten asetuksia (ja nimeä) ei voi tallentaa.
+  assert.equal(tarkistaAsetus('ALOITUS_AIKA', '16:30:00'), '');
+  assert.match(tarkistaAsetus('ALOITUS_AIKA', '16:30:99'), /Kellonaika/);
   assert.equal(tarkistaAsetus('ALOITUS_AIKA', '9.30'), '');
   assert.equal(tarkistaAsetus('RYHMAVALI', ''), '');
   assert.ok(osiotTyypille('SPORTING').every((o) => o.asetukset.every((a) => a.avain !== 'AMPUJAN_AIKA')));
