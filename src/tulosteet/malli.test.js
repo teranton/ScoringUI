@@ -248,7 +248,7 @@ test('linjanSivut: neljä rataa sivulla, rivit kiinteinä paloina, päivä jatku
   const rata = (nro, n) => ({ nro, nimi: `Rata ${nro}`, rivit: Array.from({ length: n }, (_, i) => ({ aika: '9.00', nro: i + 1, nimi: `A${i}` })) });
   const sivut = linjanSivut([{ paiva: 1, radat: [rata(1, 70), rata(2, 40), rata(3, 10), rata(4, 5), rata(5, 3)] }], true);
   assert.deepEqual(sivut.map((s) => [s.radat.map((r) => r.nro).join(','), s.radat[0].rivit.length, s.jatkuu]),
-    [['1,2,3,4', 20, false], ['1,2,3,4', 20, true], ['1,2,3,4', 20, true], ['1,2,3,4', 10, true], ['5', 3, false]]);
-  assert.equal(sivut[1].radat[1].rivit.length, 20);
+    [['1,2,3,4', 22, false], ['1,2,3,4', 22, true], ['1,2,3,4', 22, true], ['1,2,3,4', 4, true], ['5', 3, false]]);
+  assert.equal(sivut[1].radat[1].rivit.length, 18);
   assert.equal(linjanSivut([{ paiva: 1, radat: [rata(1, 60)] }], false).length, 2);
 });

@@ -471,11 +471,11 @@
 .aikataulu-linjat > .aikataulu-linja { flex: 1 1 0; min-width: 0; }
 .aikataulu-linja { break-inside: auto; font-size: 9pt; }
 .aikataulu-linja tr { break-inside: avoid; }
-/* Kiinteä rivikorkeus: malli.js linjanSivut laskee rivit sivulle tämän mukaan (vaaka 20, pysty 32). */
+/* Kiinteä rivikorkeus: malli.js linjanSivut laskee rivit sivulle tämän mukaan (vaaka 22, pysty 34). */
 .aikataulu-linja th, .aikataulu-linja td { padding: 0 1.2mm; }
-.aikataulu-linja td { height: 7.2mm; }
+.aikataulu-linja td { height: 6.4mm; line-height: 1.1; }
 .aikataulu-linja .rivi-nimi div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.aikataulu-linja .jasenet { font-size: 7.5pt; color: #444; }
+.aikataulu-linja .jasenet { font-size: 7.5pt; line-height: 1.05; color: #444; }
 /* Vaalea pystyviiva ratojen välissä. */
 .aikataulu-linjat > .aikataulu-linja + .aikataulu-linja { border-left: 0.75pt solid #bbb; padding-left: 2.5mm; }
 .aikataulu-ryhmat { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 5mm; font-size: 9pt; }
