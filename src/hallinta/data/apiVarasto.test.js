@@ -240,3 +240,31 @@ test('taulukosta tuotu pelkän nimen rivi ilman aikaa säilyy, kun aikataulu tal
   const rivi = pyynnot.find((p) => p.toiminto === 'tallennaAikataulu').runko.rivit[0];
   assert.deepEqual([rivi.aika, rivi.numero, rivi.nimi, rivi.osallistuja_id, rivi.tuomari], [null, 41, 'Vieras Ville', null, true]);
 });
+
+test('vanhentunut istunto (401) kertoo sovellukselle, uloskirjautuminen ja istunnon tarkistus eivät', async (t) => {
+  t.mock.method(globalThis, 'fetch', async () => ({ ok: false, status: 401, json: async () => ({ error: 'Kirjaudu sisään' }) }));
+  const v = luoApiVarasto();
+  let kerrat = 0;
+  const tiedot = [];
+  const peru = v.kunIstuntoVanhenee((t) => { kerrat += 1; tiedot.push(t); });
+  await assert.rejects(v.kilpailut(), /vanhentunut/);
+  assert.equal(kerrat, 1);
+  assert.deepEqual(tiedot, [{ luku: true }]);
+  assert.equal(await v.istunto(), null);
+  await assert.rejects(v.kirjauduUlos());
+  await assert.rejects(v.kirjaudu({ idToken: 'x' }));
+  assert.equal(kerrat, 1);
+  peru();
+  await assert.rejects(v.kilpailut());
+  assert.equal(kerrat, 1);
+});
+
+test('403 ei ole vanhentunut istunto', async (t) => {
+  t.mock.method(globalThis, 'fetch', async () => ({ ok: false, status: 403, json: async () => ({ error: 'Ei oikeutta' }) }));
+  const v = luoApiVarasto();
+  let kerrat = 0;
+  const peru = v.kunIstuntoVanhenee(() => { kerrat += 1; });
+  await assert.rejects(v.kilpailut(), /Ei oikeutta/);
+  assert.equal(kerrat, 0);
+  peru();
+});

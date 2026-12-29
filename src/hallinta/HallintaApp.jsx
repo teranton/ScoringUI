@@ -2,11 +2,12 @@
 // Järjestäjien hallinta tietokantaversiolle: korvaa taulukon ja ScoringLibin valikot (kilpailun luonti,
 // asetukset, osallistujat ja tuonnit, ryhmät, aikataulu, tulossyöttö ja ratkot, joukkueet, saapuminen,
 // käyttöoikeudet). Tiedot tulevat tietovarastosta (data/varasto.js): tietokannan API tai malli selaimessa.
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   CalendarDays, ClipboardList, Swords, Smartphone, Send, Cog, Contact, History, ImageIcon, LayoutGrid, ListChecks, LogOut, Medal, Shuffle, Target, Trophy, UserCheck, Users
 } from 'lucide-react';
 import { haeVarasto } from './data/varasto.js';
+import { OikeusVirhe } from './data/virheet.js';
 import { useReitti, reitti } from './reititys.js';
 import { saa } from './logiikka/oikeudet.js';
 import { Latautuu, Viesti } from './komponentit/Yhteiset.jsx';
@@ -122,14 +123,44 @@ export default function HallintaApp() {
   const r = useReitti();
   const [istunto, setIstunto] = useState(undefined);
   const [virhe, setVirhe] = useState('');
+  // Istunto vanheni kesken työn: kirjautuminen näytetään näkymän päällä, joten sivu ja keskeneräinen syöttö säilyvät.
+  const [vanhentunut, setVanhentunut] = useState(false);
+  // Lataus epäonnistui vanhentuneen istunnon takia: näkymät avataan uudelleen kirjautumisen jälkeen. Pelkkä
+  // epäonnistunut tallennus ei avaa, jotta syöttö säilyy ja sen voi tallentaa uudelleen.
+  const latausKesken = useRef(false);
+  const [uusinta, setUusinta] = useState(0);
 
   useEffect(() => {
     varasto.istunto().then(setIstunto).catch((e) => { setVirhe(e.message); setIstunto(null); });
   }, [varasto]);
 
+  useEffect(() => varasto.kunIstuntoVanhenee(({ luku } = {}) => {
+    if (luku) latausKesken.current = true;
+    setVanhentunut(true);
+  }), [varasto]);
+
   const ulos = async () => {
-    await varasto.kirjauduUlos();
+    try {
+      await varasto.kirjauduUlos();
+    } catch (e) {
+      // Katkos tai palvelinvirhe: eväste voi olla yhä voimassa, joten selain ei näytä uloskirjautunutta.
+      if (!(e instanceof OikeusVirhe)) {
+        setVirhe(`Uloskirjautuminen epäonnistui: ${e.message}`);
+        return;
+      }
+    }
+    setVirhe('');
+    setVanhentunut(false);
     setIstunto(null);
+  };
+
+  const kirjautunut = (uusi) => {
+    if (latausKesken.current) {
+      latausKesken.current = false;
+      setUusinta((n) => n + 1);
+    }
+    setVanhentunut(false);
+    setIstunto(uusi);
   };
 
   return (
@@ -152,10 +183,10 @@ export default function HallintaApp() {
           Esikatselu: tiedot tallentuvat vain tähän selaimeen. Tietokanta otetaan käyttöön myöhemmin.
         </div>
       ) : null}
-      <div className="mx-auto max-w-7xl px-4 py-6">
+      <div key={`${istunto?.sahkoposti || ''}:${uusinta}`} className="mx-auto max-w-7xl px-4 py-6">
         {virhe ? <Viesti tyyppi="virhe" className="mb-4">{virhe}</Viesti> : null}
         {istunto === undefined ? <Latautuu />
-          : !istunto ? <Kirjautuminen varasto={varasto} onKirjautunut={setIstunto} kutsu={r.sivu === 'kutsu' ? r : null} />
+          : !istunto ? <Kirjautuminen varasto={varasto} onKirjautunut={kirjautunut} kutsu={r.sivu === 'kutsu' ? r : null} />
             : r.sivu === 'kutsu' ? <KutsunVastaanotto istunto={istunto} kutsu={r} onUlos={ulos} />
             : r.sivu === 'uusi' ? (istunto.saaLuoda ? <UusiKilpailu key={r.lahde} varasto={varasto} istunto={istunto} lahde={r.lahde} /> : <Viesti tyyppi="virhe">Kilpailun luonti vaatii pääkäyttäjän hyväksynnän.</Viesti>)
               : r.sivu === 'seurat' ? <Seurat varasto={varasto} istunto={istunto} />
@@ -164,6 +195,17 @@ export default function HallintaApp() {
               : r.sivu === 'kilpailu' ? <KilpailuTyotila key={r.kilpailuId} varasto={varasto} istunto={istunto} kilpailuId={r.kilpailuId} osio={r.osio} />
                 : <KilpailuLista varasto={varasto} istunto={istunto} />}
       </div>
+      {istunto && vanhentunut ? (
+        <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 px-4 py-16" role="dialog" aria-modal="true" aria-label="Kirjaudu uudelleen">
+          <div className="w-full max-w-md">
+            <Kirjautuminen varasto={varasto} onKirjautunut={kirjautunut} vanhentunut={istunto.sahkoposti} />
+            <div className="mt-3 text-center">
+              <Button size="sm" variant="secondary" onClick={ulos}><LogOut className="h-4 w-4" aria-hidden /> Kirjaudu ulos</Button>
+            </div>
+            {virhe ? <Viesti tyyppi="virhe" className="mt-3">{virhe}</Viesti> : null}
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

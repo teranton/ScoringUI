@@ -11,6 +11,11 @@ import { kirjaustapa } from '../logiikka/mobiili.js';
 const POHJA = '/api/hallinta';
 const ERA = 15; // Kiti-lähetyksen erä
 
+// Istunto vanheni kesken työn (401 muusta kuin istunnon tarkistuksesta tai kirjautumisesta): sovellus näyttää
+// kirjautumisen näkymän päällä, jotta kirjautuu uudelleen samalla sivulla eikä keskeneräinen syöttö katoa.
+const istunnonKuuntelijat = new Set();
+const EI_ISTUNTOA_VAATIVAT = new Set(['istunto', 'kirjaudu', 'kirjauduUlos']);
+
 async function pyynto(toiminto, { kysely = {}, runko } = {}) {
   const parametrit = new URLSearchParams({ toiminto, ...kysely });
   let vastaus;
@@ -31,6 +36,11 @@ async function pyynto(toiminto, { kysely = {}, runko } = {}) {
     // tyhjä runko
   }
   const viesti = data?.error || data?.virhe;
+  if (vastaus.status === 401 && !EI_ISTUNTOA_VAATIVAT.has(toiminto)) {
+    // `luku`: lataus (GET) epäonnistui, joten näkymä on ladattava uudelleen kirjautumisen jälkeen.
+    for (const kuuntelija of istunnonKuuntelijat) kuuntelija({ luku: runko === undefined });
+    throw new OikeusVirhe('Kirjautuminen on vanhentunut. Kirjaudu uudelleen.');
+  }
   if (vastaus.status === 401 || vastaus.status === 403) throw new OikeusVirhe(viesti || 'Ei oikeutta.');
   if (vastaus.status >= 500) throw new VerkkoVirhe(viesti || `Palvelin vastasi ${vastaus.status}.`);
   if (!vastaus.ok) throw Object.assign(new Error(viesti || `Pyyntö epäonnistui (${vastaus.status}).`), { status: vastaus.status });
@@ -246,6 +256,8 @@ export function luoApiVarasto() {
     istunto: () => pyynto('istunto').then((d) => d?.kayttaja || null).catch((e) => { if (e instanceof OikeusVirhe) return null; throw e; }),
     kirjaudu: ({ idToken }) => pyynto('kirjaudu', { runko: { idToken } }).then((d) => d.kayttaja),
     kirjauduUlos: () => pyynto('kirjauduUlos', { runko: {} }),
+    /** Kutsuu `fn({ luku })`:ää, kun palvelin hylkää pyynnön vanhentuneen istunnon takia. Palauttaa peruutusfunktion. */
+    kunIstuntoVanhenee: (fn) => { istunnonKuuntelijat.add(fn); return () => istunnonKuuntelijat.delete(fn); },
 
     kilpailut: () => pyynto('kisat').then((d) => (d.kisat || []).map((k) => ({ ...k, rooli: ROOLI[k.rooli] || k.rooli }))),
     kilpailu: (id) => lataa(id),

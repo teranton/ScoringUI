@@ -529,11 +529,6 @@ const kirjoitusToiminnot = {
     });
   },
 
-  async kirjauduUlos({ req, res }) {
-    asetaIstuntoEvaste(req, res, '');
-    return { ok: true };
-  },
-
   // Pääkäyttäjä tai hyväksytty järjestäjä (luontioikeus); luoja on uuden kisan omistaja.
   async luoKisa({ kayttaja, runko }) {
     if (!kayttaja.saaLuoda) throw new Virhe(403, 'Kisan luonti vaatii pääkäyttäjän hyväksynnän');
@@ -1395,6 +1390,12 @@ export function luoKasittelija({ tarkistaToken = tarkistaGoogleToken, tuoSlides 
         await kysy('update kayttaja set kirjautunut = now() where id = $1', [rivi.id]);
         asetaIstuntoEvaste(req, res, luoIstunto(kayttaja.sahkoposti));
         return lahetaJson(res, 200, { kayttaja: istunnonTiedot(kayttaja) });
+      }
+
+      // Uloskirjautuminen ei vaadi voimassa olevaa istuntoa: vanhentuneenkin evästeen voi poistaa.
+      if (toiminto === 'kirjauduUlos') {
+        asetaIstuntoEvaste(req, res, '');
+        return lahetaJson(res, 200, { ok: true });
       }
 
       const fn = kirjoitusToiminnot[toiminto];

@@ -121,6 +121,9 @@ export function luoMallivarasto({ tallennus = selainTallennus(), viive = 0, nyt 
       tallenna();
     },
 
+    // Mallin istunto ei vanhene (tallessa selaimessa).
+    kunIstuntoVanhenee: () => () => {},
+
     kilpailut: () => toimi(() => {
       const i = kayttaja();
       return Object.values(tila.kilpailut)
