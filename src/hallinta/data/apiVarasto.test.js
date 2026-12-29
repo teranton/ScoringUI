@@ -245,9 +245,11 @@ test('vanhentunut istunto (401) kertoo sovellukselle, uloskirjautuminen ja istun
   t.mock.method(globalThis, 'fetch', async () => ({ ok: false, status: 401, json: async () => ({ error: 'Kirjaudu sisään' }) }));
   const v = luoApiVarasto();
   let kerrat = 0;
-  const peru = v.kunIstuntoVanhenee(() => { kerrat += 1; });
+  const tiedot = [];
+  const peru = v.kunIstuntoVanhenee((t) => { kerrat += 1; tiedot.push(t); });
   await assert.rejects(v.kilpailut(), /vanhentunut/);
   assert.equal(kerrat, 1);
+  assert.deepEqual(tiedot, [{ luku: true }]);
   assert.equal(await v.istunto(), null);
   await assert.rejects(v.kirjauduUlos());
   await assert.rejects(v.kirjaudu({ idToken: 'x' }));

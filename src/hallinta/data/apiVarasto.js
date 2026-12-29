@@ -37,7 +37,8 @@ async function pyynto(toiminto, { kysely = {}, runko } = {}) {
   }
   const viesti = data?.error || data?.virhe;
   if (vastaus.status === 401 && !EI_ISTUNTOA_VAATIVAT.has(toiminto)) {
-    for (const kuuntelija of istunnonKuuntelijat) kuuntelija();
+    // `luku`: lataus (GET) epäonnistui, joten näkymä on ladattava uudelleen kirjautumisen jälkeen.
+    for (const kuuntelija of istunnonKuuntelijat) kuuntelija({ luku: runko === undefined });
     throw new OikeusVirhe('Kirjautuminen on vanhentunut. Kirjaudu uudelleen.');
   }
   if (vastaus.status === 401 || vastaus.status === 403) throw new OikeusVirhe(viesti || 'Ei oikeutta.');
@@ -255,7 +256,7 @@ export function luoApiVarasto() {
     istunto: () => pyynto('istunto').then((d) => d?.kayttaja || null).catch((e) => { if (e instanceof OikeusVirhe) return null; throw e; }),
     kirjaudu: ({ idToken }) => pyynto('kirjaudu', { runko: { idToken } }).then((d) => d.kayttaja),
     kirjauduUlos: () => pyynto('kirjauduUlos', { runko: {} }),
-    /** Kutsuu `fn`:ää, kun palvelin hylkää pyynnön vanhentuneen istunnon takia. Palauttaa peruutusfunktion. */
+    /** Kutsuu `fn({ luku })`:ää, kun palvelin hylkää pyynnön vanhentuneen istunnon takia. Palauttaa peruutusfunktion. */
     kunIstuntoVanhenee: (fn) => { istunnonKuuntelijat.add(fn); return () => istunnonKuuntelijat.delete(fn); },
 
     kilpailut: () => pyynto('kisat').then((d) => (d.kisat || []).map((k) => ({ ...k, rooli: ROOLI[k.rooli] || k.rooli }))),

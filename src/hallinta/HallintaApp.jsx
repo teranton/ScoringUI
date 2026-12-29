@@ -2,11 +2,12 @@
 // Järjestäjien hallinta tietokantaversiolle: korvaa taulukon ja ScoringLibin valikot (kilpailun luonti,
 // asetukset, osallistujat ja tuonnit, ryhmät, aikataulu, tulossyöttö ja ratkot, joukkueet, saapuminen,
 // käyttöoikeudet). Tiedot tulevat tietovarastosta (data/varasto.js): tietokannan API tai malli selaimessa.
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   CalendarDays, ClipboardList, Swords, Smartphone, Send, Cog, Contact, History, ImageIcon, LayoutGrid, ListChecks, LogOut, Medal, Shuffle, Target, Trophy, UserCheck, Users
 } from 'lucide-react';
 import { haeVarasto } from './data/varasto.js';
+import { OikeusVirhe } from './data/virheet.js';
 import { useReitti, reitti } from './reititys.js';
 import { saa } from './logiikka/oikeudet.js';
 import { Latautuu, Viesti } from './komponentit/Yhteiset.jsx';
@@ -124,24 +125,40 @@ export default function HallintaApp() {
   const [virhe, setVirhe] = useState('');
   // Istunto vanheni kesken työn: kirjautuminen näytetään näkymän päällä, joten sivu ja keskeneräinen syöttö säilyvät.
   const [vanhentunut, setVanhentunut] = useState(false);
+  // Lataus epäonnistui vanhentuneen istunnon takia: näkymät avataan uudelleen kirjautumisen jälkeen. Pelkkä
+  // epäonnistunut tallennus ei avaa, jotta syöttö säilyy ja sen voi tallentaa uudelleen.
+  const latausKesken = useRef(false);
+  const [uusinta, setUusinta] = useState(0);
 
   useEffect(() => {
     varasto.istunto().then(setIstunto).catch((e) => { setVirhe(e.message); setIstunto(null); });
   }, [varasto]);
 
-  useEffect(() => varasto.kunIstuntoVanhenee(() => setVanhentunut(true)), [varasto]);
+  useEffect(() => varasto.kunIstuntoVanhenee(({ luku } = {}) => {
+    if (luku) latausKesken.current = true;
+    setVanhentunut(true);
+  }), [varasto]);
 
   const ulos = async () => {
     try {
       await varasto.kirjauduUlos();
-    } catch {
-      // Vanhentunut istunto tai katkos: paikallinen uloskirjautuminen silti, evästeestä ei ole enää hyötyä.
+    } catch (e) {
+      // Katkos tai palvelinvirhe: eväste voi olla yhä voimassa, joten selain ei näytä uloskirjautunutta.
+      if (!(e instanceof OikeusVirhe)) {
+        setVirhe(`Uloskirjautuminen epäonnistui: ${e.message}`);
+        return;
+      }
     }
+    setVirhe('');
     setVanhentunut(false);
     setIstunto(null);
   };
 
   const kirjautunut = (uusi) => {
+    if (latausKesken.current) {
+      latausKesken.current = false;
+      setUusinta((n) => n + 1);
+    }
     setVanhentunut(false);
     setIstunto(uusi);
   };
@@ -166,7 +183,7 @@ export default function HallintaApp() {
           Esikatselu: tiedot tallentuvat vain tähän selaimeen. Tietokanta otetaan käyttöön myöhemmin.
         </div>
       ) : null}
-      <div key={istunto?.sahkoposti || ''} className="mx-auto max-w-7xl px-4 py-6">
+      <div key={`${istunto?.sahkoposti || ''}:${uusinta}`} className="mx-auto max-w-7xl px-4 py-6">
         {virhe ? <Viesti tyyppi="virhe" className="mb-4">{virhe}</Viesti> : null}
         {istunto === undefined ? <Latautuu />
           : !istunto ? <Kirjautuminen varasto={varasto} onKirjautunut={kirjautunut} kutsu={r.sivu === 'kutsu' ? r : null} />
@@ -185,6 +202,7 @@ export default function HallintaApp() {
             <div className="mt-3 text-center">
               <Button size="sm" variant="secondary" onClick={ulos}><LogOut className="h-4 w-4" aria-hidden /> Kirjaudu ulos</Button>
             </div>
+            {virhe ? <Viesti tyyppi="virhe" className="mt-3">{virhe}</Viesti> : null}
           </div>
         </div>
       ) : null}
