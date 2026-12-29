@@ -48,6 +48,10 @@ test('hallinta: kisan luonti, rakenne, osallistujat, tulokset, oikeudet', { skip
   assert.equal(vieras.statusCode, 403);
   assert.equal((await kutsu('kirjaudu', { runko: { idToken: 'huono' } })).statusCode, 401);
   assert.equal((await kutsu('kisat')).statusCode, 401);
+  // Vanhentuneen istunnon eväste poistuu uloskirjautumalla (ei 401).
+  const ulos = await kutsu('kirjauduUlos', { runko: {}, evaste: 'tt_hallinta=vanha' });
+  assert.equal(ulos.statusCode, 200);
+  assert.match(ulos.headers['set-cookie'], /Max-Age=0/);
 
   const tero = await kirjaudu('tero@example.com');
   assert.equal((await kutsu('luoKisa', { runko: { nimi: 'X', tyyppi: 'COMPAK' }, evaste: tero, otsakkeet: { 'x-hallinta': '' } })).statusCode, 403);
