@@ -380,7 +380,8 @@ export function aikataulunTuloste(data) {
           if (r.tauko) return { tauko: true, aika: teksti(r.aika), teksti: teksti(r.teksti) || 'TAUKO' };
           const nro = r.nro != null ? String(r.nro) : null;
           const o = nro ? nrolla.get(nro) : null;
-          const vapaa = r.peruttu || (nro && !o && perututNrot.has(nro));
+          // Numero ilman (perumatonta) osallistujaa on vapaa, vaikka rivillä olisi vanha nimi (poistettu tai peruttu ampuja).
+          const vapaa = r.peruttu || (nro && !o && (nrolla.size > 0 || perututNrot.has(nro)));
           if (vapaa) return { aika: teksti(r.aika), nro: r.nro ?? '', nimi: '', sarja: '', seura: '' };
           return { aika: teksti(r.aika), nro: r.nro ?? '', nimi: teksti(r.nimi) || teksti(o?.nimi), sarja: teksti(o?.sarja), seura: teksti(o?.seura) };
         })
