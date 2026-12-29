@@ -435,17 +435,20 @@ export function tulosLuettelo(tulokset) {
 
 // Compak-linja jaetaan valmiiksi sivuiksi (4 rataa rinnakkain, kiinteä rivimäärä): selain ei pilko ruudukkoa
 // sivuille samalla tavalla (Firefox siirsi koko ruudukon toiselle sivulle ja jätti ensimmäisen tyhjäksi).
-const LINJAN_RIVIT_SIVULLA = { vaaka: 20, pysty: 32 };
+// Jatkosivuilla ei ole otsikkoa eikä ratojen nimiä (sivut nidotaan ilmoitustaululle allekkain), joten niille mahtuu enemmän.
+const LINJAN_RIVIT_SIVULLA = { vaaka: [22, 27], pysty: [34, 41] };
 
 export function linjanSivut(paivat, vaaka) {
-  const rivit = LINJAN_RIVIT_SIVULLA[vaaka ? 'vaaka' : 'pysty'];
+  const [ensimmainen, jatko] = LINJAN_RIVIT_SIVULLA[vaaka ? 'vaaka' : 'pysty'];
   const sivut = [];
   for (const p of paivat || []) {
     for (let r = 0; r < p.radat.length; r += 4) {
       const radat = p.radat.slice(r, r + 4);
       const pisin = Math.max(1, ...radat.map((rata) => rata.rivit.length));
-      for (let alku = 0; alku < pisin; alku += rivit) {
-        sivut.push({ paiva: p.paiva, jatkuu: alku > 0, radat: radat.map((rata) => ({ ...rata, rivit: rata.rivit.slice(alku, alku + rivit) })) });
+      for (let alku = 0; alku < pisin;) {
+        const maara = alku === 0 ? ensimmainen : jatko;
+        sivut.push({ paiva: p.paiva, jatkuu: alku > 0, radat: radat.map((rata) => ({ ...rata, rivit: rata.rivit.slice(alku, alku + maara) })) });
+        alku += maara;
       }
     }
   }

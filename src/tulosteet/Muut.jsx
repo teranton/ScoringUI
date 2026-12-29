@@ -119,12 +119,12 @@ const sarjaJaSeura = (r) => [r.sarja, r.seura].filter(Boolean).join(' · ');
 
 // Aikataulu ilmoitustaululle (malli.aikataulunTuloste): Compak-linja radoittain rinnakkain, ryhmäaikataulu
 // aika × layout ja ryhmien ampujat.
-function LinjanRata({ rata }) {
+function LinjanRata({ rata, jatkuu }) {
   return (
     <div className="palkinto-osio aikataulu-linja">
-      <h2>{rata.nimi}</h2>
+      {!jatkuu && <h2>{rata.nimi}</h2>}
       <table>
-        <thead><tr><th className="aika">Aika</th><th className="nro">Nro</th><th>Nimi</th></tr></thead>
+        {!jatkuu && <thead><tr><th className="aika">Aika</th><th className="nro">Nro</th><th>Nimi</th></tr></thead>}
         <tbody>
           {rata.rivit.map((r, i) => (r.tauko ? (
             <tr key={i} className="tauko"><td className="aika">{r.aika}</td><td colSpan={2}>{r.teksti}</td></tr>
@@ -143,16 +143,16 @@ function LinjanRata({ rata }) {
 
 export function AikatauluTuloste({ kisa, aikataulu, tulostusaika, vaaka = false }) {
   const paivia = aikataulu?.paivat?.length || 0;
-  const paivanOtsikko = (paiva, jatkuu) => (paivia > 1 && paiva ? <h2>{suomiPaiva(paiva)}{jatkuu ? ' (jatkuu)' : ''}</h2> : null);
+  const paivanOtsikko = (paiva) => (paivia > 1 && paiva ? <h2>{suomiPaiva(paiva)}</h2> : null);
   const luokka = `tuloste-virta palkintolista aikataulu-tuloste${vaaka ? ' vaaka-virta' : ''}`;
   if (aikataulu?.tyyppi === 'linja') {
     return linjanSivut(aikataulu.paivat, vaaka).map((sivu, i) => (
       <section key={i} className={luokka}>
-        <Otsikko otsikko="Aikataulu" kisa={kisa} tulostusaika={tulostusaika} />
+        {!sivu.jatkuu && <Otsikko otsikko="Aikataulu" kisa={kisa} tulostusaika={tulostusaika} />}
         <div className="aikataulu-paiva">
-          {paivanOtsikko(sivu.paiva, sivu.jatkuu)}
+          {!sivu.jatkuu && paivanOtsikko(sivu.paiva)}
           <div className="aikataulu-linjat">
-            {sivu.radat.map((rata) => <LinjanRata key={rata.nro} rata={rata} />)}
+            {sivu.radat.map((rata) => <LinjanRata key={rata.nro} rata={rata} jatkuu={sivu.jatkuu} />)}
           </div>
         </div>
       </section>
