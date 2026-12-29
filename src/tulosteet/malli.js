@@ -435,7 +435,7 @@ export function tulosLuettelo(tulokset) {
 
 // Compak-linja jaetaan valmiiksi sivuiksi (4 rataa rinnakkain, kiinteä rivimäärä): selain ei pilko ruudukkoa
 // sivuille samalla tavalla (Firefox siirsi koko ruudukon toiselle sivulle ja jätti ensimmäisen tyhjäksi).
-const LINJAN_RIVIT_SIVULLA = { vaaka: 30, pysty: 48 };
+const LINJAN_RIVIT_SIVULLA = { vaaka: 20, pysty: 32 };
 
 export function linjanSivut(paivat, vaaka) {
   const rivit = LINJAN_RIVIT_SIVULLA[vaaka ? 'vaaka' : 'pysty'];

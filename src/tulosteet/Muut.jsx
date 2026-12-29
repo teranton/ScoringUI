@@ -124,22 +124,17 @@ function LinjanRata({ rata }) {
     <div className="palkinto-osio aikataulu-linja">
       <h2>{rata.nimi}</h2>
       <table>
-        <thead><tr><th className="aika">Aika</th><th className="nro">Nro</th><th>Nimi</th><th className="sarja">Sarja</th></tr></thead>
+        <thead><tr><th className="aika">Aika</th><th className="nro">Nro</th><th>Nimi</th></tr></thead>
         <tbody>
-          {rata.rivit.map((r, i) => {
-            // Aika näkyy vain lähdön ensimmäisellä rivillä (ja sivun ensimmäisellä), ja uusi lähtö alkaa paksummalla viivalla.
-            const uusi = i === 0 || r.tauko || rata.rivit[i - 1].tauko || rata.rivit[i - 1].aika !== r.aika;
-            return r.tauko ? (
-              <tr key={i} className="tauko uusi-lahto"><td className="aika">{r.aika}</td><td colSpan={3}>{r.teksti}</td></tr>
-            ) : (
-              <tr key={i} className={uusi ? 'uusi-lahto' : undefined}>
-                <td className="aika">{uusi ? r.aika : ''}</td>
-                <td className="nro">{r.nro}</td>
-                <td className="rivi-nimi" title={r.seura || undefined}>{r.nimi}</td>
-                <td className="sarja">{r.sarja}</td>
-              </tr>
-            );
-          })}
+          {rata.rivit.map((r, i) => (r.tauko ? (
+            <tr key={i} className="tauko"><td className="aika">{r.aika}</td><td colSpan={2}>{r.teksti}</td></tr>
+          ) : (
+            <tr key={i}>
+              <td className="aika">{r.aika}</td>
+              <td className="nro">{r.nro}</td>
+              <td className="rivi-nimi"><div>{r.nimi}</div>{sarjaJaSeura(r) && <div className="jasenet">{sarjaJaSeura(r)}</div>}</td>
+            </tr>
+          )))}
         </tbody>
       </table>
     </div>
