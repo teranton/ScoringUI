@@ -1,5 +1,5 @@
 // Numerolaput ja palkintojakolista.
-import { kisanPaivat, numerolapunLogot, numerolapunOtsikko, sijaArvo, suomiPaiva } from './malli.js';
+import { kisanPaivat, linjanSivut, numerolapunLogot, numerolapunOtsikko, sijaArvo, suomiPaiva } from './malli.js';
 
 // Numerolappu kuten NoSA:n ESP 200k -mallilappu (Slides, A4 vaaka): logo vasemmassa yläkulmassa, otsikko (Impact 24 pt),
 // lähtönumero 170 pt, nimi, seura ja sarja 30 pt lihavoituna, sponsorien logot alarivissä. Punainen palkki ylhäällä,
@@ -119,44 +119,49 @@ const sarjaJaSeura = (r) => [r.sarja, r.seura].filter(Boolean).join(' · ');
 
 // Aikataulu ilmoitustaululle (malli.aikataulunTuloste): Compak-linja radoittain rinnakkain, ryhmäaikataulu
 // aika × layout ja ryhmien ampujat.
+function LinjanRata({ rata }) {
+  return (
+    <div className="palkinto-osio aikataulu-linja">
+      <h2>{rata.nimi}</h2>
+      <table>
+        <thead><tr><th className="aika">Aika</th><th className="nro">Nro</th><th>Nimi</th></tr></thead>
+        <tbody>
+          {rata.rivit.map((r, i) => (r.tauko ? (
+            <tr key={i} className="tauko"><td className="aika">{r.aika}</td><td colSpan={2}>{r.teksti}</td></tr>
+          ) : (
+            <tr key={i}>
+              <td className="aika">{r.aika}</td>
+              <td className="nro">{r.nro}</td>
+              <td className="rivi-nimi"><div>{r.nimi}</div>{sarjaJaSeura(r) && <div className="jasenet">{sarjaJaSeura(r)}</div>}</td>
+            </tr>
+          )))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 export function AikatauluTuloste({ kisa, aikataulu, tulostusaika, vaaka = false }) {
   const paivia = aikataulu?.paivat?.length || 0;
-  const paivanOtsikko = (paiva) => (paivia > 1 && paiva ? <h2>{suomiPaiva(paiva)}</h2> : null);
-  return (
-    <section className={`tuloste-virta palkintolista aikataulu-tuloste${vaaka ? ' vaaka-virta' : ''}`}>
-      <Otsikko otsikko="Aikataulu" kisa={kisa} tulostusaika={tulostusaika} />
-      {!aikataulu && <p>Aikataulua ei ole vielä tallennettu.</p>}
-      {aikataulu?.tyyppi === 'linja' && aikataulu.paivat.map((p) => (
-        <div key={p.paiva} className="aikataulu-paiva">
-          {paivanOtsikko(p.paiva)}
-          <div className="aikataulu-linjat" style={{ gridTemplateColumns: `repeat(${Math.min(p.radat.length, 4)}, minmax(0, 1fr))` }}>
-            {p.radat.map((rata) => (
-              <div key={rata.nro} className="palkinto-osio aikataulu-linja">
-                <h2>{rata.nimi}</h2>
-                <table>
-                  <thead><tr><th className="aika">Aika</th><th className="nro">Nro</th><th>Nimi</th><th className="sarja">Sarja</th></tr></thead>
-                  <tbody>
-                    {rata.rivit.map((r, i) => {
-                      // Aika näkyy vain lähdön ensimmäisellä rivillä, ja uusi lähtö alkaa paksummalla viivalla (kuten taulukossa).
-                      const uusi = i === 0 || r.tauko || rata.rivit[i - 1].tauko || rata.rivit[i - 1].aika !== r.aika;
-                      return r.tauko ? (
-                        <tr key={i} className="tauko uusi-lahto"><td className="aika">{r.aika}</td><td colSpan={3}>{r.teksti}</td></tr>
-                      ) : (
-                        <tr key={i} className={uusi ? 'uusi-lahto' : undefined}>
-                          <td className="aika">{uusi ? r.aika : ''}</td>
-                          <td className="nro">{r.nro}</td>
-                          <td className="rivi-nimi" title={r.seura || undefined}>{r.nimi}</td>
-                          <td className="sarja">{r.sarja}</td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            ))}
+  const paivanOtsikko = (paiva, jatkuu) => (paivia > 1 && paiva ? <h2>{suomiPaiva(paiva)}{jatkuu ? ' (jatkuu)' : ''}</h2> : null);
+  const luokka = `tuloste-virta palkintolista aikataulu-tuloste${vaaka ? ' vaaka-virta' : ''}`;
+  if (aikataulu?.tyyppi === 'linja') {
+    return linjanSivut(aikataulu.paivat, vaaka).map((sivu, i) => (
+      <section key={i} className={luokka}>
+        <Otsikko otsikko="Aikataulu" kisa={kisa} tulostusaika={tulostusaika} />
+        <div className="aikataulu-paiva">
+          {paivanOtsikko(sivu.paiva, sivu.jatkuu)}
+          <div className="aikataulu-linjat">
+            {sivu.radat.map((rata) => <LinjanRata key={rata.nro} rata={rata} />)}
           </div>
         </div>
-      ))}
+      </section>
+    ));
+  }
+  return (
+    <section className={luokka}>
+      <Otsikko otsikko="Aikataulu" kisa={kisa} tulostusaika={tulostusaika} />
+      {!aikataulu && <p>Aikataulua ei ole vielä tallennettu.</p>}
       {aikataulu?.tyyppi === 'ryhmat' && (
         <>
           {aikataulu.paivat.map((p) => (

@@ -18,7 +18,8 @@ const valintaAvain = (id) => `tt-hallinta-compak-aikataulu:${id}`;
 // Linjan sarjakorostukset muistetaan selaimessa kisoittain (kuten julkisen sivun ryhmien muokkauksessa).
 const korostusAvain = (id) => `tt-hallinta-linja-korostus:${id}`;
 // Selaimen tulostus (Ctrl+P): vain radat rinnakkain vaakasivulla, korostusvärit mukana (hallinta.css .aikataulu-tuloste).
-const TULOSTESARAKKEET = { 1: 'print:grid-cols-1', 2: 'print:grid-cols-2', 3: 'print:grid-cols-3', 4: 'print:grid-cols-4' };
+// Tulostuksessa flex eikä grid: Firefox ei pilko ruudukkoa sivuille, vaan siirtää sen kokonaan seuraavalle sivulle.
+const TULOSTESARAKKEET = { 1: 'print:basis-full', 2: 'print:basis-[calc(50%-0.5rem)]', 3: 'print:basis-[calc(33.333%-0.5rem)]', 4: 'print:basis-[calc(25%-0.5rem)]' };
 const TULOSTESIVU = '@media print { @page { size: A4 landscape; margin: 8mm; } }';
 
 function lueKorostukset(id) {
@@ -204,9 +205,9 @@ function LinjaTaulu({ paikat, kisa, napauta, valittu, tila, setTila, kaikilla, s
             : 'he vaihtavat paikkaa vain tällä radalla ja vievät numeronsa mukanaan (poikkeus)'}. Aloitustuomari kulkee ampujan mukana.`
           : 'Napauta nimeä merkitäksesi aloitustuomarin (näkyy aikataulussa korostettuna).'}</p>
         </div> : null}
-        <div className={`grid gap-4 md:grid-cols-2 xl:grid-cols-4 print:gap-2 ${TULOSTESARAKKEET[Math.min(layoutit.length, 4)] || ''}`}>
+        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4 print:flex print:flex-wrap print:items-start print:gap-2">
           {layoutit.map((l) => (
-            <div key={l}>
+            <div key={l} className={`min-w-0 print:grow-0 print:shrink-0 ${TULOSTESARAKKEET[Math.min(layoutit.length, 4)] || ''}`}>
               <p className="mb-1 text-sm font-medium">{layoutNimi.get(l) || `Rata ${l}`}</p>
               <table className="w-full text-sm print:text-[8pt] print:leading-tight"><tbody>
                 {omat.filter(({ p }) => p.layoutNro === l).map(({ p, i }) => {
