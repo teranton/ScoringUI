@@ -187,7 +187,7 @@ function CompakValinnat({ valinnat, aseta, kisa }) {
  * Aikataulun asetukset (aloitus, välit) ja korostukset. Arvot ovat sivun tilassa: esikatselu ja korostukset
  * päivittyvät heti, tallennus vie ne kisan asetuksiin.
  */
-function AikataulunAsetukset({ kuvaukset, asetukset, aseta, virheet, muuttuneet, tallenna, kiireinen, paikat, kisa }) {
+function AikataulunAsetukset({ kuvaukset, asetukset, aseta, virheet, muuttuneet, tallenna, kiireinen, estetty, paikat, kisa }) {
   const saannot = aikataulunKorostukset(asetukset);
   const henkilo = new Map(kisa.osallistujat.map((o) => [String(o.id), o]));
   const ampujat = [...new Set((paikat || []).filter((p) => p.osallistujaId != null).map((p) => String(p.osallistujaId)))]
@@ -215,7 +215,7 @@ function AikataulunAsetukset({ kuvaukset, asetukset, aseta, virheet, muuttuneet,
         </div>
         {muuttuneet.length ? (
           <div className="flex flex-wrap items-center gap-3">
-            <Button size="sm" onClick={tallenna} disabled={kiireinen || Object.keys(virheet).length > 0}>Tallenna asetukset</Button>
+            <Button size="sm" onClick={tallenna} disabled={kiireinen || estetty}>Tallenna asetukset</Button>
             <span className="text-xs text-[hsl(var(--muted-foreground))]">Tallentuvat myös aikataulun tallennuksessa.</span>
           </div>
         ) : null}
@@ -352,6 +352,10 @@ export default function Aikataulu({ varasto, kisa, setKisa }) {
   const omat = new Set([...kuvaukset.aika, ...kuvaukset.korostus].map((k) => k.avain));
   const virheet = Object.fromEntries(Object.entries(asetustenVirheet(asetukset)).filter(([k]) => omat.has(k)));
   const muuttuneet = [...omat].filter((k) => (asetukset[k] ?? '') !== (kisa.kilpailu.asetukset[k] ?? ''));
+  // Tallennuksen estää vain muutetun asetuksen virhe (vanha kelpaamaton arvo näkyy, mutta ei estä muuta).
+  const estavat = muuttuneet.filter((k) => virheet[k]);
+  const aikaAvaimet = kuvaukset.aika.map((k) => k.avain);
+  const aikaVirhe = (x) => aikaAvaimet.some((k) => asetustenVirheet({ [k]: x[k] })[k]);
   const saannot = aikataulunKorostukset(asetukset);
   // Tallennettu näytetään tallennetuista riveistä, ei uudelleen laskettuna (asetukset ovat voineet muuttua).
   const tallennettu = kisa.aikataulu.length
@@ -364,6 +368,8 @@ export default function Aikataulu({ varasto, kisa, setKisa }) {
     try {
       setLaskuVirhe('');
       const uusi = laske({ ...kisa, kilpailu: { ...kisa.kilpailu, asetukset: uudetAsetukset } }, uudetValinnat);
+      // Millä aika-asetuksilla esikatselu laskettiin: tallennus ei saa viedä eri asetuksia kuin aikataulu näyttää.
+      uusi.aikaAsetukset = Object.fromEntries(aikaAvaimet.map((k) => [k, uudetAsetukset[k] ?? '']));
       // Aloitustuomarit säilyvät uudelleenlaskussa, kun sama ampuja on saman päivän samalla layoutilla
       // (esikatselun merkinnät ensin, sitten muokatut tai tallennetut).
       const vanhat = new Set((esikatselu?.paikat || muokattu || kisa.aikataulu).filter((p) => p.tuomari && p.osallistujaId != null).map((p) => `${p.paiva || 1}:${p.layoutNro}:${p.osallistujaId}`));
@@ -378,7 +384,7 @@ export default function Aikataulu({ varasto, kisa, setKisa }) {
   const laskeHeti = (uudetAsetukset, uudetValinnat) => {
     if (muokattu && !esikatselu) return;
     if (!esikatselu && !kisa.aikataulu.length) return;
-    if (Object.keys(asetustenVirheet(uudetAsetukset)).some((k) => omat.has(k))) return;
+    if (aikaVirhe(uudetAsetukset)) return;
     luo(uudetAsetukset, uudetValinnat);
   };
   const asetaValinnat = (muutos) => {
@@ -395,6 +401,7 @@ export default function Aikataulu({ varasto, kisa, setKisa }) {
   };
   // Muuttuneet asetukset kisaan (lisäksi Compak-lomakkeen valinnat aikataulun tallennuksessa).
   const tallennaAsetukset = async (lisa = {}) => {
+    if (estavat.length) throw new Error(`Korjaa asetus: ${estavat.map((k) => kuvaukset.aika.concat(kuvaukset.korostus).find((x) => x.avain === k)?.selite || k).join(', ')}.`);
     const muutos = { ...Object.fromEntries(muuttuneet.map((k) => [k, asetukset[k]])), ...lisa };
     if (!Object.keys(muutos).length) return;
     try {
@@ -448,6 +455,9 @@ export default function Aikataulu({ varasto, kisa, setKisa }) {
     setOk('Aikataulu tallennettu.');
   });
   const naytettava = esikatselu || tallennettu;
+  // Aika-asetus muuttunut, mutta näytettyä aikataulua ei ole laskettu sillä (virhe tai käsin muokattu linja).
+  const laskettuAsetuksista = esikatselu?.aikaAsetukset || kisa.kilpailu.asetukset;
+  const aikaKesken = Boolean(naytettava) && aikaAvaimet.some((k) => (asetukset[k] ?? '') !== (laskettuAsetuksista[k] ?? ''));
 
   return (
     <Sivu otsikko="Aikataulu"
@@ -455,8 +465,8 @@ export default function Aikataulu({ varasto, kisa, setKisa }) {
       toiminnot={<>
         <Button variant="outline" asChild><a href={reitti('k', kisa.kilpailu.id, 'asetukset')}>Asetukset</a></Button>
         <Button variant="outline" onClick={() => luo()}>{kisa.aikataulu.length ? 'Laske uudelleen' : 'Laske aikataulu'}</Button>
-        {esikatselu ? <Button onClick={() => tallenna(esikatselu.paikat, true)} disabled={kiireinen}>Tallenna aikataulu</Button> : null}
-        {!esikatselu && muokattu ? <Button onClick={() => tallenna(muokattu)} disabled={kiireinen}>Tallenna muutokset</Button> : null}
+        {esikatselu ? <Button onClick={() => tallenna(esikatselu.paikat, true)} disabled={kiireinen || aikaKesken || estavat.length > 0}>Tallenna aikataulu</Button> : null}
+        {!esikatselu && muokattu ? <Button onClick={() => tallenna(muokattu)} disabled={kiireinen || aikaKesken || estavat.length > 0}>Tallenna muutokset</Button> : null}
       </>}>
       <div className="print:hidden">
         <Viesti tyyppi="virhe">{laskuVirhe || virhe}</Viesti>
@@ -464,12 +474,13 @@ export default function Aikataulu({ varasto, kisa, setKisa }) {
       </div>
       <div className="print:hidden">
         <AikataulunAsetukset kuvaukset={kuvaukset} asetukset={asetukset} aseta={asetaAsetus} virheet={virheet} muuttuneet={muuttuneet}
-          kiireinen={kiireinen} paikat={naytettava?.paikat} kisa={kisa}
+          kiireinen={kiireinen} estetty={estavat.length > 0} paikat={naytettava?.paikat} kisa={kisa}
           tallenna={() => aja(async () => { await tallennaAsetukset(); setOk('Asetukset tallennettu.'); })} />
       </div>
       {!ryhmittain ? <div className="print:hidden"><CompakValinnat valinnat={valinnat} aseta={asetaValinnat} kisa={kisa} /></div> : null}
       <p className="hidden print:block text-sm">{kisa.kilpailu.nimi}{kisa.kilpailu.paikka ? `, ${kisa.kilpailu.paikka}` : ''}</p>
       {naytettava && !naytettava.aikataulu && naytettava.malli !== 'GROUPS' ? <style>{TULOSTESIVU}</style> : null}
+      {aikaKesken ? <Viesti tyyppi="varoitus" className="print:hidden">Aika-asetukset ovat muuttuneet, mutta aikataulua ei ole laskettu niillä: korjaa arvo tai paina Laske uudelleen ennen aikataulun tallennusta. Asetukset voi tallentaa erikseen.</Viesti> : null}
       {esikatselu ? <Viesti tyyppi="varoitus" className="print:hidden">Esikatselu: tallenna, jotta aikataulu näkyy yleisölle ja laitteille.</Viesti> : null}
       {!esikatselu && muokattu ? <Viesti tyyppi="varoitus" className="print:hidden">Paikkoja tai aloitustuomareita on muutettu: tallenna muutokset. Kaikilla radoilla tehdyt vaihdot vaihtavat ampujien numerot ja säilyvät, kun linja lasketaan uudelleen; yhden radan poikkeukset katoavat.</Viesti> : null}
       {!naytettava ? <Viesti>Aikataulua ei ole vielä tehty.</Viesti>
