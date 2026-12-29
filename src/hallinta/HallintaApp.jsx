@@ -90,8 +90,8 @@ function KilpailuTyotila({ varasto, istunto, kilpailuId, osio }) {
   const valittu = sallitut.find((o) => o.avain === osio) || sallitut[0];
   const { Nakyma } = valittu;
   return (
-    <div className="grid gap-6 lg:grid-cols-[14rem_1fr]">
-      <nav aria-label="Kilpailun osiot" className="-mx-4 overflow-x-auto px-4 lg:mx-0 lg:overflow-visible lg:px-0">
+    <div className="grid gap-6 lg:grid-cols-[14rem_1fr] print:block">
+      <nav aria-label="Kilpailun osiot" className="print:hidden -mx-4 overflow-x-auto px-4 lg:mx-0 lg:overflow-visible lg:px-0">
         <div className="mb-3 hidden lg:block">
           <a href={reitti()} className="text-xs text-[hsl(var(--muted-foreground))] hover:underline">← Kaikki kilpailut</a>
           <p className="mt-1 font-semibold leading-tight">{kisa.kilpailu.nimi}</p>
@@ -165,7 +165,7 @@ export default function HallintaApp() {
 
   return (
     <div className="min-h-screen bg-[hsl(var(--background))] text-[hsl(var(--foreground))]">
-      <header className="border-b border-[hsl(var(--border))] bg-[#1a4a75] text-white">
+      <header className="border-b border-[hsl(var(--border))] bg-[#1a4a75] text-white print:hidden">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 px-4 py-3">
           <a href={reitti()} className="flex items-center gap-2 font-semibold">
             <Trophy className="h-5 w-5" aria-hidden /> TT Tulospalvelu · Hallinta
@@ -179,11 +179,11 @@ export default function HallintaApp() {
         </div>
       </header>
       {varasto.tyyppi === 'malli' ? (
-        <div className="bg-amber-100 px-4 py-1.5 text-center text-xs text-amber-900">
+        <div className="bg-amber-100 px-4 py-1.5 text-center text-xs text-amber-900 print:hidden">
           Esikatselu: tiedot tallentuvat vain tähän selaimeen. Tietokanta otetaan käyttöön myöhemmin.
         </div>
       ) : null}
-      <div key={`${istunto?.sahkoposti || ''}:${uusinta}`} className="mx-auto max-w-7xl px-4 py-6">
+      <div key={`${istunto?.sahkoposti || ''}:${uusinta}`} className="mx-auto max-w-7xl px-4 py-6 print:max-w-none print:p-0">
         {virhe ? <Viesti tyyppi="virhe" className="mb-4">{virhe}</Viesti> : null}
         {istunto === undefined ? <Latautuu />
           : !istunto ? <Kirjautuminen varasto={varasto} onKirjautunut={kirjautunut} kutsu={r.sivu === 'kutsu' ? r : null} />

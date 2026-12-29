@@ -17,6 +17,10 @@ export const VALINTA_ASETUS = 'COMPAK_AIKATAULU_VALINNAT';
 const valintaAvain = (id) => `tt-hallinta-compak-aikataulu:${id}`;
 // Linjan sarjakorostukset muistetaan selaimessa kisoittain (kuten julkisen sivun ryhmien muokkauksessa).
 const korostusAvain = (id) => `tt-hallinta-linja-korostus:${id}`;
+// Selaimen tulostus (Ctrl+P): vain radat rinnakkain vaakasivulla, korostusvärit mukana (hallinta.css .aikataulu-tuloste).
+const TULOSTESARAKKEET = { 1: 'print:grid-cols-1', 2: 'print:grid-cols-2', 3: 'print:grid-cols-3', 4: 'print:grid-cols-4' };
+const TULOSTESIVU = '@media print { @page { size: A4 landscape; margin: 8mm; } }';
+
 function lueKorostukset(id) {
   try { return tallennetutKorostukset(JSON.parse(localStorage.getItem(korostusAvain(id)) || '[]')); } catch { return []; }
 }
@@ -185,8 +189,8 @@ function LinjaTaulu({ paikat, kisa, napauta, valittu, tila, setTila, kaikilla, s
     const omat = paikat.map((p, i) => ({ p, i })).filter(({ p }) => (p.paiva || 1) === paiva);
     const layoutit = [...new Set(omat.map(({ p }) => p.layoutNro))];
     return (
-      <Paneeli key={paiva} otsikko={paivat.length > 1 ? `Päivä ${paiva}` : 'Linja'}>
-        {paiva === paivat[0] ? <>
+      <Paneeli key={paiva} otsikko={paivat.length > 1 ? `Päivä ${paiva}` : 'Linja'} className="aikataulu-tuloste print:break-before-auto">
+        {paiva === paivat[0] ? <div className="print:hidden">
         <div className="mb-2 flex flex-wrap items-center gap-3 text-sm">
           <span className="text-xs text-[hsl(var(--muted-foreground))]">Napautus:</span>
           <label className="flex items-center gap-1"><input type="radio" checked={tila === 'siirto'} onChange={() => setTila('siirto')} /> Vaihda paikkaa</label>
@@ -199,12 +203,12 @@ function LinjaTaulu({ paikat, kisa, napauta, valittu, tila, setTila, kaikilla, s
             ? 'numerot pysyvät paikoillaan ja ampujat vaihtavat numeroa, joten vaihto näkyy kaikilla radoilla ja säilyy uudelleenlaskussa'
             : 'he vaihtavat paikkaa vain tällä radalla ja vievät numeronsa mukanaan (poikkeus)'}. Aloitustuomari kulkee ampujan mukana.`
           : 'Napauta nimeä merkitäksesi aloitustuomarin (näkyy aikataulussa korostettuna).'}</p>
-        </> : null}
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+        </div> : null}
+        <div className={`grid gap-4 md:grid-cols-2 xl:grid-cols-4 print:gap-2 ${TULOSTESARAKKEET[Math.min(layoutit.length, 4)] || ''}`}>
           {layoutit.map((l) => (
             <div key={l}>
               <p className="mb-1 text-sm font-medium">{layoutNimi.get(l) || `Rata ${l}`}</p>
-              <table className="w-full text-sm"><tbody>
+              <table className="w-full text-sm print:text-[8pt] print:leading-tight"><tbody>
                 {omat.filter(({ p }) => p.layoutNro === l).map(({ p, i }) => {
                   if (p.tauko) {
                     return (
@@ -381,11 +385,15 @@ export default function Aikataulu({ varasto, kisa, setKisa }) {
         {esikatselu ? <Button onClick={() => tallenna(esikatselu.paikat, true)} disabled={kiireinen}>Tallenna aikataulu</Button> : null}
         {!esikatselu && muokattu ? <Button onClick={() => tallenna(muokattu)} disabled={kiireinen}>Tallenna muutokset</Button> : null}
       </>}>
-      <Viesti tyyppi="virhe">{laskuVirhe || virhe}</Viesti>
-      <Viesti tyyppi="ok">{ok}</Viesti>
-      {!ryhmittain ? <CompakValinnat valinnat={valinnat} aseta={asetaValinnat} kisa={kisa} /> : null}
-      {esikatselu ? <Viesti tyyppi="varoitus">Esikatselu: tallenna, jotta aikataulu näkyy yleisölle ja laitteille.</Viesti> : null}
-      {!esikatselu && muokattu ? <Viesti tyyppi="varoitus">Paikkoja tai aloitustuomareita on muutettu: tallenna muutokset. Kaikilla radoilla tehdyt vaihdot vaihtavat ampujien numerot ja säilyvät, kun linja lasketaan uudelleen; yhden radan poikkeukset katoavat.</Viesti> : null}
+      <div className="print:hidden">
+        <Viesti tyyppi="virhe">{laskuVirhe || virhe}</Viesti>
+        <Viesti tyyppi="ok">{ok}</Viesti>
+      </div>
+      {!ryhmittain ? <div className="print:hidden"><CompakValinnat valinnat={valinnat} aseta={asetaValinnat} kisa={kisa} /></div> : null}
+      <p className="hidden print:block text-sm">{kisa.kilpailu.nimi}{kisa.kilpailu.paikka ? `, ${kisa.kilpailu.paikka}` : ''}</p>
+      {naytettava && !naytettava.aikataulu && naytettava.malli !== 'GROUPS' ? <style>{TULOSTESIVU}</style> : null}
+      {esikatselu ? <Viesti tyyppi="varoitus" className="print:hidden">Esikatselu: tallenna, jotta aikataulu näkyy yleisölle ja laitteille.</Viesti> : null}
+      {!esikatselu && muokattu ? <Viesti tyyppi="varoitus" className="print:hidden">Paikkoja tai aloitustuomareita on muutettu: tallenna muutokset. Kaikilla radoilla tehdyt vaihdot vaihtavat ampujien numerot ja säilyvät, kun linja lasketaan uudelleen; yhden radan poikkeukset katoavat.</Viesti> : null}
       {!naytettava ? <Viesti>Aikataulua ei ole vielä tehty.</Viesti>
         : naytettava.aikataulu ? <RyhmaTaulu aikataulu={naytettava.aikataulu} kisa={kisa} />
           : naytettava.malli === 'GROUPS' ? <TallennettuRyhmaTaulu paikat={naytettava.paikat} kisa={kisa} />
