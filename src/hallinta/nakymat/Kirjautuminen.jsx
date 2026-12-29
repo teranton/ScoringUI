@@ -29,9 +29,10 @@ function GoogleNappi({ onTunniste, onVirhe, vihje }) {
   return <div ref={paikka} />;
 }
 
-export default function Kirjautuminen({ varasto, onKirjautunut, kutsu = null }) {
+// `vanhentunut`: edellisen istunnon sähköposti, kun istunto vanheni kesken työn (näytetään sivun päällä).
+export default function Kirjautuminen({ varasto, onKirjautunut, kutsu = null, vanhentunut = '' }) {
   const { kiireinen, virhe, setVirhe, aja } = useToiminto();
-  const [sahkoposti, setSahkoposti] = useState(kutsu?.sahkoposti || '');
+  const [sahkoposti, setSahkoposti] = useState(kutsu?.sahkoposti || vanhentunut || '');
   const malli = varasto.tyyppi === 'malli';
   const clientId = googleClientId();
 
@@ -47,9 +48,14 @@ export default function Kirjautuminen({ varasto, onKirjautunut, kutsu = null }) 
 
   return (
     <div className="mx-auto max-w-md">
-      <Paneeli otsikko={kutsu ? 'Kutsu kilpailun järjestäjäksi' : 'Kirjaudu järjestäjänä'}>
+      <Paneeli otsikko={kutsu ? 'Kutsu kilpailun järjestäjäksi' : vanhentunut ? 'Kirjaudu uudelleen' : 'Kirjaudu järjestäjänä'}>
         <div className="space-y-4">
-          {kutsu?.sahkoposti ? (
+          {vanhentunut ? (
+            <p className="text-sm">
+              Kirjautuminen on vanhentunut. Kirjaudu uudelleen, niin jatkat tältä sivulta. Tallentamattomat muutokset
+              säilyvät sivulla; tallenna ne uudelleen kirjautumisen jälkeen.
+            </p>
+          ) : kutsu?.sahkoposti ? (
             <p className="text-sm">
               Sinut on kutsuttu kilpailun järjestäjäksi. Kirjaudu Google-tilillä <strong>{kutsu.sahkoposti}</strong>:
               kilpailu aukeaa vain sillä tilillä.
@@ -68,7 +74,7 @@ export default function Kirjautuminen({ varasto, onKirjautunut, kutsu = null }) 
               <Button type="submit" disabled={kiireinen}><LogIn className="h-4 w-4" aria-hidden /> Kirjaudu</Button>
             </form>
           ) : clientId ? (
-            <GoogleNappi onTunniste={(idToken) => kirjaudu({ idToken })} onVirhe={setVirhe} vihje={kutsu?.sahkoposti || ''} />
+            <GoogleNappi onTunniste={(idToken) => kirjaudu({ idToken })} onVirhe={setVirhe} vihje={kutsu?.sahkoposti || vanhentunut || ''} />
           ) : (
             <Viesti tyyppi="varoitus">Google-kirjautumista ei ole määritetty (VITE_GOOGLE_CLIENT_ID).</Viesti>
           )}
