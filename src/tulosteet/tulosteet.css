@@ -467,12 +467,15 @@
 .tulos-osio thead { display: table-header-group; }
 .tulos-osio tr { break-inside: avoid; }
 .aikataulu-paiva > h2 { font-size: 13pt; font-weight: 700; margin: 2mm 0; }
-.aikataulu-linjat { display: grid; gap: 5mm; }
+.aikataulu-linjat { display: flex; gap: 5mm; align-items: flex-start; }
+.aikataulu-linjat > .aikataulu-linja { flex: 1 1 0; min-width: 0; }
 .aikataulu-linja { break-inside: auto; font-size: 9pt; }
 .aikataulu-linja tr { break-inside: avoid; }
 /* Compak-linja ruudukkona kuten taulukon aikataulu: solujen reunat, lähdön vaihtuessa paksumpi viiva, rivi per ampuja. */
 .aikataulu-linja table { border: 1pt solid #000; }
-.aikataulu-linja th, .aikataulu-linja td { padding: 0.5mm 1.2mm; border: 0.5pt solid #777; }
+/* Kiinteä rivikorkeus: malli.js linjanSivut laskee rivit sivulle tämän mukaan (vaaka 30, pysty 48). */
+.aikataulu-linja th, .aikataulu-linja td { height: 4.6mm; line-height: 4mm; padding: 0 1.2mm; border: 0.5pt solid #777; white-space: nowrap; overflow: hidden; }
+.aikataulu-linja h2 { margin: 0 0 1mm; }
 .aikataulu-linja th { background: #e5e5e5; border-bottom: 1pt solid #000; }
 .aikataulu-linja tr.uusi-lahto td { border-top: 1pt solid #000; }
 .aikataulu-linja .aika { width: 12mm; font-weight: 700; }
@@ -501,7 +504,8 @@
     break-after: page;
   }
 
-  .tuloste-virta {
+  .tuloste-virta,
+  .tuloste-virta.vaaka-virta {
     width: auto;
     min-height: 0;
     padding: 0;
