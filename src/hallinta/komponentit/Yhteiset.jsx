@@ -10,9 +10,9 @@ export function Sivu({ otsikko, kuvaus, toiminnot, children }) {
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">{otsikko}</h1>
-          {kuvaus ? <p className="mt-1 max-w-3xl text-sm text-[hsl(var(--muted-foreground))]">{kuvaus}</p> : null}
+          {kuvaus ? <p className="print:hidden mt-1 max-w-3xl text-sm text-[hsl(var(--muted-foreground))]">{kuvaus}</p> : null}
         </div>
-        {toiminnot ? <div className="flex flex-wrap gap-2">{toiminnot}</div> : null}
+        {toiminnot ? <div className="flex flex-wrap gap-2 print:hidden">{toiminnot}</div> : null}
       </header>
       {children}
     </section>
