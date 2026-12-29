@@ -471,7 +471,11 @@
 .aikataulu-linjat > .aikataulu-linja { flex: 1 1 0; min-width: 0; }
 .aikataulu-linja { break-inside: auto; font-size: 9pt; }
 .aikataulu-linja tr { break-inside: avoid; }
-/* Kiinteä rivikorkeus: malli.js linjanSivut laskee rivit sivulle tämän mukaan (vaaka 22, pysty 34). */
+/* Kiinteä rivikorkeus ja sarakeleveydet: malli.js linjanSivut laskee rivit sivulle tämän mukaan, ja jatkosivujen
+   sarakkeet osuvat ensimmäisen sivun kohdalle. */
+.aikataulu-linja table { table-layout: fixed; width: 100%; }
+.aikataulu-linja .aika { width: 11mm; }
+.aikataulu-linja .nro { width: 8mm; }
 .aikataulu-linja th, .aikataulu-linja td { padding: 0 1.2mm; }
 .aikataulu-linja td { height: 6.4mm; line-height: 1.1; }
 .aikataulu-linja .rivi-nimi div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
