@@ -257,3 +257,18 @@ test('linjanSivut: neljä rataa sivulla, rivit kiinteinä paloina, päivä jatku
   assert.equal(sivut[1].radat[1].rivit.length, 18);
   assert.equal(linjanSivut([{ paiva: 1, radat: [rata(1, 60)] }], false).length, 2);
 });
+
+test('aikataulunTuloste: korostukset asetuksista ja aloitustuomari', () => {
+  const t = aikataulunTuloste({
+    radat: [{ nro: 1, nimi: 'Rata 1', paiva: '2027-05-15' }],
+    osallistujat: [
+      { nro: 1, nimi: 'A', sarja: 'Y73', seura: 'HyMa' },
+      { nro: 2, nimi: 'B', sarja: 'Y', seura: 'HyMa' },
+      { nro: 3, nimi: 'C', sarja: 'Y', seura: 'Muu' },
+      { nro: 4, nimi: 'D', sarja: 'Y73', seura: 'Muu' }
+    ],
+    aikataulu: { 1: [{ aika: '9.00', nro: 1 }, { aika: '9.00', nro: 2 }, { aika: '9.00', nro: 3 }, { aika: '9.25', nro: 4, tuomari: true }] },
+    asetukset: { korostukset: { eiTuomaroivat: ['Y73'], seurat: ['HyMa'] } }
+  });
+  assert.deepEqual(t.paivat[0].radat[0].rivit.map((r) => r.korostus), ['ei-tuomaroiva', 'jarjestava', undefined, 'tuomari']);
+});

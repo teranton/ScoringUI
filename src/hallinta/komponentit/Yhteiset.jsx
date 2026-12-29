@@ -2,6 +2,7 @@
 // Hallinnan yhteiset palat: sivun otsikko, kentät, ilmoitukset ja asynkronisen toiminnon tila.
 import { AlertTriangle, CheckCircle2, Info, Loader2 } from 'lucide-react';
 import { cn } from '../../lib/utils';
+import { kenttaLuokka } from './apu.js';
 
 
 export function Sivu({ otsikko, kuvaus, toiminnot, children }) {
@@ -42,6 +43,21 @@ export function Kentta({ otsikko, ohje, virhe, children, className }) {
         : ohje ? <span className="mt-1 block text-xs text-[hsl(var(--muted-foreground))]">{ohje}</span> : null}
     </label>
   );
+}
+
+/** Asetuksen syöte kuvauksen mukaan (logiikka/asetukset.js): valikko, luku, kello, päivä tai teksti. */
+export function AsetusSyote({ kuvaus, arvo, muuta }) {
+  if (kuvaus.valinnat) {
+    return (
+      <select className={kenttaLuokka} value={arvo} onChange={(e) => muuta(e.target.value)} disabled={kuvaus.vainLuku}>
+        {!kuvaus.valinnat.includes('') ? <option value="">(oletus)</option> : null}
+        {kuvaus.valinnat.map((v) => <option key={v} value={v}>{kuvaus.nimet?.[v] ?? v}</option>)}
+        {arvo && !kuvaus.valinnat.includes(arvo) ? <option value={arvo}>{arvo} (ei kelpaa)</option> : null}
+      </select>
+    );
+  }
+  const tyyppi = { luku: 'number', pvm: 'date', kello: 'time', aika: 'datetime-local' }[kuvaus.tyyppi] || 'text';
+  return <input className={kenttaLuokka} type={tyyppi} value={arvo} onChange={(e) => muuta(e.target.value)} readOnly={kuvaus.vainLuku} />;
 }
 
 const VIESTIT = {

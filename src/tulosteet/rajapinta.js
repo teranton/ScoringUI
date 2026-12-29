@@ -1,5 +1,6 @@
 // Neon-rajapinnan kilpailumalli (GET /api/hallinta?toiminto=kisa, db/API.md) tulostedataksi (malli.js).
 // Tulokset lasketaan samalla laskeTulokset-funktiolla kuin julkinen Tulokset Y.
+import { aikataulunKorostukset } from '../utils/aikataulunKorostukset.js';
 import { laskeTulokset, onVapaaPaikka } from '../tietokanta/tuloslaskenta.js';
 import { omaMateriaali } from '../utils/omatMateriaalit.js';
 
@@ -169,7 +170,7 @@ export function sovitaKilpailumalli(malli) {
     if (r.layout_nro == null) continue;
     (aikataulu[r.layout_nro] ||= []).push(r.tauko
       ? { tauko: true, aika: teksti(r.aika), teksti: teksti(r.teksti) || 'TAUKO' }
-      : { aika: teksti(r.aika), nro: r.numero, nimi: teksti(r.nimi) });
+      : { aika: teksti(r.aika), nro: r.numero, nimi: teksti(r.nimi), tuomari: Boolean(r.tuomari) });
   }
   return {
     kisa: {
@@ -188,6 +189,8 @@ export function sovitaKilpailumalli(malli) {
       tyhjanSymboli: teksti(asetukset['Tyhjän ruudun symboli']) || undefined,
       eiTuomaroivatSarjat: lista(asetukset['Ei tuomaroivat:']),
       bibTuomaroivat: totuus(asetukset['Bib tuomaroivat']),
+      // Aikataulun korostukset kuten hallinnan Aikataulu-sivulla ja master-pohjan aikataulussa.
+      korostukset: aikataulunKorostukset(asetukset),
       highGunPoisSarjoista: totuus(asetukset.HIGH_GUN_POIS_SARJOISTA, true)
     },
     tulokset: tulostenSarjat(malli)

@@ -8,7 +8,7 @@ import { asetustenVirheet, tasotTyypille } from '../logiikka/asetukset.js';
 import { RistiriitaVirhe } from '../data/virheet.js';
 import { saa } from '../logiikka/oikeudet.js';
 import { reitti } from '../reititys.js';
-import { Kentta, Sivu, Viesti } from '../komponentit/Yhteiset.jsx';
+import { AsetusSyote, Kentta, Sivu, Viesti } from '../komponentit/Yhteiset.jsx';
 import { kenttaLuokka, useToiminto } from '../komponentit/apu.js';
 
 // Tason väri (vihreä, sininen, harmaa, tumma harmaa) otsikkokaistassa; nimi ja numero kertovat tason myös ilman väriä.
@@ -53,20 +53,6 @@ function Taso({ taso, children, virheita }) {
       {runko}
     </details>
   );
-}
-
-function syote(kuvaus, arvo, muuta) {
-  if (kuvaus.valinnat) {
-    return (
-      <select className={kenttaLuokka} value={arvo} onChange={(e) => muuta(e.target.value)} disabled={kuvaus.vainLuku}>
-        {!kuvaus.valinnat.includes('') ? <option value="">(oletus)</option> : null}
-        {kuvaus.valinnat.map((v) => <option key={v} value={v}>{kuvaus.nimet?.[v] ?? v}</option>)}
-        {arvo && !kuvaus.valinnat.includes(arvo) ? <option value={arvo}>{arvo} (ei kelpaa)</option> : null}
-      </select>
-    );
-  }
-  const tyyppi = { luku: 'number', pvm: 'date', kello: 'time', aika: 'datetime-local' }[kuvaus.tyyppi] || 'text';
-  return <input className={kenttaLuokka} type={tyyppi} value={arvo} onChange={(e) => muuta(e.target.value)} readOnly={kuvaus.vainLuku} />;
 }
 
 function Osio({ nimi, children }) {
@@ -132,12 +118,15 @@ export default function Asetukset({ varasto, kisa, setKisa, istunto }) {
               </div>
             </Osio>
           ) : null}
+          {t.taso === 3 ? (
+            <p className="text-sm text-[hsl(var(--muted-foreground))]">Aloitusaika, aikataulun välit ja korostukset ovat <a className="underline" href={reitti('k', kilpailu.id, 'aikataulu')}>Aikataulu-sivulla</a>, jossa muutos näkyy heti.</p>
+          ) : null}
           {t.taso === 4 ? <Viesti tyyppi="varoitus">Nämä kirjoittaa kisan luonti tai toiminto (aikataulu, mobiilikirjaus). Muuta vain, jos tiedät mitä teet.</Viesti> : null}
           {t.osiot.map((o) => (
             <Osio key={o.nimi} nimi={t.osiot.length > 1 || t.taso === 1 ? o.nimi : ''}>
               {o.asetukset.map((a) => (
                 <Kentta key={a.avain} otsikko={a.selite} ohje={a.ohje} virhe={virheet[a.avain]}>
-                  {syote(a, asetukset[a.avain] ?? '', (v) => setAsetukset((x) => ({ ...x, [a.avain]: v })))}
+                  <AsetusSyote kuvaus={a} arvo={asetukset[a.avain] ?? ''} muuta={(v) => setAsetukset((x) => ({ ...x, [a.avain]: v }))} />
                 </Kentta>
               ))}
             </Osio>

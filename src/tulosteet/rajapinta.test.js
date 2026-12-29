@@ -22,7 +22,7 @@ test('Compak-malli: radat, aikataulu taukoineen, peruttu ja vapaa paikka pois, a
   const d = sovitaKilpailumalli({
     kilpailu: {
       id: 'k1', nimi: 'Kisa', tyyppi: 'compak', alku: '2027-05-15', loppu: '2027-05-15', paikka: 'P',
-      asetukset: { KILPAILUNSTATUS: 'RUNNING', 'Ei tuomaroivat:': 'Y73', 'Bib tuomaroivat': true, 'Tyhjän ruudun symboli': 'X' }
+      asetukset: { KILPAILUNSTATUS: 'RUNNING', 'Ei tuomaroivat:': 'Y73', 'Bib tuomaroivat': true, 'Tyhjän ruudun symboli': 'X', 'Korostukset päällä': 'TRUE', 'Järjestävät seurat:': 'HyMa', 'Isäntäseura': 'FALSE' }
     },
     layoutit: [{ nro: 2, nimi: 'Rata 2', paiva: 1, ohjelma: 'SDD' }, { nro: 1, nimi: 'Rata 1', paiva: 1, ohjelma: 'SSSD' }],
     asemat: [{ nro: 1, layout_nro: 1, maks: 25 }, { nro: 2, layout_nro: 2, maks: 25 }],
@@ -41,7 +41,7 @@ test('Compak-malli: radat, aikataulu taukoineen, peruttu ja vapaa paikka pois, a
   assert.equal(d.kisa.tila, 'RUNNING');
   assert.deepEqual(d.kisa.logot, ['https://x/logo.png']);
   assert.deepEqual(d.radat.map((r) => [r.nro, r.ohjelma, r.asemat.length]), [[1, 'SSSD', 5], [2, 'SDD', 5]]);
-  assert.deepEqual(d.asetukset, { tyhjanSymboli: 'X', eiTuomaroivatSarjat: ['Y73'], bibTuomaroivat: true, highGunPoisSarjoista: true });
+  assert.deepEqual(d.asetukset, { tyhjanSymboli: 'X', eiTuomaroivatSarjat: ['Y73'], bibTuomaroivat: true, korostukset: { eiTuomaroivat: ['Y73'], seurat: [] }, highGunPoisSarjoista: true });
   assert.equal(d.osallistujat.length, 2);
   const kortti = compakKortit(d)[0];
   assert.deepEqual(kortti.rivit.filter(Boolean).map((r) => r.nimi || r.teksti), ['Aa A', 'TAUKO']);

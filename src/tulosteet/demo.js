@@ -73,14 +73,14 @@ function compak() {
     const kierretty = o.slice(ri * 12).concat(o.slice(0, ri * 12));
     kierretty.forEach((a, i) => {
       if (i === 30) jono.push({ tauko: true, aika: aika(9 * 60 + 30 * 5), teksti: 'TAUKO' });
-      jono.push({ aika: aika(9 * 60 + Math.floor(i / 6) * 25), nro: a.nro, nimi: a.nimi, peruttu: a.peruttu });
+      jono.push({ aika: aika(9 * 60 + Math.floor(i / 6) * 25), nro: a.nro, nimi: a.nimi, peruttu: a.peruttu, tuomari: i % 6 === 0 });
     });
     aikataulu[rata.nro] = jono;
   });
   return {
     kisa: { id: 'demo-compak', nimi: 'Demo Compak', paikka: 'Esimerkkilä', paivat: ['2027-05-15'], tyyppi: 'COMPAK', tila: 'TULOSSA', jarjestaja: 'Malliseura', logot: DEMO_LOGOT },
     radat, osallistujat: o, aikataulu, ryhmaAikataulu: [],
-    asetukset: { tyhjanSymboli: '//', eiTuomaroivatSarjat: ['Y73', 'Y20'], bibTuomaroivat: true },
+    asetukset: { tyhjanSymboli: '//', eiTuomaroivatSarjat: ['Y73', 'Y20'], bibTuomaroivat: true, korostukset: { eiTuomaroivat: ['Y73', 'Y20'], seurat: ['Malliseura'] } },
     tulokset: tulokset(o)
   };
 }
