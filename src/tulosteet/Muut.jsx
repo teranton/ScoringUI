@@ -129,7 +129,7 @@ function LinjanRata({ rata, jatkuu }) {
           {rata.rivit.map((r, i) => (r.tauko ? (
             <tr key={i} className="tauko"><td className="aika">{r.aika}</td><td colSpan={2}>{r.teksti}</td></tr>
           ) : (
-            <tr key={i}>
+            <tr key={i} className={r.korostus || undefined}>
               <td className="aika">{r.aika}</td>
               <td className="nro">{r.nro}</td>
               <td className="rivi-nimi"><div>{r.nimi}</div>{sarjaJaSeura(r) && <div className="jasenet">{sarjaJaSeura(r)}</div>}</td>

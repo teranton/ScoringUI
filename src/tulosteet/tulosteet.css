@@ -481,6 +481,11 @@
 .aikataulu-linja .rivi-nimi div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .aikataulu-linja .jasenet { font-size: 7.5pt; line-height: 1.05; color: #444; }
 /* Vaalea pystyviiva ratojen välissä. */
+.aikataulu-linja tr.tuomari td { background: #d9d7d7; color: #e50b0b; font-weight: 700; }
+.aikataulu-linja tr.ei-tuomaroiva td { background: #fff9e6; color: #997300; font-weight: 700; }
+.aikataulu-linja tr.jarjestava td { background: #f2f9f2; color: #2d592d; font-weight: 700; }
+.aikataulu-linja tr[class] td { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.aikataulu-linja tr[class] .jasenet { color: inherit; font-weight: 400; }
 .aikataulu-linjat > .aikataulu-linja + .aikataulu-linja { border-left: 0.75pt solid #bbb; padding-left: 2.5mm; }
 .aikataulu-ryhmat { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 5mm; font-size: 9pt; }
 

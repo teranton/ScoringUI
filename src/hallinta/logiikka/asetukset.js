@@ -41,8 +41,8 @@ export const ASETUSOSIOT = [
     taso: 1,
     nimi: 'Kilpailupäivä ja seurat',
     asetukset: [
-      { avain: 'ALOITUS_AIKA', selite: 'Aloitusaika', tyyppi: 'kello' },
-      { avain: 'Järjestävät seurat:', selite: 'Järjestävät seurat', ohje: 'Pilkuilla. Layoutien nimet ovat Radat-sivulla.' }
+      { avain: 'ALOITUS_AIKA', selite: 'Aloitusaika', tyyppi: 'kello', aikataulu: 'aika' },
+      { avain: 'Järjestävät seurat:', selite: 'Järjestävät seurat', ohje: 'Pilkuilla, esim. HSA, NoSA.', aikataulu: 'korostus', myosAsetuksissa: true }
     ]
   },
   {
@@ -62,25 +62,27 @@ export const ASETUSOSIOT = [
     taso: 3,
     nimi: 'Aikataulu ja ryhmät',
     asetukset: [
-      { avain: 'AMPUJAN_AIKA', selite: 'Ampujan aika (Compak linja, m:ss)', vain: ['COMPAK'] },
+      { avain: 'AMPUJAN_AIKA', selite: 'Ampujan aika (Compak linja, m:ss)', vain: ['COMPAK'], aikataulu: 'aika', linja: true },
       { avain: 'LAYOUT/PÄIVÄ', selite: 'Layoutteja ensimmäisenä päivänä', tyyppi: 'luku', ohje: 'Kaksipäiväisessä kisassa; tyhjä = yksi päivä.' },
       { avain: 'AIKATAULURYHMAKOKO', selite: 'Ryhmäkoko', valinnat: ['INLINE', '5', '6'] },
-      { avain: 'RYHMAVALI', selite: 'Ryhmien lähtöväli (min)', tyyppi: 'luku' },
-      { avain: 'ISTUNTOTAUKO', selite: 'Tauko istuntojen välissä (min)', tyyppi: 'luku' },
+      { avain: 'RYHMAVALI', selite: 'Ryhmien lähtöväli (min)', tyyppi: 'luku', aikataulu: 'aika', ryhmat: true },
+      { avain: 'ISTUNTOTAUKO', selite: 'Tauko istuntojen välissä (min)', tyyppi: 'luku', aikataulu: 'aika', ryhmat: true },
       { avain: 'ALOITUSTAPA', selite: 'Ryhmien aloitus', valinnat: ['PERAKKAIN', 'ASEMILTA'], vain: ['SPORTING', 'FITASC', 'ESP'],
-        nimet: { PERAKKAIN: 'Peräkkäin ensimmäiseltä asemalta', ASEMILTA: 'Yhtä aikaa eri asemilta' } },
-      { avain: 'RATOJA_RINNAKKAIN', selite: 'Ratoja yhtä aikaa', tyyppi: 'luku', ohje: 'Tyhjä = kaikki päivän layoutit rinnakkain.' }
+        nimet: { PERAKKAIN: 'Peräkkäin ensimmäiseltä asemalta', ASEMILTA: 'Yhtä aikaa eri asemilta' }, aikataulu: 'aika', ryhmat: true },
+      { avain: 'RATOJA_RINNAKKAIN', selite: 'Ratoja yhtä aikaa', tyyppi: 'luku', ohje: 'Tyhjä = kaikki päivän layoutit rinnakkain.', aikataulu: 'aika', ryhmat: true }
     ]
   },
   {
     taso: 3,
     nimi: 'Tuomarointi ja korostukset',
     asetukset: [
-      { avain: 'Ei tuomaroivat:', selite: 'Sarjat, jotka eivät tuomaroi', ohje: 'Pilkuilla, esim. Y66, Y73, Y17.' },
-      { avain: 'Bib tuomaroivat', selite: 'Tuomaroivat numerolapussa' },
-      { avain: 'Korostukset päällä', selite: 'Korosta aikataulussa sarjat, jotka eivät tuomaroi', valinnat: KYLLA_EI, nimet: { TRUE: 'Kyllä', FALSE: 'Ei' },
-        ohje: 'Sarjat kohdasta "Sarjat, jotka eivät tuomaroi".' },
-      { avain: 'Isäntäseura', selite: 'Isäntäseura' }
+      { avain: 'Ei tuomaroivat:', selite: 'Sarjat, jotka eivät tuomaroi', ohje: 'Pilkuilla, esim. Y66, Y73, Y17. Arvonta levittää ne ryhmiin.', aikataulu: 'korostus', myosAsetuksissa: true },
+      { avain: 'Bib tuomaroivat', selite: 'Punainen palkki ei tuomaroivien numerolappuun', valinnat: KYLLA_EI, nimet: { TRUE: 'Kyllä', FALSE: 'Ei' } },
+      { avain: 'Korostukset päällä', selite: 'Korosta ei tuomaroivat sarjat', valinnat: KYLLA_EI, nimet: { TRUE: 'Kyllä', FALSE: 'Ei' },
+        ohje: 'Keltaisella aikataulussa.', aikataulu: 'korostus' },
+      // Taulukossa avain on "Isäntäseura", mutta arvo on kytkin (TimetableTauko.js switchClub), ei seuran nimi.
+      { avain: 'Isäntäseura', selite: 'Korosta järjestävät seurat', valinnat: KYLLA_EI, nimet: { TRUE: 'Kyllä', FALSE: 'Ei' },
+        ohje: 'Vihreällä aikataulussa.', aikataulu: 'korostus' }
     ]
   },
   {
@@ -130,10 +132,28 @@ export function osiotTyypille(tyyppi) {
     .filter((o) => o.asetukset.length);
 }
 
-/** Tasot osioineen kilpailun tyypille: [{ taso, nimi, ohje, auki, osiot }]. */
+/**
+ * Tasot osioineen kilpailun tyypille: [{ taso, nimi, ohje, auki, osiot }]. Aikataulu-sivulla muutettavat asetukset
+ * (`aikataulu`) eivät ole täällä, paitsi `myosAsetuksissa` (käytetään muuallakin, esim. arvonnassa).
+ */
 export function tasotTyypille(tyyppi) {
-  const osiot = osiotTyypille(tyyppi);
+  const osiot = osiotTyypille(tyyppi)
+    .map((o) => ({ ...o, asetukset: o.asetukset.filter((a) => !a.aikataulu || a.myosAsetuksissa) }))
+    .filter((o) => o.asetukset.length);
   return TASOT.map((t) => ({ ...t, osiot: osiot.filter((o) => o.taso === t.taso) }));
+}
+
+/**
+ * Aikataulu-sivun asetukset: { aika: [...], korostus: [...] }. Compak linjalla ampujan aika, ryhmäaikataululla
+ * lähtöväli, tauko, aloitustapa (ei Compak) ja ratoja yhtä aikaa.
+ */
+export function aikataulunAsetukset(tyyppi, ryhmittain) {
+  const kaikki = osiotTyypille(tyyppi).flatMap((o) => o.asetukset).filter((a) => a.aikataulu)
+    .filter((a) => (a.linja ? !ryhmittain : true) && (a.ryhmat ? ryhmittain : true));
+  // Korostuksissa lista ja sen kytkin rinnakkain.
+  const jarjestys = ['Ei tuomaroivat:', 'Korostukset päällä', 'Järjestävät seurat:', 'Isäntäseura'];
+  const korostus = kaikki.filter((a) => a.aikataulu === 'korostus').sort((x, y) => jarjestys.indexOf(x.avain) - jarjestys.indexOf(y.avain));
+  return { aika: kaikki.filter((a) => a.aikataulu === 'aika'), korostus };
 }
 
 /**

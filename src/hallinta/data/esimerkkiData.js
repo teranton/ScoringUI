@@ -16,7 +16,8 @@ function rakennaKilpailu({ id, nimi, tyyppi, kiekot, alku, loppu, paikka, ampuji
     KILPAILUNSTATUS: tila,
     ILMOITTAUTUMISEN_SARJAT: 'Y, Y20, Y56, Y66, N',
     OSALLISTUMISMAKSU: '45',
-    'Ei tuomaroivat:': 'Y20, N'
+    'Ei tuomaroivat:': 'Y20, N',
+    'Korostukset päällä': 'TRUE'
   };
   const osallistujat = [];
   for (let i = 0; i < ampujia; i++) {

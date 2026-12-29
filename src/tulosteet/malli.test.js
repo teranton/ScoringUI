@@ -219,12 +219,17 @@ test('aikataulunTuloste: Compak-linja päivittäin, ryhmäaikataulu ja ryhmien a
   ];
   const radat = [{ nro: 1, nimi: 'Rata 1', paiva: '2027-05-15' }, { nro: 2, nimi: 'Rata 2', paiva: '2027-05-16' }];
   const linja = aikataulunTuloste({ radat, osallistujat, ryhmaAikataulu: [], aikataulu: {
-    1: [{ aika: '9.00', nro: 1, nimi: 'A' }, { tauko: true, aika: '9.30', teksti: 'TAUKO' }, { aika: '9.40', nro: 3, nimi: 'C' }],
+    1: [{ aika: '9.00', nro: 1, nimi: 'A' }, { tauko: true, aika: '9.30', teksti: 'TAUKO' }, { aika: '9.40', nro: 3, nimi: 'C' }, { aika: '9.43', nro: 4 }, { aika: '9.46', nro: 5, nimi: 'Poistettu' }],
     2: [{ aika: '9.00', nro: 2, nimi: 'B' }]
   } });
   assert.equal(linja.tyyppi, 'linja');
   assert.deepEqual(linja.paivat.map((p) => [p.paiva, p.radat.map((r) => r.nimi)]), [['2027-05-15', ['Rata 1']], ['2027-05-16', ['Rata 2']]]);
-  assert.deepEqual(linja.paivat[0].radat[0].rivit, [{ aika: '9.00', nro: 1, nimi: 'A', sarja: 'Y', seura: 'S1' }, { tauko: true, aika: '9.30', teksti: 'TAUKO' }]);
+  // Peruttu (3), vapaa (4) ja poistetun ampujan numero (5) näkyvät tyhjinä paikkoina.
+  assert.deepEqual(linja.paivat[0].radat[0].rivit, [
+    { aika: '9.00', nro: 1, nimi: 'A', sarja: 'Y', seura: 'S1' }, { tauko: true, aika: '9.30', teksti: 'TAUKO' },
+    { aika: '9.40', nro: 3, nimi: '', sarja: '', seura: '' }, { aika: '9.43', nro: 4, nimi: '', sarja: '', seura: '' },
+    { aika: '9.46', nro: 5, nimi: '', sarja: '', seura: '' }
+  ]);
   const ryhmat = aikataulunTuloste({ radat, osallistujat, aikataulu: {}, ryhmaAikataulu: [
     { ryhma: 1, rata: 1, paiva: '2027-05-15', aika: '10.00', asema: 1 }, { ryhma: 2, rata: 1, paiva: '2027-05-15', aika: '9.00', asema: 3 }
   ] });
@@ -251,4 +256,19 @@ test('linjanSivut: neljä rataa sivulla, rivit kiinteinä paloina, päivä jatku
     [['1,2,3,4', 22, false], ['1,2,3,4', 27, true], ['1,2,3,4', 21, true], ['5', 3, false]]);
   assert.equal(sivut[1].radat[1].rivit.length, 18);
   assert.equal(linjanSivut([{ paiva: 1, radat: [rata(1, 60)] }], false).length, 2);
+});
+
+test('aikataulunTuloste: korostukset asetuksista ja aloitustuomari', () => {
+  const t = aikataulunTuloste({
+    radat: [{ nro: 1, nimi: 'Rata 1', paiva: '2027-05-15' }],
+    osallistujat: [
+      { nro: 1, nimi: 'A', sarja: 'Y73', seura: 'HyMa' },
+      { nro: 2, nimi: 'B', sarja: 'Y', seura: 'HyMa' },
+      { nro: 3, nimi: 'C', sarja: 'Y', seura: 'Muu' },
+      { nro: 4, nimi: 'D', sarja: 'Y73', seura: 'Muu' }
+    ],
+    aikataulu: { 1: [{ aika: '9.00', nro: 1 }, { aika: '9.00', nro: 2 }, { aika: '9.00', nro: 3 }, { aika: '9.25', nro: 4, tuomari: true }] },
+    asetukset: { korostukset: { eiTuomaroivat: ['Y73'], seurat: ['HyMa'] } }
+  });
+  assert.deepEqual(t.paivat[0].radat[0].rivit.map((r) => r.korostus), ['ei-tuomaroiva', 'jarjestava', undefined, 'tuomari']);
 });

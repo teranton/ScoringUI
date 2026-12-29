@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { suunnitteleRakenne, jaaKiekot, oletusAsetukset } from './kilpailuTyypit.js';
-import { tarkistaAsetus, osiotTyypille, sarjatAsetuksista, tasotTyypille, ASETUSOSIOT } from './asetukset.js';
+import { aikataulunAsetukset, tarkistaAsetus, osiotTyypille, sarjatAsetuksista, tasotTyypille, ASETUSOSIOT } from './asetukset.js';
 import { arvoJarjestys, seuraParit, jaaRyhmiin } from './arvonta.js';
 import { ryhmaAikataulu, aikataulunPaikat, paivienNimet, vaihdaLinjanPaikat, aikataulunJarjestys, linjanRadat, linjanNumerot } from './aikataulu.js';
 import { siistiNimi, nimienMuoto, nimiAvain } from './nimet.js';
@@ -60,11 +60,25 @@ test('asetukset tasoittain: neljä tasoa, jokainen avain kerran, 3 ja 4 suljettu
   assert.equal(new Set(avaimet).size, avaimet.length);
   const tasolla = (n) => tasot.find((t) => t.taso === n).osiot.flatMap((o) => o.asetukset.map((a) => a.avain));
   assert.deepEqual(tasolla(2), ['KILPAILUNSTATUS', 'AIKATAULU_NAKYVYYS', 'LOGOT_NAKYVYYS', 'MOBIILI_TULOKSET']);
-  assert.ok(tasolla(1).includes('ILMOITTAUTUMISEN_SARJAT') && tasolla(1).includes('ALOITUS_AIKA'));
+  assert.ok(tasolla(1).includes('ILMOITTAUTUMISEN_SARJAT') && tasolla(1).includes('Järjestävät seurat:'));
+  // Aikataulu-sivun asetukset eivät ole Asetukset-sivulla, paitsi muuallakin käytetyt sarjat ja seurat.
+  for (const avain of ['ALOITUS_AIKA', 'RYHMAVALI', 'ISTUNTOTAUKO', 'ALOITUSTAPA', 'RATOJA_RINNAKKAIN', 'Korostukset päällä', 'Isäntäseura']) {
+    assert.ok(!tasot.flatMap((t) => t.osiot).some((o) => o.asetukset.some((a) => a.avain === avain)), avain);
+  }
+  assert.ok(tasolla(3).includes('Ei tuomaroivat:') && tasolla(3).includes('LAYOUT/PÄIVÄ'));
   assert.ok(tasolla(4).includes('MOBIILI_NOLLATTU') && tasolla(4).includes('AIKATAULU_MALLI'));
   // Toisen lajin asetukset piilossa: Compakissa ei ryhmien aloitustapaa, Sportingissa ei ampujan aikaa.
   assert.ok(!tasotTyypille('COMPAK').flatMap((t) => t.osiot).some((o) => o.asetukset.some((a) => a.avain === 'ALOITUSTAPA')));
   assert.ok(!tasolla(3).includes('AMPUJAN_AIKA'));
+});
+
+test('Aikataulu-sivun asetukset lajin ja mallin mukaan', () => {
+  const avaimet = (x) => [x.aika.map((a) => a.avain), x.korostus.map((a) => a.avain)];
+  assert.deepEqual(avaimet(aikataulunAsetukset('COMPAK', false)),
+    [['ALOITUS_AIKA', 'AMPUJAN_AIKA'], ['Ei tuomaroivat:', 'Korostukset päällä', 'Järjestävät seurat:', 'Isäntäseura']]);
+  assert.deepEqual(avaimet(aikataulunAsetukset('COMPAK', true))[0], ['ALOITUS_AIKA', 'RYHMAVALI', 'ISTUNTOTAUKO', 'RATOJA_RINNAKKAIN']);
+  assert.deepEqual(avaimet(aikataulunAsetukset('SPORTING', true))[0], ['ALOITUS_AIKA', 'RYHMAVALI', 'ISTUNTOTAUKO', 'ALOITUSTAPA', 'RATOJA_RINNAKKAIN']);
+  assert.equal(tarkistaAsetus('Isäntäseura', 'HyMa'), 'Valitse jokin: TRUE, FALSE.');
 });
 
 test('arvonta on toistettava, säilyttää ampujat ja erottaa seurat', () => {

@@ -13,6 +13,7 @@
 //               joukkueet: [{ sarja, joukkueet: [{ sija, nimi, tulos, jasenet: [] }] }],
 //               highGun: [...] (HIGH_GUN-paikat, sija ≤ paikat) }
 // }
+import { ampujanKorostus } from '../utils/aikataulunKorostukset.js';
 
 export const COMPAK_AMPUJIA_KORTILLA = 25;
 export const COMPAK_KIEKKOJA = 25;
@@ -364,6 +365,8 @@ export function aikataulunTuloste(data) {
   const radat = data?.radat || [];
   const osallistujat = (data?.osallistujat || []).filter((o) => !o.peruttu);
   const nrolla = new Map(osallistujat.filter((o) => o.nro != null).map((o) => [String(o.nro), o]));
+  const korostukset = data?.asetukset?.korostukset;
+  const perututNrot = new Set((data?.osallistujat || []).filter((o) => o.peruttu && o.nro != null).map((o) => String(o.nro)));
   const paivaRadalle = new Map(radat.map((r) => [Number(r.nro), teksti(r.paiva)]));
   const nimiRadalle = new Map(radat.map((r) => [Number(r.nro), teksti(r.nimi) || `Rata ${r.nro}`]));
   const paivittain = (avaimet) => [...new Set(avaimet)].sort((a, b) => a.localeCompare(b));
@@ -373,11 +376,19 @@ export function aikataulunTuloste(data) {
       nro: Number(nro),
       nimi: nimiRadalle.get(Number(nro)) || `Rata ${nro}`,
       paiva: paivaRadalle.get(Number(nro)) || '',
-      rivit: (jono || []).filter((r) => r && !r.peruttu && (r.tauko || !nrolla.size || r.nro == null || nrolla.has(String(r.nro))))
+      // Vapaat ja perutut numerot näkyvät ilman nimeä: ampujat näkevät tyhjät paikat (linja voi edetä aikataulua nopeammin).
+      rivit: (jono || []).filter(Boolean)
         .map((r) => {
           if (r.tauko) return { tauko: true, aika: teksti(r.aika), teksti: teksti(r.teksti) || 'TAUKO' };
-          const o = r.nro != null ? nrolla.get(String(r.nro)) : null;
-          return { aika: teksti(r.aika), nro: r.nro ?? '', nimi: teksti(r.nimi) || teksti(o?.nimi), sarja: teksti(o?.sarja), seura: teksti(o?.seura) };
+          const nro = r.nro != null ? String(r.nro) : null;
+          const o = nro ? nrolla.get(nro) : null;
+          // Numero ilman (perumatonta) osallistujaa on vapaa, vaikka rivillä olisi vanha nimi (poistettu tai peruttu ampuja).
+          const vapaa = r.peruttu || (nro && !o && (nrolla.size > 0 || perututNrot.has(nro)));
+          if (vapaa) return { aika: teksti(r.aika), nro: r.nro ?? '', nimi: '', sarja: '', seura: '' };
+          // Korostus kuten taulukon aikataulussa: aloitustuomari, sitten ei tuomaroiva sarja, sitten järjestävä seura.
+          const k = ampujanKorostus(korostukset, o);
+          const korostus = r.tuomari ? 'tuomari' : k.eiTuomaroiva ? 'ei-tuomaroiva' : k.jarjestava ? 'jarjestava' : '';
+          return { aika: teksti(r.aika), nro: r.nro ?? '', nimi: teksti(r.nimi) || teksti(o?.nimi), sarja: teksti(o?.sarja), seura: teksti(o?.seura), ...(korostus ? { korostus } : {}) };
         })
     })).filter((l) => l.rivit.length).sort((a, b) => a.nro - b.nro);
     if (!linjat.length) return null;
