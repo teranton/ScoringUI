@@ -219,12 +219,16 @@ test('aikataulunTuloste: Compak-linja päivittäin, ryhmäaikataulu ja ryhmien a
   ];
   const radat = [{ nro: 1, nimi: 'Rata 1', paiva: '2027-05-15' }, { nro: 2, nimi: 'Rata 2', paiva: '2027-05-16' }];
   const linja = aikataulunTuloste({ radat, osallistujat, ryhmaAikataulu: [], aikataulu: {
-    1: [{ aika: '9.00', nro: 1, nimi: 'A' }, { tauko: true, aika: '9.30', teksti: 'TAUKO' }, { aika: '9.40', nro: 3, nimi: 'C' }],
+    1: [{ aika: '9.00', nro: 1, nimi: 'A' }, { tauko: true, aika: '9.30', teksti: 'TAUKO' }, { aika: '9.40', nro: 3, nimi: 'C' }, { aika: '9.43', nro: 4 }],
     2: [{ aika: '9.00', nro: 2, nimi: 'B' }]
   } });
   assert.equal(linja.tyyppi, 'linja');
   assert.deepEqual(linja.paivat.map((p) => [p.paiva, p.radat.map((r) => r.nimi)]), [['2027-05-15', ['Rata 1']], ['2027-05-16', ['Rata 2']]]);
-  assert.deepEqual(linja.paivat[0].radat[0].rivit, [{ aika: '9.00', nro: 1, nimi: 'A', sarja: 'Y', seura: 'S1' }, { tauko: true, aika: '9.30', teksti: 'TAUKO' }]);
+  // Peruttu (3) ja vapaa numero (4) näkyvät tyhjinä paikkoina.
+  assert.deepEqual(linja.paivat[0].radat[0].rivit, [
+    { aika: '9.00', nro: 1, nimi: 'A', sarja: 'Y', seura: 'S1' }, { tauko: true, aika: '9.30', teksti: 'TAUKO' },
+    { aika: '9.40', nro: 3, nimi: '', sarja: '', seura: '' }, { aika: '9.43', nro: 4, nimi: '', sarja: '', seura: '' }
+  ]);
   const ryhmat = aikataulunTuloste({ radat, osallistujat, aikataulu: {}, ryhmaAikataulu: [
     { ryhma: 1, rata: 1, paiva: '2027-05-15', aika: '10.00', asema: 1 }, { ryhma: 2, rata: 1, paiva: '2027-05-15', aika: '9.00', asema: 3 }
   ] });

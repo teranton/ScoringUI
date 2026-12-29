@@ -364,6 +364,7 @@ export function aikataulunTuloste(data) {
   const radat = data?.radat || [];
   const osallistujat = (data?.osallistujat || []).filter((o) => !o.peruttu);
   const nrolla = new Map(osallistujat.filter((o) => o.nro != null).map((o) => [String(o.nro), o]));
+  const perututNrot = new Set((data?.osallistujat || []).filter((o) => o.peruttu && o.nro != null).map((o) => String(o.nro)));
   const paivaRadalle = new Map(radat.map((r) => [Number(r.nro), teksti(r.paiva)]));
   const nimiRadalle = new Map(radat.map((r) => [Number(r.nro), teksti(r.nimi) || `Rata ${r.nro}`]));
   const paivittain = (avaimet) => [...new Set(avaimet)].sort((a, b) => a.localeCompare(b));
@@ -373,10 +374,14 @@ export function aikataulunTuloste(data) {
       nro: Number(nro),
       nimi: nimiRadalle.get(Number(nro)) || `Rata ${nro}`,
       paiva: paivaRadalle.get(Number(nro)) || '',
-      rivit: (jono || []).filter((r) => r && !r.peruttu && (r.tauko || !nrolla.size || r.nro == null || nrolla.has(String(r.nro))))
+      // Vapaat ja perutut numerot näkyvät ilman nimeä: ampujat näkevät tyhjät paikat (linja voi edetä aikataulua nopeammin).
+      rivit: (jono || []).filter(Boolean)
         .map((r) => {
           if (r.tauko) return { tauko: true, aika: teksti(r.aika), teksti: teksti(r.teksti) || 'TAUKO' };
-          const o = r.nro != null ? nrolla.get(String(r.nro)) : null;
+          const nro = r.nro != null ? String(r.nro) : null;
+          const o = nro ? nrolla.get(nro) : null;
+          const vapaa = r.peruttu || (nro && !o && perututNrot.has(nro));
+          if (vapaa) return { aika: teksti(r.aika), nro: r.nro ?? '', nimi: '', sarja: '', seura: '' };
           return { aika: teksti(r.aika), nro: r.nro ?? '', nimi: teksti(r.nimi) || teksti(o?.nimi), sarja: teksti(o?.sarja), seura: teksti(o?.seura) };
         })
     })).filter((l) => l.rivit.length).sort((a, b) => a.nro - b.nro);
