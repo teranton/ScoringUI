@@ -113,6 +113,8 @@ test('rankingTulosLukuna lukee prosentit ja pilkut', () => {
   assert.equal(rankingTulosLukuna('47'), 47);
   assert.equal(rankingTulosLukuna(''), null);
   assert.equal(rankingTulosLukuna('DNS'), null);
+  assert.equal(rankingTulosLukuna('85.42% (2)'), 85.42);
+  assert.equal(rankingTulosLukuna('47/50'), 47);
 });
 
 test('jarjestaRankingKisanMukaan järjestää kisan tuloksen mukaan, tuloksettomat rankingjärjestyksessä loppuun', () => {

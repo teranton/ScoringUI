@@ -99,7 +99,8 @@ export function rankingTaulukonKisat(kisat, ampujat) {
 
 // Tulos lukuna järjestämistä varten ('98.43%', '98,43 %', '47'); tyhjä tai teksti = null.
 export function rankingTulosLukuna(tulos) {
-  const luku = parseFloat(String(tulos ?? '').replace(',', '.').replace(/[^0-9.+-]/g, ''));
+  // parseFloat pysähtyy ensimmäiseen muuhun merkkiin, joten '85.42% (2)' on 85.42 eikä 85.422.
+  const luku = parseFloat(String(tulos ?? '').replace(/\s/g, '').replace(',', '.'));
   return Number.isFinite(luku) ? luku : null;
 }
 
