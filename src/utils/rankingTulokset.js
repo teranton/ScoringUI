@@ -33,7 +33,7 @@ function etsiOtsikkorivi(rivit) {
 }
 
 export function parsiRanking(rivit) {
-  const tyhja = { ampujat: [] };
+  const tyhja = { ampujat: [], kisat: [] };
   if (!Array.isArray(rivit) || rivit.length === 0) return tyhja;
 
   const otsikkoIdx = etsiOtsikkorivi(rivit);
@@ -87,7 +87,35 @@ export function parsiRanking(rivit) {
     });
   }
 
-  return { ampujat };
+  return { ampujat, kisat: kisat.map(({ koodi, taso }) => ({ koodi, taso })) };
+}
+
+// Taulukkonäkymän kisasarakkeet: välilehden järjestyksessä ne kisat, joissa jollakin näytetyllä ampujalla on tulos
+// (tulevat kisat ja toisten sarjojen kisat jäävät pois).
+export function rankingTaulukonKisat(kisat, ampujat) {
+  const tuloksia = new Set(ampujat.flatMap((a) => a.tulokset.map((t) => t.koodi)));
+  return (kisat || []).filter((k) => tuloksia.has(k.koodi));
+}
+
+// Tulos lukuna järjestämistä varten ('98.43%', '98,43 %', '47'); tyhjä tai teksti = null.
+export function rankingTulosLukuna(tulos) {
+  // parseFloat pysähtyy ensimmäiseen muuhun merkkiin, joten '85.42% (2)' on 85.42 eikä 85.422.
+  const luku = parseFloat(String(tulos ?? '').replace(/\s/g, '').replace(',', '.'));
+  return Number.isFinite(luku) ? luku : null;
+}
+
+// Järjestää ampujat kisan tuloksen mukaan, paras ensin; ilman tulosta olevat rankingjärjestyksessä loppuun.
+// Ilman kisakoodia järjestys pysyy rankingin järjestyksenä.
+export function jarjestaRankingKisanMukaan(ampujat, koodi) {
+  if (!koodi) return ampujat;
+  const arvo = (a) => rankingTulosLukuna(a.tulokset.find((t) => t.koodi === koodi)?.tulos);
+  return ampujat
+    .map((a, i) => ({ a, i, v: arvo(a) }))
+    .sort((x, y) => {
+      if (x.v === null || y.v === null) return x.v === y.v ? x.i - y.i : x.v === null ? 1 : -1;
+      return y.v - x.v || x.i - y.i;
+    })
+    .map(({ a }) => a);
 }
 
 // KISAT-välilehti: kisakoodi (Koodi) -> kisan nimi (Kisa).

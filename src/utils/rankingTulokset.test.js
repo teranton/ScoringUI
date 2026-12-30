@@ -2,9 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  jarjestaRankingKisanMukaan,
   parsiRanking,
   parsiRankingKisaNimet,
   rankingSarjatAmpujille,
+  rankingTaulukonKisat,
+  rankingTulosLukuna,
   rankingValilehdenNimi,
   suodataRanking
 } from './rankingTulokset.js';
@@ -87,4 +90,41 @@ test('parsiRankingKisaNimet lukee KISAT-välilehden koodit ja nimet', () => {
   ]);
   assert.deepEqual([...nimet], [['CSP_SM', 'Compak SM'], ['CSP_EM', 'Compak EM']]);
   assert.equal(parsiRankingKisaNimet([]).size, 0);
+});
+
+test('parsiRanking palauttaa kisat välilehden järjestyksessä', () => {
+  assert.deepEqual(parsiRanking(RIVIT).kisat, [
+    { koodi: 'CSP_SM', taso: 'SM ★' }, { koodi: 'ESP_SM', taso: 'SM ★' },
+    { koodi: 'SP_SM', taso: 'SM ★' }, { koodi: 'CSP_HYMA', taso: 'Ranking' }
+  ]);
+  assert.deepEqual(parsiRanking([['jotain']]).kisat, []);
+});
+
+test('rankingTaulukonKisat jättää pois kisat, joissa näytetyillä ampujilla ei ole tulosta', () => {
+  const ranking = parsiRanking(RIVIT);
+  const naiset = suodataRanking(ranking.ampujat, 'NAISET');
+  assert.deepEqual(rankingTaulukonKisat(ranking.kisat, naiset).map((k) => k.koodi), ['CSP_SM', 'ESP_SM', 'SP_SM']);
+  assert.equal(rankingTaulukonKisat(ranking.kisat, ranking.ampujat).length, 4);
+});
+
+test('rankingTulosLukuna lukee prosentit ja pilkut', () => {
+  assert.equal(rankingTulosLukuna('98.43%'), 98.43);
+  assert.equal(rankingTulosLukuna('98,43 %'), 98.43);
+  assert.equal(rankingTulosLukuna('47'), 47);
+  assert.equal(rankingTulosLukuna(''), null);
+  assert.equal(rankingTulosLukuna('DNS'), null);
+  assert.equal(rankingTulosLukuna('85.42% (2)'), 85.42);
+  assert.equal(rankingTulosLukuna('47/50'), 47);
+});
+
+test('jarjestaRankingKisanMukaan järjestää kisan tuloksen mukaan, tuloksettomat rankingjärjestyksessä loppuun', () => {
+  const ampujat = suodataRanking(parsiRanking(RIVIT).ampujat);
+  assert.equal(jarjestaRankingKisanMukaan(ampujat, null), ampujat);
+  assert.deepEqual(jarjestaRankingKisanMukaan(ampujat, 'CSP_HYMA').map((a) => a.nimi), [
+    'Moilanen Juhani', 'Kytömaa Juha', 'Mäkäräinen Hannu', 'Äijälä Aatos', 'Peltokangas Laura'
+  ]);
+  // Tasatulos (85.42%) pitää rankingjärjestyksen.
+  assert.deepEqual(jarjestaRankingKisanMukaan(ampujat, 'CSP_SM').map((a) => a.nimi), [
+    'Moilanen Juhani', 'Äijälä Aatos', 'Mäkäräinen Hannu', 'Kytömaa Juha', 'Peltokangas Laura'
+  ]);
 });
