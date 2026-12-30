@@ -1,15 +1,17 @@
 // Ampujan Compak-kortti: 5 asemaa × 5 kiekkoa, osumat / ammutut. Kirjauslaitteella (KirjausApp.jsx) kiekkoja ja
 // keskeytystä voi napauttaa korjaustilassa; julkisessa ratanäkymässä (src/LiveRadat.jsx) kortti on vain luettava.
 // paperilla: ampuja päätti radan paperikortilla (tulos pääsivulla), mobiilikortti jäi kesken.
+// sarja: { alku, loppu } korostaa vuorossa olevan sarjan kaikki kiekot (tuplassa kaksi, julkinen ratanäkymä); muuten vain kohta.
 // Toimintahäiriö ja varoitus näkyvät kiekon kulman sävynä (tapahtumat.js), joten kortti ei kasva.
 import { ASEMAN_KOHTEET, KOHTEITA, osumat, taytetyt } from './kortit.js';
 import { jasennaTapahtumat, kiekonKorostus, kiekonSelite, korostusNimi, korostusTyyli } from './tapahtumat.js';
 
 export default function AmpujaRivi({
-  ampuja, merkit, tapahtumat = '', lahetetty, kohta, korostus, valmis, keskeyttanyt, paperilla, paperillaTeksti = 'Paperilla',
+  ampuja, merkit, tapahtumat = '', lahetetty, kohta, sarja = null, korostus, valmis, keskeyttanyt, paperilla, paperillaTeksti = 'Paperilla',
   onKeskeyta, onValitse, locale = 'fi'
 }) {
   const aktiivinen = kohta !== null;
+  const korostettu = (i) => (aktiivinen && sarja ? i >= sarja.alku && i < sarja.loppu : kohta === i);
   // Tapahtumat jäsennetään kerran kortille, ei joka kiekolle.
   const lista = tapahtumat ? jasennaTapahtumat(tapahtumat) : [];
   const asemat = Array.from({ length: KOHTEITA / ASEMAN_KOHTEET }, (_, a) => a);
@@ -44,7 +46,7 @@ export default function AmpujaRivi({
               const i = a * ASEMAN_KOHTEET + k;
               const m = merkit[i];
               const vari = m === 'X' ? 'bg-green-700 text-white' : m === 'O' ? 'bg-red-700 text-white' : 'bg-slate-100 text-slate-400';
-              const luokat = `flex h-5 items-center justify-center rounded-sm text-xs font-bold sm:h-8 ${vari} ${kohta === i ? 'ring-2 ring-blue-700 ring-offset-1' : ''}`;
+              const luokat = `flex h-5 items-center justify-center rounded-sm text-xs font-bold sm:h-8 ${vari} ${korostettu(i) ? 'ring-2 ring-blue-700 ring-offset-1' : ''}`;
               const teksti = m === 'X' ? 'X' : m === 'O' ? '0' : '';
               const korostus = lista.length ? kiekonKorostus(lista, i) : null;
               const tyyli = korostusTyyli(korostus);

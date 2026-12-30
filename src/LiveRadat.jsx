@@ -12,6 +12,8 @@ import { LAITTEET_VALILEHTI, lueAika, lueRadanKortit, lueRadanLaitteet, mobiiliV
 import { haeTekstit } from './i18n';
 
 const VALMIITA_ALUKSI = 5;
+// Seuraavan jälkeen tulevat koko nimellä: hiiri päällä (tietokone) tai napautus (puhelin) avaa listan.
+const JONOSSA_AUKI = 5;
 
 const kello = (aika) => aika.toLocaleTimeString('fi-FI', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 
@@ -27,6 +29,7 @@ export default function LiveRadat({ sheetId, speksitRivit, aikataulut, laitteetC
   const [valittu, setValittu] = useState(null);
   const sarake = radat.includes(valittu) ? valittu : radat[0] ?? null;
   const [kaikkiValmiit, setKaikkiValmiit] = useState(false);
+  const [jonoAuki, setJonoAuki] = useState(false);
 
   const nimet = useMemo(() => (sarake ? [mobiiliValilehti(sarake), LAITTEET_VALILEHTI] : []), [sarake]);
   const { data, virhe, haettu } = useLiveData(sheetId, nimet);
@@ -73,6 +76,7 @@ export default function LiveRadat({ sheetId, speksitRivit, aikataulut, laitteetC
       merkit={merkitOf(radanKortit.kortit, nro)}
       lahetetty
       kohta={kohta?.nro === nro ? kohta.i : null}
+      sarja={kohta?.nro === nro ? tila.tilanne.vuoro : null}
       valmis={valmis}
       keskeyttanyt={tila.keskeyttaneet.includes(nro)}
       paperilla={tila.paperiValmiit.includes(nro)}
@@ -102,9 +106,31 @@ export default function LiveRadat({ sheetId, speksitRivit, aikataulut, laitteetC
                   <span className="min-w-0 flex-1 truncate">{seuraava.nimi || nimi(seuraava.nro)}{seuraava.aika ? ` · ${seuraava.aika}` : ''}</span>
                 </div>
                 {tila.tulevat.length > 1 && (
-                  <div className="truncate text-xs text-slate-500">
-                    {tx.then} {tila.tulevat.slice(1, 4).map((a) => `${a.nro} ${(a.nimi || '').split(' ')[0]}`.trim()).join(', ')}{tila.tulevat.length > 4 ? ' …' : ''}
-                  </div>
+                  <button
+                    type="button"
+                    aria-expanded={jonoAuki}
+                    onClick={() => setJonoAuki((v) => !v)}
+                    className="group block w-full text-left text-xs text-slate-500"
+                  >
+                    <span className={`${jonoAuki ? 'hidden' : 'flex group-hover:hidden'} items-center gap-1`}>
+                      <span className="min-w-0 flex-1 truncate">
+                        {tx.then} {tila.tulevat.slice(1, 4).map((a) => `${a.nro} ${(a.nimi || '').split(' ')[0]}`.trim()).join(', ')}{tila.tulevat.length > 4 ? ' …' : ''}
+                      </span>
+                      <span aria-hidden="true" className="shrink-0">▾</span>
+                    </span>
+                    <span className={`${jonoAuki ? 'flex' : 'hidden group-hover:flex'} flex-col gap-0.5 py-0.5`}>
+                      <span className="flex items-center gap-1 font-semibold">
+                        <span className="min-w-0 flex-1">{tx.then}</span>
+                        <span aria-hidden="true" className="shrink-0 font-normal">▴</span>
+                      </span>
+                      {tila.tulevat.slice(1, 1 + JONOSSA_AUKI).map((a) => (
+                        <span key={a.nro} className="flex items-center gap-2 text-slate-700">
+                          <span className="min-w-8 rounded bg-slate-100 px-1 text-center">{a.nro}</span>
+                          <span className="min-w-0 flex-1 truncate">{a.nimi || nimi(a.nro)}{a.aika ? ` · ${a.aika}` : ''}</span>
+                        </span>
+                      ))}
+                    </span>
+                  </button>
                 )}
               </div>
             )}
