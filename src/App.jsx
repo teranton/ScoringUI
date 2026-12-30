@@ -653,14 +653,13 @@ export default function App() {
         <IlmoitusLaatikko>{tx.fetchingCompetitionData}</IlmoitusLaatikko>
       ) : valittuKisa.onkoRanking ? (
         <main className="w-full flex-1">
+          {/* Leveys RankingTulokset-komponentissa: kortit max-w-3xl, taulukko koko leveys. */}
           {nykyisenKisanData && (
-            <div className="mx-auto w-full max-w-3xl">
-              <RankingTulokset
-                rawCsv={nykyisenKisanData.rankingCsvRaw}
-                kisatCsv={nykyisenKisanData.rankingKisatCsvRaw}
-                locale={locale}
-              />
-            </div>
+            <RankingTulokset
+              rawCsv={nykyisenKisanData.rankingCsvRaw}
+              kisatCsv={nykyisenKisanData.rankingKisatCsvRaw}
+              locale={locale}
+            />
           )}
         </main>
       ) : (
