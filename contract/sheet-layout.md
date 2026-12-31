@@ -196,7 +196,7 @@ the old fallback cells noted below, such as B20 and J:L), so the order is for pe
 
 | Level · section | Keys | Read by |
 |---|---|---|
-| 1 · Kisainfo | `ALOITUS_AIKA`, `KUVAUS`, `LAJI`, `KISAPAIKKA`, `YHTEYSTIETO` | Info page keys UI; `ALOITUS_AIKA` UI (Info page, sign-up deadline) and Lib; ScoringLib fills `LAJI` at creation for Trap / Skeet / Muu |
+| 1 · Kisainfo | `ALOITUS_AIKA`, `KUVAUS`, `KISAPAIKKA`, `YHTEYSTIETO` | Info page keys UI; `ALOITUS_AIKA` UI (Info page, sign-up deadline) and Lib |
 | 1 · Ilmoittautuminen ja saapuminen | `ILMOITTAUTUMISTAPA`, `ILMOITTAUTUMISLINKKI` (Info page), `ILMOITTAUTUMINEN_PAATTYY`, `ILMOITTAUTUMISEN_SARJAT`, `ILMOITTAUTUMISEN_MAKSIMI`, `ILMOITTAUTUMISEN_VARASIJAT`; `MAKSU_KISAPAIKALLA`, `OSALLISTUMISMAKSU` | sign-up keys and `OSALLISTUMISMAKSU` (Info page) UI and Lib, `MAKSU_KISAPAIKALLA` Lib |
 | 2 · Kisan aikana | `KILPAILUNSTATUS`, `AIKATAULU_NAKYVYYS`, `LOGOT_NAKYVYYS`, `MOBIILI_TULOKSET` | UI (`MOBIILI_TULOKSET` UI and Lib) |
 | 3 · Aikataulu ja ryhmät | `AMPUJAN_AIKA`, `LAYOUT/PÄIVÄ`, `AIKATAULURYHMAKOKO`, `RYHMAVALI`, `ISTUNTOTAUKO`, `ALOITUSTAPA`, `RATOJA_RINNAKKAIN` | `LAYOUT/PÄIVÄ`, `AIKATAULURYHMAKOKO`, `RATOJA_RINNAKKAIN` UI, all Lib |
@@ -205,7 +205,7 @@ the old fallback cells noted below, such as B20 and J:L), so the order is for pe
 | 3 · Mobiilikirjaus ja tuloskortit | `TOIMINTAHAIRIOT`, `Tyhjän ruudun symboli` | `TOIMINTAHAIRIOT` UI, the symbol Lib |
 | 3 · Tulokset ja palkintojako | `RATKO_PALKINTO_SIJA`, `OPEN_SARJA`, `HIGH_GUN`, `HIGH_GUN_POIS_SARJOISTA` | UI and Lib (`RATKO_PALKINTO_SIJA` UI only) |
 | 3 · Tuonnit | `Vain päivätulokset` | Lib |
-| 4 · Järjestelmä (Kilpailun rakenne) | `KILPAILUTYYPPI`, `OSALLISTUJAT`, `LAYOUT/KISA`, `Asemien määrä`, `Päivätuloksia kpl`, `AIKATAULU_MALLI`, `ALKUPAIVA`, `MOBIILI_NOLLATTU`, `POISTETUT_KIEKOT` | `LAYOUT/KISA`, `AIKATAULU_MALLI` UI and Lib, `KILPAILUTYYPPI` UI (Info page), Lib and the squad phone (default `TOIMINTAHAIRIOT`), `MOBIILI_NOLLATTU` written by Lib and read by UI, `POISTETUT_KIEKOT` UI and Lib, others Lib |
+| 4 · Järjestelmä (Kilpailun rakenne) | `KILPAILUTYYPPI`, `LAJI`, `OSALLISTUJAT`, `LAYOUT/KISA`, `Asemien määrä`, `Päivätuloksia kpl`, `AIKATAULU_MALLI`, `ALKUPAIVA`, `MOBIILI_NOLLATTU`, `POISTETUT_KIEKOT` | `LAYOUT/KISA`, `AIKATAULU_MALLI` UI and Lib, `KILPAILUTYYPPI` UI (Info page), Lib and the squad phone (default `TOIMINTAHAIRIOT`), `MOBIILI_NOLLATTU` written by Lib and read by UI, `POISTETUT_KIEKOT` UI and Lib, `LAJI` UI (Info page; ScoringLib fills it at creation for Trap / Skeet / Muu), others Lib |
 | Logot ja ohjeet | `LOGO:` / `OHJE:` rows, always last | UI (`OHJE:` on the Info page) |
 
 Because keys are read only from the Avain column, a Selite or help text equal to a key (the master had "Ilmoittautumistapa"
