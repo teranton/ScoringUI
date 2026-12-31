@@ -178,7 +178,7 @@ function finaaliApi(o, i) {
   };
 }
 
-function aikataulunRivit(paikat, osallistujat = []) {
+export function aikataulunRivit(paikat, osallistujat = []) {
   const henkilo = new Map(osallistujat.map((o) => [String(o.id), o]));
   // Ryhmäaikataulu: rivi per ryhmän vuoro; Compak linja: rivi per ampujan vuoro, tauko tai vapaa numero.
   // Järjestys juoksee layoutin sisällä.
