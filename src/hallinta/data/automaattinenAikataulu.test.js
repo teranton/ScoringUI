@@ -10,7 +10,7 @@ async function kaarre(id) {
   await raaka.kirjaudu({ sahkoposti: 'tero@example.com' });
   const tila = { kisa: await raaka.kilpailu(id), viestit: [] };
   const varasto = automaattisellaAikataululla(raaka, {
-    nykyinen: () => tila.kisa, asetaKisa: (k) => { tila.kisa = k; }, ilmoita: (v) => tila.viestit.push(v), tanaan: () => '2027-01-01'
+    nykyinen: () => tila.kisa, asetaKisa: (f) => { tila.kisa = f(tila.kisa); }, ilmoita: (v) => tila.viestit.push(v), tanaan: () => '2027-01-01'
   });
   return { raaka, varasto, tila };
 }
@@ -33,7 +33,42 @@ test('Automaattinen aikataulu: kytkentä tekee aikataulun ja uusi ampuja päivit
   const uudet = await varasto.lisaaOsallistujat(id, Array.from({ length: lisaa }, (_, i) => ({ nimi: `Myöhäinen ${i + 1}`, sarja: 'Y' })));
   assert.ok(uudet.every((o) => o.ryhma > 0), 'palautetut ampujat saavat ryhmän');
   assert.equal(Math.max(...tila.kisa.aikataulu.map((p) => p.ryhma)), ryhmia + 1);
-  assert.ok(samaAikataulu(laskeAikataulu(tila.kisa, {}).paikat, tila.kisa.aikataulu));
+  // Näkymä lisää palautetut ampujat itse: kääre ei lisää niitä toiseen kertaan.
+  assert.equal(tila.kisa.osallistujat.filter((o) => o.nimi.startsWith('Myöhäinen')).length, 0);
+  assert.ok(samaAikataulu(laskeAikataulu(await raaka.kilpailu(id), {}).paikat, tila.kisa.aikataulu));
+});
+
+test('Automaattinen aikataulu: ryhmätön ryhmäkisa saa ryhmät ja aikataulun', async () => {
+  const { raaka, varasto, tila } = await kaarre('esim-sporting');
+  const id = 'esim-sporting';
+  await raaka.tallennaAikataulu(id, []);
+  const k = await raaka.kilpailu(id);
+  await raaka.tallennaJarjestys(id, k.osallistujat.map((o) => ({ id: o.id, numero: o.numero, ryhma: null })));
+  tila.kisa = await raaka.kilpailu(id);
+  await raaka.paivitaKilpailu(id, { asetukset: { AIKATAULU_AUTOMAATTINEN: 'TRUE' } }, tila.kisa.kilpailu.versio);
+  tila.kisa = await raaka.kilpailu(id);
+  await varasto.lisaaOsallistujat(id, [{ nimi: 'Uusi Ampuja', sarja: 'Y' }]);
+  const jalkeen = await raaka.kilpailu(id);
+  assert.ok(jalkeen.osallistujat.filter((o) => !o.peruttu).every((o) => o.ryhma > 0), JSON.stringify(tila.viestit));
+  assert.ok(jalkeen.aikataulu.length > 0);
+  assert.equal(varasto.viimeisinAikataulu(id).tila, 'paivitetty');
+});
+
+test('Automaattinen aikataulu: layoutin lisäys Radat-sivulla päivittää aikataulun', async () => {
+  const { raaka, varasto, tila } = await kaarre('esim-sporting');
+  const id = 'esim-sporting';
+  tila.kisa = await raaka.kilpailu(id);
+  await varasto.paivitaKilpailu(id, { asetukset: { AIKATAULU_AUTOMAATTINEN: 'TRUE' } }, tila.kisa.kilpailu.versio);
+  const ennen = tila.kisa.aikataulu.length;
+  assert.ok(ennen > 0);
+  const nro = Math.max(...tila.kisa.layoutit.map((l) => l.nro)) + 1;
+  const asemaNro = Math.max(...tila.kisa.asemat.map((a) => a.nro)) + 1;
+  await varasto.tallennaRakenne(id, {
+    layoutit: [...tila.kisa.layoutit, { nro, nimi: 'Uusi', paiva: 1 }],
+    asemat: [...tila.kisa.asemat, { nro: asemaNro, layoutNro: nro, maks: 25 }]
+  });
+  assert.equal(varasto.viimeisinAikataulu(id).tila, 'paivitetty', JSON.stringify(tila.viestit));
+  assert.ok(tila.kisa.aikataulu.some((p) => p.layoutNro === nro));
 });
 
 test('Automaattinen aikataulu: Compak-linja seuraa perumista, Aikataulu-sivun raaka varasto ei laukaise', async () => {

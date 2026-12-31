@@ -13,44 +13,64 @@ const ilmoitusTeksti = (tulos) => (tulos.tila === 'paivitetty'
 
 /**
  * @param varasto alkuperäinen tietovarasto
- * @param {{ nykyinen: () => object|null|Promise<object|null>, asetaKisa: (kisa) => void, ilmoita: (viesti|null) => void, tanaan?: () => string }} o
- *   nykyinen = näkymän kisa ennen muutosta, asetaKisa = päivitetty kisa näkymälle, ilmoita = { tyyppi, teksti }.
+ * @param {{ nykyinen: () => object|null|Promise<object|null>, asetaKisa: (paivitys: (kisa) => object) => void,
+ *           ilmoita: (viesti|null) => void, tanaan?: () => string }} o
+ *   nykyinen = näkymän kisa (vain vihje: pois päältä olevassa kisassa varastoa ei lueta turhaan),
+ *   asetaKisa = näkymän kisan päivitysfunktio, ilmoita = { tyyppi, teksti }.
  */
 export function automaattisellaAikataululla(varasto, { nykyinen, asetaKisa, ilmoita, tanaan }) {
-  async function paivita(id, ennen, { aina = false } = {}) {
-    if (!ennen || String(ennen.kilpailu.id) !== String(id)) return null;
-    if (!aina && !automaattinenKaytossa(ennen.kilpailu.asetukset)) return null;
+  const viimeisin = new Map(); // kisa → viimeisimmän päivityksen tulos (Aikataulu-sivu: tallentuiko esikatselu)
+  const paiva = () => (tanaan ? { tanaan: tanaan() } : {});
+
+  // Näkymän kisa päivittyy: aikataulu ja kilpailu (versio) uusimmat, olemassa olevat osallistujat saavat numeron,
+  // ryhmän ja version. Uusia osallistujia ei lisätä, koska näkymä lisää toiminnon palauttamat itse.
+  const paivitaNakyma = (jalkeen) => asetaKisa((x) => {
+    if (!x || String(x.kilpailu.id) !== String(jalkeen.kilpailu.id)) return x;
+    const uudet = new Map(jalkeen.osallistujat.map((o) => [String(o.id), o]));
+    return {
+      ...x, kilpailu: { ...x.kilpailu, ...jalkeen.kilpailu }, aikataulu: jalkeen.aikataulu,
+      osallistujat: x.osallistujat.map((o) => { const u = uudet.get(String(o.id)); return u ? { ...o, numero: u.numero, ryhma: u.ryhma, versio: u.versio } : o; })
+    };
+  });
+
+  async function paivita(id, ennen) {
     let jalkeen = await varasto.kilpailu(id);
     if (!automaattinenKaytossa(jalkeen.kilpailu.asetukset)) return null;
+    // Ryhmättömien ryhmät lasketaan ensin muistissa: ilman niitä ryhmäaikataulua ei voi laskea. Ne tallennetaan vain,
+    // kun aikataulukin päivittyy (ei käsin tehtyyn aikatauluun eikä kisan aikana).
     const ryhmat = puuttuvatRyhmat(jalkeen);
-    const valmis = automaattinenPaivitys(ennen, jalkeen, tanaan ? { tanaan: tanaan() } : {});
-    // Ryhmättömät ampujat saavat ryhmän vain, kun aikataulu päivitetään (ei käsin tehtyyn aikatauluun eikä kisan aikana).
-    if (ryhmat.length && valmis?.tila !== 'ohitettu') {
+    const ryhmilla = (k) => {
+      const r = new Map(ryhmat.map((x) => [String(x.id), x.ryhma]));
+      return { ...k, osallistujat: k.osallistujat.map((o) => (r.has(String(o.id)) ? { ...o, ryhma: r.get(String(o.id)) } : o)) };
+    };
+    let tulos = automaattinenPaivitys(ennen, ryhmat.length ? ryhmilla(jalkeen) : jalkeen, paiva());
+    if (ryhmat.length && tulos && tulos.tila !== 'ohitettu') {
       await varasto.tallennaJarjestys(id, ryhmat);
       jalkeen = await varasto.kilpailu(id);
+      tulos = automaattinenPaivitys(ennen, jalkeen, paiva());
     }
-    const tulos = ryhmat.length && valmis?.tila !== 'ohitettu' ? automaattinenPaivitys(ennen, jalkeen, tanaan ? { tanaan: tanaan() } : {}) : valmis;
-    if (!tulos || tulos.tila === 'ennallaan') {
-      asetaKisa(jalkeen);
-      return jalkeen;
-    }
-    if (tulos.tila === 'paivitetty') {
+    if (tulos?.tila === 'paivitetty') {
       await varasto.tallennaAikataulu(id, tulos.paikat);
       jalkeen = await varasto.kilpailu(id);
     }
-    asetaKisa(jalkeen);
-    ilmoita(ilmoitusTeksti(tulos));
+    viimeisin.set(String(id), tulos);
+    paivitaNakyma(jalkeen);
+    if (tulos && tulos.tila !== 'ennallaan') ilmoita(ilmoitusTeksti(tulos));
     return jalkeen;
   }
 
   // Alkuperäinen toiminto ensin; aikataulun virhe ilmoitetaan, mutta toiminnon tulos palautetaan silti.
+  // Kisa ennen muutosta luetaan varastosta (toisen käyttäjän muutokset mukana), kun päivitys voi olla käytössä.
   const seuraa = (nimi, ehto = () => true) => async (id, ...args) => {
-    const ennen = await nykyinen();
+    viimeisin.delete(String(id));
+    const vihje = await nykyinen();
+    const kaytossa = ehto(vihje, ...args);
+    const ennen = kaytossa && (kaytossa === 'aina' || !vihje || automaattinenKaytossa(vihje.kilpailu.asetukset))
+      ? await varasto.kilpailu(id).catch(() => null) : null;
     const tulos = await varasto[nimi](id, ...args);
-    const kaytossa = ehto(ennen, ...args);
-    if (kaytossa) {
+    if (ennen && (kaytossa === 'aina' || automaattinenKaytossa(ennen.kilpailu.asetukset))) {
       try {
-        const jalkeen = await paivita(id, ennen, { aina: kaytossa === 'aina' });
+        const jalkeen = await paivita(id, ennen);
         // Kilpailun versio kasvaa aikataulun tallennuksessa: näkymä saa uusimman, ettei seuraava tallennus ole ristiriita.
         if (nimi === 'paivitaKilpailu' && jalkeen) return jalkeen.kilpailu;
         if (jalkeen) return tuoreet(tulos, jalkeen);
@@ -90,10 +110,14 @@ export function automaattisellaAikataululla(varasto, { nykyinen, asetaKisa, ilmo
   return {
     ...varasto,
     raaka: varasto,
+    /** Viimeisimmän automaattisen päivityksen tulos kisalle (null = ei käytössä tai ei vielä ajettu). */
+    viimeisinAikataulu: (id) => viimeisin.get(String(id)) ?? null,
     lisaaOsallistujat: seuraa('lisaaOsallistujat'),
     siirraIlmoittautuneet: seuraa('siirraIlmoittautuneet'),
     poistaOsallistuja: seuraa('poistaOsallistuja'),
     tallennaJarjestys: seuraa('tallennaJarjestys'),
+    // Radat ja asemat: aikataulu seuraa layouteja (verrataan muutosta edeltäviin layouteihin).
+    tallennaRakenne: seuraa('tallennaRakenne'),
     paivitaOsallistuja: seuraa('paivitaOsallistuja', osallistujaMuuttuu),
     paivitaKilpailu: seuraa('paivitaKilpailu', asetusMuuttuu)
   };

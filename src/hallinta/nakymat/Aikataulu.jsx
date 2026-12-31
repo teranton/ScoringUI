@@ -471,8 +471,9 @@ export default function Aikataulu({ varasto, kisa, setKisa }) {
           automaattiTila={automaattiTila}
           tallenna={() => aja(async () => {
             await tallennaAsetukset({}, varasto);
-            // Automaattinen päivitys tallensi aikataulun näillä asetuksilla: esikatselu on sama kuin tallennettu.
-            if (automaattinenKaytossa(asetukset) && !kilpailuAlkanut({ ...kisa, kilpailu: { ...kisa.kilpailu, asetukset } })) setEsikatselu(null);
+            // Automaattinen päivitys tallensi aikataulun näillä asetuksilla (tai se oli jo sama): esikatselu on tallennettu.
+            // Ohitettu päivitys (käsin muokattu, kisa alkanut) jättää esikatselun tallennettavaksi.
+            if (['paivitetty', 'ennallaan'].includes(varasto.viimeisinAikataulu?.(kisa.kilpailu.id)?.tila)) setEsikatselu(null);
             setOk('Asetukset tallennettu.');
           })} />
       </div>
