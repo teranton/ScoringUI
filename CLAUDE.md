@@ -146,6 +146,12 @@ timetables for competitions run on Google Sheets. Deployed on Vercel.
   muuten `data/mallivarasto.js` (esimerkkikisat selaimen localStoragessa). ScoringLibistä siirretty logiikka on
   `logiikka/` (kilpailuTyypit = KilpailuPohja.suunnittele, arvonta = Distributor, aikataulu = ryhmaAikataulu, compakAikataulu = TimetableTauko.js (Compak aikataulu -lomake), tuonti =
   SuomiSport, mobiili = Mobiilikirjaus, kiti = Kiti.js): pidä samat säännöt, kunnes taulukkoversio poistuu.
+- Automaattinen aikataulu (asetus `AIKATAULU_AUTOMAATTINEN`, vain tietokantakisat): `data/automaattinenAikataulu.js` käärii
+  varaston (HallintaApp), ja osallistujien lisäys, siirto, peruminen, poisto, arvonta ja aikataulun asetusten tallennus laskevat
+  ja tallentavat aikataulun uudelleen (`logiikka/automaattinenAikataulu.js`, sama laskenta kuin Aikataulu-sivulla, Compak-valinnat
+  `COMPAK_AIKATAULU_VALINNAT`). Ryhmäaikataulussa ryhmätön ampuja saa ryhmän ROUNDUP(numero / ryhmäkoko). Ei päivitystä, kun kisa
+  on alkanut (tila, tuloksia tai ensimmäinen päivä) tai tallennettu aikataulu poikkeaa laskennasta (käsin muokattu); Aikataulu-sivu
+  tallentaa omat muutoksensa `varasto.raaka`:lla.
 - Excel-vienti (Yleiskatsaus › Vienti, `komponentit/VientiNappi.jsx`): koko kisa .xlsx-tiedostona varaventtiiliksi
   (`logiikka/vienti.js`: Kilpailu ja KISANSPEKSIT, Osallistujat pääsivun muodossa asemat 1..N ja TULOS-kaava, tulokset ja
   joukkueet `laskeTulokset`-moduulista, aikataulu, radat; toimistolle ilmoittautumiset, saapuminen ja kassa, omistajalle

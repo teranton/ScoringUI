@@ -62,6 +62,9 @@ export const ASETUSOSIOT = [
     taso: 3,
     nimi: 'Aikataulu ja ryhmät',
     asetukset: [
+      { avain: 'AIKATAULU_AUTOMAATTINEN', selite: 'Aikataulu päivittyy automaattisesti', valinnat: KYLLA_EI, nimet: { TRUE: 'Kyllä', FALSE: 'Ei' },
+        ohje: 'Aikataulu lasketaan ja tallennetaan uudelleen, kun ampujia lisätään, perutaan tai arvotaan tai aikataulun asetus muuttuu, kunnes kilpailu alkaa. Käsin muokattua aikataulua ei kirjoiteta yli.',
+        aikataulu: 'automaatti', myosAsetuksissa: true },
       { avain: 'AMPUJAN_AIKA', selite: 'Ampujan aika (Compak linja, m:ss)', vain: ['COMPAK'], aikataulu: 'aika', linja: true },
       { avain: 'LAYOUT/PÄIVÄ', selite: 'Layoutteja ensimmäisenä päivänä', tyyppi: 'luku', ohje: 'Kaksipäiväisessä kisassa; tyhjä = yksi päivä.' },
       { avain: 'AIKATAULURYHMAKOKO', selite: 'Ryhmäkoko', valinnat: ['INLINE', '5', '6'] },
@@ -144,7 +147,7 @@ export function tasotTyypille(tyyppi) {
 }
 
 /**
- * Aikataulu-sivun asetukset: { aika: [...], korostus: [...] }. Compak linjalla ampujan aika, ryhmäaikataululla
+ * Aikataulu-sivun asetukset: { aika: [...], korostus: [...], automaatti: [AIKATAULU_AUTOMAATTINEN] }. Compak linjalla ampujan aika, ryhmäaikataululla
  * lähtöväli, tauko, aloitustapa (ei Compak) ja ratoja yhtä aikaa.
  */
 export function aikataulunAsetukset(tyyppi, ryhmittain) {
@@ -153,7 +156,7 @@ export function aikataulunAsetukset(tyyppi, ryhmittain) {
   // Korostuksissa lista ja sen kytkin rinnakkain.
   const jarjestys = ['Ei tuomaroivat:', 'Korostukset päällä', 'Järjestävät seurat:', 'Isäntäseura'];
   const korostus = kaikki.filter((a) => a.aikataulu === 'korostus').sort((x, y) => jarjestys.indexOf(x.avain) - jarjestys.indexOf(y.avain));
-  return { aika: kaikki.filter((a) => a.aikataulu === 'aika'), korostus };
+  return { aika: kaikki.filter((a) => a.aikataulu === 'aika'), korostus, automaatti: kaikki.filter((a) => a.aikataulu === 'automaatti') };
 }
 
 /**

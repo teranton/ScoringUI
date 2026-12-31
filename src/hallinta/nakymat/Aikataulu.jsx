@@ -6,8 +6,10 @@
 // esikatselussa ja tallentuu kisan asetuksiin, kuten Asetukset-sivulla.
 import { useState } from 'react';
 import { Button } from '../../components/ui/button';
-import { aikataulunPaikat, paivienNimet, ryhmaAikataulu, linjanNumerot, vaihdaLinjanPaikat } from '../logiikka/aikataulu.js';
-import { COMPAK_OLETUKSET, compakAikataulu } from '../logiikka/compakAikataulu.js';
+import { linjanNumerot, vaihdaLinjanPaikat } from '../logiikka/aikataulu.js';
+import {
+  VALINTA_ASETUS, automaattinenKaytossa, kilpailuAlkanut, laskeAikataulu, samaAikataulu, tallennetutValinnat
+} from '../logiikka/automaattinenAikataulu.js';
 import { reitti } from '../reititys.js';
 import { AsetusSyote, Kentta, Paneeli, Sivu, Viesti } from '../komponentit/Yhteiset.jsx';
 import { aikataulunAsetukset, asetustenVirheet } from '../logiikka/asetukset.js';
@@ -17,8 +19,8 @@ import { kenttaLuokka, thLuokka, tdLuokka, useToiminto } from '../komponentit/ap
 import { KOROSTUSVARIT, korostusVarit, tallennetutKorostukset, vaihdaKorostus } from '../../utils/ryhmaNakyma.js';
 
 // Lomakkeen valinnat tallennetaan aikataulun kanssa kisan asetukseen COMPAK_AIKATAULU_VALINNAT (JSON), jotta
-// uudelleenlasku toisella koneella käyttää samoja. Tallentamattomat muutokset muistetaan selaimessa.
-export const VALINTA_ASETUS = 'COMPAK_AIKATAULU_VALINNAT';
+// uudelleenlasku toisella koneella ja automaattinen päivitys käyttävät samoja. Tallentamattomat muutokset muistetaan selaimessa.
+export { VALINTA_ASETUS };
 const valintaAvain = (id) => `tt-hallinta-compak-aikataulu:${id}`;
 // Linjan sarjakorostukset muistetaan selaimessa kisoittain (kuten julkisen sivun ryhmien muokkauksessa).
 const korostusAvain = (id) => `tt-hallinta-linja-korostus:${id}`;
@@ -70,44 +72,11 @@ const jasenna = (teksti) => { try { return JSON.parse(teksti || '{}') || {}; } c
 function lueValinnat(kilpailu) {
   let selain = {};
   try { selain = jasenna(localStorage.getItem(valintaAvain(kilpailu.id))); } catch { /* ei localStoragea */ }
-  return { ...COMPAK_OLETUKSET, ...jasenna(kilpailu.asetukset?.[VALINTA_ASETUS]), ...selain };
+  return { ...tallennetutValinnat(kilpailu), ...selain };
 }
 
-function laske(kisa, valinnat) {
-  const a = kisa.kilpailu.asetukset;
-  const mukana = kisa.osallistujat.filter((o) => !o.peruttu).sort((x, y) => (x.numero || 0) - (y.numero || 0));
-  if (!mukana.length) throw new Error('Osallistujia ei ole.');
-  if (String(a.AIKATAULU_MALLI || '').toUpperCase() === 'GROUPS') {
-    const ryhmia = Math.max(0, ...mukana.map((o) => o.ryhma || 0));
-    if (!ryhmia) throw new Error('Ampujilla ei ole ryhmiä: tee arvonta ja ryhmät ensin.');
-    const layoutit = kisa.layoutit.map((l) => ({ ...l, lahtoasemat: kisa.asemat.filter((s) => s.layoutNro === l.nro).map((_, i) => String(i + 1)) }));
-    const paivia = new Set(layoutit.map((l) => l.paiva || 1)).size;
-    const aikataulu = ryhmaAikataulu({
-      ryhmia, layoutit,
-      alkuaika: a.ALOITUS_AIKA || '09:00',
-      ryhmaVali: parseInt(a.RYHMAVALI, 10) || 15,
-      tauko: parseInt(a.ISTUNTOTAUKO, 10) >= 0 ? parseInt(a.ISTUNTOTAUKO, 10) : 60,
-      // Compak ryhmittäin ampuu aina peräkkäin (ScoringLib: PERAKKAIN only), joten ALOITUSTAPA ei koske sitä.
-      aloitustapa: a.ALOITUSTAPA === 'ASEMILTA' && kisa.kilpailu.tyyppi !== 'COMPAK' ? 'ASEMILTA' : 'PERAKKAIN',
-      rinnakkain: parseInt(a.RATOJA_RINNAKKAIN, 10) || 0,
-      paivienNimet: paivienNimet(a.ALKUPAIVA || kisa.kilpailu.alku, paivia)
-    });
-    return { malli: 'GROUPS', aikataulu, paikat: aikataulunPaikat(aikataulu, layoutit) };
-  }
-  // Kaksipäiväisessä jokainen päivä kiertää omat layouttinsa; lohkojako vaihtaa puolet toisena päivänä.
-  const paivat = [...new Set(kisa.layoutit.map((l) => l.paiva || 1))].sort((x, y) => x - y);
-  const paikat = paivat.flatMap((paiva, d) => {
-    try {
-      return compakAikataulu({
-        ...valinnat, ampujat: mukana, layoutit: kisa.layoutit.filter((l) => (l.paiva || 1) === paiva), paiva, toinenPaiva: d > 0,
-        alkuaika: a.ALOITUS_AIKA || '09:00', ampujanAika: a.AMPUJAN_AIKA || '3:20'
-      });
-    } catch (e) {
-      throw new Error(paivat.length > 1 ? `Päivä ${paiva}: ${e.message}` : e.message, { cause: e });
-    }
-  });
-  return { malli: 'INLINE', paikat };
-}
+// Laskenta on yhteinen automaattisen päivityksen kanssa (logiikka/automaattinenAikataulu.js).
+const laske = laskeAikataulu;
 
 function RyhmaTaulu({ aikataulu, kisa }) {
   return aikataulu.paivat.map((p) => (
@@ -187,7 +156,7 @@ function CompakValinnat({ valinnat, aseta, kisa }) {
  * Aikataulun asetukset (aloitus, välit) ja korostukset. Arvot ovat sivun tilassa: esikatselu ja korostukset
  * päivittyvät heti, tallennus vie ne kisan asetuksiin.
  */
-function AikataulunAsetukset({ kuvaukset, asetukset, aseta, virheet, muuttuneet, tallenna, kiireinen, estetty, paikat, kisa }) {
+function AikataulunAsetukset({ kuvaukset, asetukset, aseta, virheet, muuttuneet, tallenna, kiireinen, estetty, paikat, kisa, automaattiTila }) {
   const saannot = aikataulunKorostukset(asetukset);
   const henkilo = new Map(kisa.osallistujat.map((o) => [String(o.id), o]));
   const ampujat = [...new Set((paikat || []).filter((p) => p.osallistujaId != null).map((p) => String(p.osallistujaId)))]
@@ -201,6 +170,12 @@ function AikataulunAsetukset({ kuvaukset, asetukset, aseta, virheet, muuttuneet,
   return (
     <Paneeli otsikko="Aikataulun asetukset">
       <div className="space-y-4">
+        {kuvaukset.automaatti.length ? (
+          <div className="space-y-2">
+            <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">{kuvaukset.automaatti.map(kentta)}</div>
+            {automaattiTila ? <Viesti tyyppi={automaattiTila.tyyppi}>{automaattiTila.teksti}</Viesti> : null}
+          </div>
+        ) : null}
         <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">{kuvaukset.aika.map(kentta)}</div>
         <div>
           <h3 className="mb-2 text-sm font-semibold text-[hsl(var(--muted-foreground))]">Korostukset</h3>
@@ -330,6 +305,20 @@ function TallennettuRyhmaTaulu({ paikat, kisa }) {
   });
 }
 
+/** Tallennetun aikataulun automaattisen päivityksen tila sivulle (null, kun asetus on pois). */
+function automaattisenTila(kisa) {
+  if (!automaattinenKaytossa(kisa.kilpailu.asetukset)) return null;
+  const alkanut = kilpailuAlkanut(kisa);
+  if (alkanut) return { tyyppi: 'tieto', teksti: `Aikataulu ei enää päivity automaattisesti: ${alkanut}.` };
+  if (!kisa.aikataulu.length) return { tyyppi: 'tieto', teksti: 'Aikataulu tehdään automaattisesti, kun ampujia lisätään tai asetukset tallennetaan.' };
+  let laskettu = null;
+  try { laskettu = laskeAikataulu(kisa, tallennetutValinnat(kisa.kilpailu)).paikat; } catch { /* ei voi laskea: näytetään poikkeamana */ }
+  if (!laskettu || !samaAikataulu(laskettu, kisa.aikataulu)) {
+    return { tyyppi: 'varoitus', teksti: 'Tallennettu aikataulu poikkeaa asetuksista lasketusta (muokattu käsin tai laskettu muilla asetuksilla), joten se ei päivity automaattisesti. Laske ja tallenna aikataulu, niin päivitys jatkuu.' };
+  }
+  return { tyyppi: 'ok', teksti: 'Aikataulu on ajan tasalla ja päivittyy, kun ampujia lisätään, perutaan tai arvotaan.' };
+}
+
 export default function Aikataulu({ varasto, kisa, setKisa }) {
   const [esikatselu, setEsikatselu] = useState(null);
   const [muokattu, setMuokattu] = useState(null); // tallennettu linja, jonka paikkoja tai aloitustuomareita on muutettu
@@ -349,7 +338,9 @@ export default function Aikataulu({ varasto, kisa, setKisa }) {
   const a = asetukset;
   const ryhmittain = String(a.AIKATAULU_MALLI || '').toUpperCase() === 'GROUPS';
   const kuvaukset = aikataulunAsetukset(kisa.kilpailu.tyyppi, ryhmittain);
-  const omat = new Set([...kuvaukset.aika, ...kuvaukset.korostus].map((k) => k.avain));
+  const omat = new Set([...kuvaukset.automaatti, ...kuvaukset.aika, ...kuvaukset.korostus].map((k) => k.avain));
+  // Aikataulun omat tallennukset alkuperäisellä varastolla: automaattinen päivitys ei laske käsin tehtyä uudelleen.
+  const raaka = varasto.raaka || varasto;
   const virheet = Object.fromEntries(Object.entries(asetustenVirheet(asetukset)).filter(([k]) => omat.has(k)));
   const muuttuneet = [...omat].filter((k) => (asetukset[k] ?? '') !== (kisa.kilpailu.asetukset[k] ?? ''));
   // Tallennuksen estää vain muutetun asetuksen virhe (vanha kelpaamaton arvo näkyy, mutta ei estä muuta).
@@ -400,12 +391,13 @@ export default function Aikataulu({ varasto, kisa, setKisa }) {
     if (kuvaukset.aika.some((k) => k.avain === avain)) laskeHeti(uusi, valinnat);
   };
   // Muuttuneet asetukset kisaan (lisäksi Compak-lomakkeen valinnat aikataulun tallennuksessa).
-  const tallennaAsetukset = async (lisa = {}) => {
-    if (estavat.length) throw new Error(`Korjaa asetus: ${estavat.map((k) => kuvaukset.aika.concat(kuvaukset.korostus).find((x) => x.avain === k)?.selite || k).join(', ')}.`);
+  // `kautta` = varasto, jonka kautta tallennetaan (aikataulun tallennuksessa raaka, pelkissä asetuksissa automaattinen).
+  const tallennaAsetukset = async (lisa = {}, kautta = raaka) => {
+    if (estavat.length) throw new Error(`Korjaa asetus: ${estavat.map((k) => kuvaukset.automaatti.concat(kuvaukset.aika, kuvaukset.korostus).find((x) => x.avain === k)?.selite || k).join(', ')}.`);
     const muutos = { ...Object.fromEntries(muuttuneet.map((k) => [k, asetukset[k]])), ...lisa };
     if (!Object.keys(muutos).length) return;
     try {
-      const kilpailu = await varasto.paivitaKilpailu(kisa.kilpailu.id, { asetukset: muutos }, kisa.kilpailu.versio);
+      const kilpailu = await kautta.paivitaKilpailu(kisa.kilpailu.id, { asetukset: muutos }, kisa.kilpailu.versio);
       setKisa((x) => ({ ...x, kilpailu: { ...x.kilpailu, ...kilpailu } }));
     } catch (e) {
       if (e instanceof RistiriitaVirhe) throw new Error(`${e.message} Asetuksesi ovat yhä lomakkeella: lataa sivu nähdäksesi toisen muutokset.`, { cause: e });
@@ -428,17 +420,17 @@ export default function Aikataulu({ varasto, kisa, setKisa }) {
     // koska tallennettu rivi lukee numeron osallistujalta.
     const numerot = linjanNumerot(paikatTallennettavaksi, kisa.osallistujat);
     if (numerot.length) {
-      const osallistujat = await varasto.tallennaJarjestys(kisa.kilpailu.id, numerot);
+      const osallistujat = await raaka.tallennaJarjestys(kisa.kilpailu.id, numerot);
       setKisa((x) => ({ ...x, osallistujat }));
     }
     let paikat;
     try {
-      paikat = await varasto.tallennaAikataulu(kisa.kilpailu.id, paikatTallennettavaksi);
+      paikat = await raaka.tallennaAikataulu(kisa.kilpailu.id, paikatTallennettavaksi);
     } catch (e) {
       // Aikataulu ei tallentunut: vanhat numerot takaisin, ettei tallennettu linja näytä vaihdettuja numeroita.
       if (numerot.length) {
         const vanhat = new Map(kisa.osallistujat.map((o) => [String(o.id), o]));
-        const palautetut = await varasto.tallennaJarjestys(kisa.kilpailu.id, numerot.map(({ id }) => ({ id, numero: vanhat.get(String(id))?.numero ?? null, ryhma: vanhat.get(String(id))?.ryhma ?? null }))).catch(() => null);
+        const palautetut = await raaka.tallennaJarjestys(kisa.kilpailu.id, numerot.map(({ id }) => ({ id, numero: vanhat.get(String(id))?.numero ?? null, ryhma: vanhat.get(String(id))?.ryhma ?? null }))).catch(() => null);
         if (palautetut) setKisa((x) => ({ ...x, osallistujat: palautetut }));
       }
       throw e;
@@ -455,6 +447,7 @@ export default function Aikataulu({ varasto, kisa, setKisa }) {
     setOk('Aikataulu tallennettu.');
   });
   const naytettava = esikatselu || tallennettu;
+  const automaattiTila = automaattisenTila(kisa);
   // Aika-asetus muuttunut, mutta näytettyä aikataulua ei ole laskettu sillä (virhe tai käsin muokattu linja).
   const laskettuAsetuksista = esikatselu?.aikaAsetukset || kisa.kilpailu.asetukset;
   const aikaKesken = Boolean(naytettava) && aikaAvaimet.some((k) => (asetukset[k] ?? '') !== (laskettuAsetuksista[k] ?? ''));
@@ -475,7 +468,13 @@ export default function Aikataulu({ varasto, kisa, setKisa }) {
       <div className="print:hidden">
         <AikataulunAsetukset kuvaukset={kuvaukset} asetukset={asetukset} aseta={asetaAsetus} virheet={virheet} muuttuneet={muuttuneet}
           kiireinen={kiireinen} estetty={estavat.length > 0} paikat={naytettava?.paikat} kisa={kisa}
-          tallenna={() => aja(async () => { await tallennaAsetukset(); setOk('Asetukset tallennettu.'); })} />
+          automaattiTila={automaattiTila}
+          tallenna={() => aja(async () => {
+            await tallennaAsetukset({}, varasto);
+            // Automaattinen päivitys tallensi aikataulun näillä asetuksilla: esikatselu on sama kuin tallennettu.
+            if (automaattinenKaytossa(asetukset) && !kilpailuAlkanut({ ...kisa, kilpailu: { ...kisa.kilpailu, asetukset } })) setEsikatselu(null);
+            setOk('Asetukset tallennettu.');
+          })} />
       </div>
       {!ryhmittain ? <div className="print:hidden"><CompakValinnat valinnat={valinnat} aseta={asetaValinnat} kisa={kisa} /></div> : null}
       <p className="hidden print:block text-sm">{kisa.kilpailu.nimi}{kisa.kilpailu.paikka ? `, ${kisa.kilpailu.paikka}` : ''}</p>

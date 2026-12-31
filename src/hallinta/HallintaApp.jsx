@@ -7,6 +7,7 @@ import {
   CalendarDays, ClipboardList, Swords, Smartphone, Send, Cog, Contact, History, ImageIcon, LayoutGrid, ListChecks, LogOut, Medal, Shuffle, Target, Trophy, UserCheck, Users
 } from 'lucide-react';
 import { haeVarasto } from './data/varasto.js';
+import { automaattisellaAikataululla } from './data/automaattinenAikataulu.js';
 import { OikeusVirhe } from './data/virheet.js';
 import { useReitti, reitti } from './reititys.js';
 import { saa } from './logiikka/oikeudet.js';
@@ -80,6 +81,15 @@ function useKilpailu(varasto, id) {
 
 function KilpailuTyotila({ varasto, istunto, kilpailuId, osio }) {
   const { kisa, setKisa, lataa, virhe } = useKilpailu(varasto, kilpailuId);
+  // Automaattinen aikataulu (AIKATAULU_AUTOMAATTINEN): näkymät saavat varaston, joka päivittää aikataulun
+  // osallistujien, ryhmien ja aikataulun asetusten muutosten jälkeen. Kisa ennen muutosta luetaan tilasta
+  // päivitysfunktiolla (palauttaa saman arvon, joten mikään ei muutu), koska varasto luodaan kerran.
+  const [aikatauluViesti, setAikatauluViesti] = useState(null);
+  const nakymanVarasto = useMemo(() => automaattisellaAikataululla(varasto, {
+    // Varalla aikaraja: jos tila ei vastaa (näkymä suljettu), muutos tehdään ilman automaattista päivitystä.
+    nykyinen: () => new Promise((valmis) => { setKisa((x) => { valmis(x); return x; }); setTimeout(() => valmis(null), 1000); }),
+    asetaKisa: setKisa, ilmoita: setAikatauluViesti
+  }), [varasto, setKisa]);
   const sallitut = useMemo(() => {
     if (!kisa) return [];
     const ranking = kisa.kilpailu.tyyppi === 'RANKING';
@@ -112,7 +122,16 @@ function KilpailuTyotila({ varasto, istunto, kilpailuId, osio }) {
         </ul>
       </nav>
       <main className="min-w-0">
-        <Nakyma varasto={varasto} kisa={kisa} setKisa={setKisa} lataa={lataa} istunto={istunto} />
+        {aikatauluViesti ? (
+          <div className="mb-4 print:hidden">
+            <Viesti tyyppi={aikatauluViesti.tyyppi}>
+              {aikatauluViesti.teksti}{' '}
+              {valittu.avain !== 'aikataulu' ? <a className="underline" href={reitti('k', kilpailuId, 'aikataulu')}>Avaa aikataulu</a> : null}{' '}
+              <button type="button" className="underline" onClick={() => setAikatauluViesti(null)}>Sulje</button>
+            </Viesti>
+          </div>
+        ) : null}
+        <Nakyma varasto={nakymanVarasto} kisa={kisa} setKisa={setKisa} lataa={lataa} istunto={istunto} />
       </main>
     </div>
   );
