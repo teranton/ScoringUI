@@ -13,6 +13,9 @@ dotenv.config();
 import { onSallittuSheetId, normalisoiSheetId } from './_lib/sheetAllowlist.js';
 import { haeKirjuriAsiakas, onKiintioVirhe, onKirjuriMaaritetty, pyyntoUudelleenyrittaen } from './_lib/googleAuth.js';
 import { kohdistaValilehdet, valilehtiAlue } from './_lib/sheetsData.js';
+import { lueJulkisetTietokannasta } from './_lib/tietokanta.js';
+import { tietokannanKisaId } from './_lib/tietokantaKisat.js';
+import { ilmoittauduTietokantaan } from './_lib/ilmoittautuminenTietokanta.js';
 import {
   GOOGLE_LOMAKE, LAHDE_VALILEHDET, LOMAKE_OTSIKKO, LOMAKE_VALILEHTI, ilmoittautuneidenNimet, ilmoittautumisenPaikka, lahdeSarake, lahteenIlmoittautuneet, paikkatilanne, lomakkeenNimi, lomakkeenTila, nimiAvain,
   tarkistaLomake
@@ -198,7 +201,15 @@ export default async function handler(req, res) {
   const kesto = Number(runko?.kesto);
   if (!Number.isFinite(kesto) || kesto < MIN_KESTO_MS) return laheta(res, 400, { koodi: 'liianNopea', error: 'Lomake lähetettiin liian nopeasti' });
 
-  if (!onKirjuriMaaritetty()) return laheta(res, 503, { koodi: 'eiKaytossa', error: 'Ilmoittautumista ei ole otettu käyttöön palvelimella' });
+  // Tietokantakisa (NEON_LUKU=1): ilmoittautuminen-tauluun, ei kirjuritiliä.
+  let kilpailuId;
+  try {
+    kilpailuId = lueJulkisetTietokannasta() ? await tietokannanKisaId(sheetId) : null;
+  } catch (error) {
+    console.error('[ILMOITTAUDU] Tietokannan tarkistus epäonnistui:', error?.message);
+    return laheta(res, 503, { error: 'Ilmoittautumista ei saatu tallennettua, yritä hetken päästä' });
+  }
+  if (!kilpailuId && !onKirjuriMaaritetty()) return laheta(res, 503, { koodi: 'eiKaytossa', error: 'Ilmoittautumista ei ole otettu käyttöön palvelimella' });
 
   let kisa;
   try {
@@ -215,6 +226,17 @@ export default async function handler(req, res) {
   if (!rajoitin.sallittu(`ip:${asiakkaanIp(req.headers)}`, MAKS_PER_IP, nyt) || !rajoitin.tilaa(kisaAvain, MAKS_PER_KISA, nyt)) {
     res.setHeader('Retry-After', '600');
     return laheta(res, 429, { koodi: 'liianMonta', error: 'Liian monta ilmoittautumista lyhyessä ajassa' });
+  }
+
+  if (kilpailuId) {
+    try {
+      const tulos = await ilmoittauduTietokantaan({ kilpailuId, runko, nyt: new Date(nyt) });
+      if (tulos.status === 200) rajoitin.kirjaa(kisaAvain, nyt);
+      return laheta(res, tulos.status, tulos.body);
+    } catch (error) {
+      console.error('[ILMOITTAUDU] Tietokantavirhe:', error?.message);
+      return laheta(res, 502, { error: 'Ilmoittautumista ei saatu tallennettua' });
+    }
   }
 
   try {

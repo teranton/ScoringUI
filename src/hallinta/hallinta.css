@@ -1,0 +1,22 @@
+/* Hallinnan tyylit: Tailwind hallinnan omista tiedostoista ja julkisen sovelluksen teema. */
+@import "tailwindcss" source("../");
+@import "../teemaTyylit.css";
+
+/* Aikataulun tulostus selaimesta (Aikataulu.jsx LinjaTaulu): paneelin kehys pois, solujen reunat ja korostusvärit mukaan,
+   rivi ei katkea sivun vaihdossa. */
+@media print {
+  .aikataulu-tuloste {
+    border: 0;
+    box-shadow: none;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  .aikataulu-tuloste > div { padding: 0; }
+  .aikataulu-tuloste > div:first-child:has(h2) { padding: 0 0 2mm; border: 0; }
+  .aikataulu-tuloste table { border-collapse: collapse; border: 1pt solid #000; }
+  .aikataulu-tuloste td { border: 0.5pt solid #888; padding: 0.4mm 1.2mm; }
+  .aikataulu-tuloste td:first-child { width: 10mm; }
+  .aikataulu-tuloste td:nth-child(2) { width: 7mm; text-align: right; }
+  .aikataulu-tuloste tr { break-inside: avoid; }
+  .aikataulu-tuloste button { color: inherit; }
+}

@@ -20,7 +20,7 @@ export default defineConfig([
   },
   {
     // Vercel-funktiot, konfiguraatiot, node:test-testit, skriptit ja kisasimulaattori ajetaan Nodessa.
-    files: ['api/**/*.js', '*.config.js', '**/*.test.js', 'scripts/**/*.mjs', 'simulaatio/**/*.js'],
+    files: ['api/**/*.js', '*.config.js', '**/*.test.js', 'scripts/**/*.mjs', 'simulaatio/**/*.js', 'db/**/*.js'],
     languageOptions: {
       globals: globals.node,
     },

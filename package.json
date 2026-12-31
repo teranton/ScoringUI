@@ -5,13 +5,14 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "vite build && vite build -c vite.hallinta.config.js && vite build -c vite.tulosteet.config.js",
     "lint": "eslint .",
     "preview": "vite preview",
     "mittaa": "node scripts/mittaa-kisat.mjs",
     "tarkista": "node scripts/mittaa-kisat.mjs --tarkista",
     "perf": "node scripts/perf/mittaa.mjs",
-    "test": "node --test --experimental-test-module-mocks 'src/**/*.test.js' 'api/**/*.test.js' 'scripts/**/*.test.js' 'simulaatio/**/*.test.js'",
+    "test": "node --test --experimental-test-module-mocks 'src/**/*.test.js' 'api/**/*.test.js' 'scripts/**/*.test.js' 'simulaatio/**/*.test.js' 'db/**/*.test.js'",
+    "tuonti": "node db/tuonti/aja.js",
     "simuloi": "node --experimental-test-module-mocks --no-warnings simulaatio/simuloi.js"
   },
   "dependencies": {
@@ -24,6 +25,7 @@
     "dotenv": "^17.4.2",
     "google-auth-library": "^10.7.0",
     "lucide-react": "^1.22.0",
+    "pg": "^8.23.1",
     "qrcode-generator": "^1.4.4",
     "react": "^19.2.6",
     "react-dom": "^19.2.6",

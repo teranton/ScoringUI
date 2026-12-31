@@ -1,9 +1,11 @@
 import dotenv from 'dotenv';
 dotenv.config();
 
-import { haeRekisteriCsv } from './_lib/sheetAllowlist.js';
 import { ESIKATSELU_OTSIKKO, asetaValimuisti } from './_lib/cdnOtsikot.js';
 import { tulkitseLippu } from '../src/utils/devTila.js';
+import { haeYhdistettyRekisteriCsv, yhdistaRekisterit } from './_lib/sheetAllowlist.js';
+
+export { yhdistaRekisterit };
 
 // Julkinen lista: Cloudflare pitää sen minuutin tuoreena, Vercel 5 s (kopiot eivät kasaudu), ja vanha palautetaan
 // heti, kun uusi haetaan taustalla. Uusi tai poistettu kisa näkyy siis noin minuutissa (+ palvelimen 30 s välimuisti).
@@ -17,7 +19,7 @@ export const REKISTERI_OTSIKOT = {
 export default async function handler(req, res) {
   try {
     // Haetaan päärekisteri Sheets API:lla palvelutilin tunnuksilla.
-    const csvText = await haeRekisteriCsv();
+    const csvText = await haeYhdistettyRekisteriCsv();
 
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     if (tulkitseLippu(req.query?.preview) === true) {

@@ -1,0 +1,36 @@
+name: Neon-migraatiot
+
+# Ajaa db/migraatiot/*.sql Neoniin, kun ne muuttuvat integraatiohaarassa. Ajastus ja workflow_dispatch toimisivat vain
+# päähaarasta, joten ajo käynnistyy pushista. Salaisuus NEON_DATABASE_URL = Neonin suora (ei pooled) osoite.
+on:
+  push:
+    branches: [neon]
+    paths:
+      - 'db/migraatiot/**'
+      - 'scripts/db/migroi.mjs'
+      - '.github/workflows/neon-migraatiot.yml'
+
+concurrency:
+  group: neon-migraatiot
+  cancel-in-progress: false
+
+jobs:
+  migroi:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Migraatiot
+        env:
+          DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
+        run: |
+          if [ -z "$DATABASE_URL" ]; then
+            echo "::warning::NEON_DATABASE_URL puuttuu repositorion salaisuuksista, migraatioita ei ajettu"
+            exit 0
+          fi
+          node scripts/db/migroi.mjs
+          node scripts/db/migroi.mjs --tarkista

@@ -5,6 +5,9 @@ import { onkoRankingTyyppi, onkoTestiTyyppi, tulkitseRekisterinTotuusarvo } from
 import { haeGoogleAsiakas, pyyntoUudelleenyrittaen } from './googleAuth.js';
 import { rivitCsvksi } from './sheetsData.js';
 import { luoValimuisti, luoYhdistaja } from './valimuisti.js';
+import { kysy, lueJulkisetTietokannasta } from './tietokanta.js';
+import { rekisteriRivi } from './kisaMalli.js';
+import { csv } from './tietokantaValilehdet.js';
 
 export const REKISTERI_SHEET_ID = '1P1Zd-oPY_d3kmvdllG5rBdG6_ISjkW-ZkQVvSierEGA';
 
@@ -139,7 +142,35 @@ export async function haeRekisteriCsv({ nyt = Date.now } = {}) {
   });
 }
 
-export const onSallittuSheetId = luoSheetAllowlist({ haeRekisteriCsv });
+// Integraatiohaara (NEON_LUKU=1): tietokannan kisat lisätään rekisteriin ja korvaavat saman taulukon rivin
+// (sarake E). Jos toinen lähde ei vastaa, annetaan toinen yksin.
+export function yhdistaRekisterit(sheetsCsv, kisat) {
+  const rivit = sheetsCsv ? parseCsvRows(sheetsCsv) : [];
+  const onOtsikko = Boolean(rivit[0] && (rivit[0][1]?.toLowerCase().includes('nimi') || rivit[0][0]?.toLowerCase().includes('id')));
+  const otsikko = onOtsikko ? rivit[0] : ['ID', 'Nimi', 'Alkaa', 'Päättyy', 'Taulukko', 'Joukkue', 'Piilotettu', 'Tyyppi', 'Paikka'];
+  const tietokannassa = new Set(kisat.map((k) => k.sheet_id || k.id));
+  const vanhat = rivit.slice(onOtsikko ? 1 : 0).filter((r) => !tietokannassa.has(String(r[4] || '').trim()));
+  return csv([otsikko, ...kisat.map(rekisteriRivi), ...vanhat]);
+}
+
+// Rekisteri julkiselle puolelle ja kaikkien API:en tarkistukseen (sää, ilmoittautuminen, kirjaus): taulukkorekisteri ja,
+// kun NEON_LUKU=1, tietokannan kisat.
+export async function haeYhdistettyRekisteriCsv() {
+  if (!lueJulkisetTietokannasta()) return haeRekisteriCsv();
+  const [sheets, kanta] = await Promise.allSettled([
+    haeRekisteriCsv(),
+    kysy('select id, nimi, tyyppi, alku, loppu, paikka, piilotettu, testi, joukkuekisa, sheet_id from kilpailu order by alku desc nulls last')
+  ]);
+  if (kanta.status === 'rejected') {
+    console.error('[REKISTERI] Tietokannan luku epäonnistui:', kanta.reason?.message);
+    if (sheets.status === 'rejected') throw sheets.reason;
+    return sheets.value;
+  }
+  if (sheets.status === 'rejected') console.error('[REKISTERI] Taulukkorekisteri ei vastannut:', sheets.reason?.message);
+  return yhdistaRekisterit(sheets.status === 'fulfilled' ? sheets.value : '', kanta.value);
+}
+
+export const onSallittuSheetId = luoSheetAllowlist({ haeRekisteriCsv: haeYhdistettyRekisteriCsv });
 
 // Yhteinen tarkistus API-funktioille. Palauttaa true, jos vastaus on jo lähetetty (pyyntö torjuttu).
 export async function torjuEiSallittuSheetId(sheetId, res) {

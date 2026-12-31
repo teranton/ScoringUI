@@ -84,3 +84,24 @@ export async function pyyntoUudelleenyrittaen(request, opts, { viive = 800 } = {
     return request(opts);
   }
 }
+
+// Lukutili Slides-esitysten lukemiseen (numerolappujen pohjien tuonti, api/_lib/slidesTuonti.js): vain luku,
+// ja vain esitykset, jotka on jaettu lukutilille (GOOGLE_CLIENT_EMAIL).
+let slidesLupaus = null;
+
+export function haeSlidesAsiakas() {
+  if (!slidesLupaus) {
+    const auth = new GoogleAuth({
+      credentials: {
+        client_email: process.env.GOOGLE_CLIENT_EMAIL,
+        private_key: String(process.env.GOOGLE_PRIVATE_KEY || '').replace(/\\n/g, '\n'),
+      },
+      scopes: ['https://www.googleapis.com/auth/presentations.readonly'],
+    });
+    slidesLupaus = auth.getClient().catch((error) => {
+      slidesLupaus = null;
+      throw error;
+    });
+  }
+  return slidesLupaus;
+}

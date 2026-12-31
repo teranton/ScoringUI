@@ -2,11 +2,14 @@ import { mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 
 let csv = 'Kisa-ID,Kisan nimi\n2026_1,Testi';
+const haeRekisteriCsv = async () => {
+  if (csv instanceof Error) throw csv;
+  return csv;
+};
 mock.module('./_lib/sheetAllowlist.js', { namedExports: {
-  haeRekisteriCsv: async () => {
-    if (csv instanceof Error) throw csv;
-    return csv;
-  }
+  haeRekisteriCsv,
+  haeYhdistettyRekisteriCsv: haeRekisteriCsv,
+  yhdistaRekisterit: () => ''
 } });
 
 const { default: handler, REKISTERI_OTSIKOT } = await import('./rekisteri.js');

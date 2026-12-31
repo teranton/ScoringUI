@@ -16,12 +16,16 @@ import { datanVersio, kuvanPolku, lueKuva, onkoKuvatKaytossa, tallennaKuva } fro
 import { luoValimuisti, luoYhdistaja } from './_lib/valimuisti.js';
 import { ESIKATSELU_OTSIKKO, asetaValimuisti } from './_lib/cdnOtsikot.js';
 import { tulkitseLippu } from '../src/utils/devTila.js';
+import { lueJulkisetTietokannasta } from './_lib/tietokanta.js';
+import { tietokannanValilehdet } from './_lib/tietokantaKisat.js';
 
 const MAKS_VALILEHDET = 16;
 // Pyydettyjä nimiä (myös julkaisemattomia ja eri kirjoitusasuja) korkeintaan näin monta.
 const MAKS_PYYDETYT = 4 * MAKS_VALILEHDET;
 // Käynnissä olevan kisan vastaus Vercelin CDN:ssä enintään näin kauan (s), Cloudflaressa CDN-otsikon mukaan.
 const VERCEL_LIVE_S = 5;
+// Tietokantakisan Radat live -vastaus (api/_lib/kisaValimuisti.js tietokantaLive).
+const VERCEL_TIETOKANTA_LIVE_S = 2;
 // Näin vanhaa vastausta käytetään vielä, jos Google ei vastaa (esim. kiintiö täynnä).
 const VARALLA_MAKS_IKA_MS = 24 * 60 * 60 * 1000;
 // ?preview=1 (järjestäjän esikatselu, kuten /api/rekisteri) piilotetulle kisalle (rekisterin G-sarake): päättyneen kisan
@@ -60,7 +64,11 @@ function lahetaData(req, res, { csvByName, notFound, cacheControl, timing, paiva
   res.setHeader('Content-Type', 'application/json');
   // Käynnissä olevan kisan vastaus Vercelin CDN:ssä vain hetken, ettei se kasaudu Cloudflaren kanssa (api/_lib/cdnOtsikot.js).
   if (esikatselu) res.setHeader('Cache-Control', ESIKATSELU_OTSIKKO);
-  else asetaValimuisti(res, cacheControl, { vercelEnintaan: paivaTila === 'kaynnissa' || paivaTila === 'kaynnissaLive' ? VERCEL_LIVE_S : undefined });
+  else {
+    const vercelEnintaan = paivaTila === 'tietokantaLive' ? VERCEL_TIETOKANTA_LIVE_S
+      : paivaTila === 'kaynnissa' || paivaTila === 'kaynnissaLive' ? VERCEL_LIVE_S : undefined;
+    asetaValimuisti(res, cacheControl, { vercelEnintaan });
+  }
   res.setHeader('ETag', etag);
   res.setHeader('X-ScoringUI-Lahde', timing.source);
   if (req.headers?.['if-none-match'] === etag) return res.status(304).end();
@@ -118,6 +126,31 @@ async function paivitaKuva(googleLupaus, polku, paivaTila, kisa) {
   await tallennaTulos(polku, google, paivaTila, kisa);
 }
 
+async function vastaaTietokannasta(req, res, { sheetId, nimet, alku, esikatseluPyydetty }) {
+  let tulos;
+  try {
+    tulos = await tietokannanValilehdet(sheetId, nimet);
+  } catch (error) {
+    console.error('[KISA] Tietokannan luku epäonnistui, käytetään taulukkoa:', error?.message);
+    return null;
+  }
+  if (!tulos) return null;
+  const { kilpailu: k, csvByName, notFound, lahde } = tulos;
+  const rekisteriRivi = {
+    alkuPvm: k.alku || '', loppuPvm: k.loppu || '', piilotettu: k.piilotettu, testi: k.testi, ranking: k.tyyppi === 'RANKING', paikka: k.paikka || ''
+  };
+  const tila = valimuistiTila(kisanPaivaTila(rekisteriRivi), nimet, onMobiiliValilehti);
+  const paivaTila = tila === 'kaynnissaLive' ? 'tietokantaLive' : tila;
+  return lahetaData(req, res, {
+    csvByName,
+    notFound,
+    cacheControl: puuttuuPaavalilehti(notFound) ? keskenOtsikko() : cdnOtsikko(paivaTila, rekisteriRivi),
+    paivaTila,
+    esikatselu: esikatseluPyydetty && k.piilotettu,
+    timing: { total_ms: Date.now() - alku, source: lahde, versio: k.versio, generated_at_ms: Date.now() }
+  }) || true;
+}
+
 export default async function handler(req, res) {
   const alku = Date.now();
   const { sheetId } = req.query;
@@ -141,6 +174,14 @@ export default async function handler(req, res) {
   if (eiSallitut.length) console.error('[KISA] Ohitetaan välilehdet, joita ei julkaista:', eiSallitut);
 
   const esikatseluPyydetty = tulkitseLippu(req.query?.preview) === true;
+
+  // Integraatiohaara: tietokannassa oleva kisa luetaan sieltä (välilehdet muodostetaan samassa muodossa kuin
+  // taulukossa). Jos tietokanta ei vastaa, jatketaan Googleen, kun kisalla on taulukko.
+  if (lueJulkisetTietokannasta()) {
+    const vastattu = await vastaaTietokannasta(req, res, { sheetId, nimet, alku, esikatseluPyydetty });
+    if (vastattu) return vastattu;
+  }
+
   const polku = kuvanPolku(sheetId, nimet);
   const tallessa = await vastausValimuisti.hae(polku);
   const tallessaIka = tallessa ? Date.now() - tallessa.tallennettu : Infinity;

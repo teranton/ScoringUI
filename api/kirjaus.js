@@ -36,6 +36,10 @@ dotenv.config();
 import { torjuEiSallittuSheetId } from './_lib/sheetAllowlist.js';
 import { googleStatus, googleViesti, haeKirjuriAsiakas, kirjurienMaara, onKiintioVirhe, onKirjuriMaaritetty } from './_lib/googleAuth.js';
 import { luoKirjuriValitsin } from './_lib/kirjuriTilit.js';
+import { lueJulkisetTietokannasta } from './_lib/tietokanta.js';
+import { tietokannanKisaId } from './_lib/tietokantaKisat.js';
+import { tietokantaPyynto } from './_lib/kirjausTietokanta.js';
+import { KESKEN_VIIVE_OTSAKE, TIETOKANTA_KESKEN_VIIVE_MS } from '../src/kirjaus/lahetys.js';
 import { kohdistaValilehdet, valilehtiAlue } from './_lib/sheetsData.js';
 import { MAKS_SARAKE, tarkistaAvain } from './_lib/kirjausAvain.js';
 import {
@@ -1123,22 +1127,27 @@ export default async function handler(req, res) {
 
   const avain = tarkistaAvain(bearer(req), process.env.KIRJAUS_SALAISUUS);
   if (avain.virhe) return laheta(res, 401, { error: avain.virhe });
-  if (!onKirjuriMaaritetty()) return laheta(res, 503, { error: 'Mobiilikirjausta ei ole otettu käyttöön palvelimella' });
   if (await torjuEiSallittuSheetId(avain.sheetId, res)) return;
 
   try {
+    // Tietokantakisa (NEON_LUKU=1): samat välilehdet Neonissa (api/_lib/kirjausTietokanta.js), ei kirjuritilejä.
+    const kisaId = lueJulkisetTietokannasta() ? await tietokannanKisaId(avain.sheetId) : null;
+    if (!kisaId && !onKirjuriMaaritetty()) return laheta(res, 503, { error: 'Mobiilikirjausta ei ole otettu käyttöön palvelimella' });
+    // Ei Googlen kiintiötä: laite lähettää kesken olevat merkinnät tiheämmin, jotta Radat live päivittyy nopeammin.
+    if (kisaId) res.setHeader(KESKEN_VIIVE_OTSAKE, String(TIETOKANTA_KESKEN_VIIVE_MS));
+    const pyynto = (numero) => (kisaId ? tietokantaPyynto(kisaId) : kirjuriValitsin()(avain.sheetId, numero));
     const ryhmalle = avain.ryhma !== undefined;
     // Compak ryhmittäin -layoutkoodi: puhelin kertoo kirjattavan layoutin (?layout=N, oletus koodin layout).
     if (avain.ryhmittain && req.query?.layout !== undefined) {
       const layout = Number(req.query.layout);
       if (!Number.isInteger(layout) || layout < 1 || layout > MAKS_SARAKE) return laheta(res, 400, { error: 'Virheellinen layout' });
-      if (layout !== avain.sarake && !(await samallaRadalla(kirjuriValitsin()(avain.sheetId, avain.sarake), avain.sheetId, avain.sarake, layout))) {
+      if (layout !== avain.sarake && !(await samallaRadalla(pyynto(avain.sarake), avain.sheetId, avain.sarake, layout))) {
         return laheta(res, 403, { error: 'Layout on toisella radalla: skannaa sen radan koodi' });
       }
       avain.sarake = layout;
     }
     // Rata tai ryhmä käyttää aina samaa kirjuritiliä, jotta kisan laitteet jakautuvat tilien kiintiöille.
-    const request = kirjuriValitsin()(avain.sheetId, ryhmalle ? avain.ryhma : avain.sarake);
+    const request = pyynto(ryhmalle ? avain.ryhma : avain.sarake);
     if (toiminto === 'avaa') {
       const laite = String(req.headers?.['x-kirjaus-laite'] || '');
       const haltija = String(req.headers?.['x-kirjaus-haltija'] || '');
