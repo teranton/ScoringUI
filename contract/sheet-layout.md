@@ -196,8 +196,8 @@ the old fallback cells noted below, such as B20 and J:L), so the order is for pe
 
 | Level · section | Keys | Read by |
 |---|---|---|
-| 1 · Kisainfo | `Järjestävät seurat:`, `ALOITUS_AIKA`, `KUVAUS`, `LAJI`, `KISAPAIKKA`, `YHTEYSTIETO`, `ILMOITTAUTUMISLINKKI` | Info page keys UI; `Järjestävät seurat:` UI (Info page organiser) and Lib or sheet formulas; `ALOITUS_AIKA` UI (Info page, sign-up deadline) and Lib; ScoringLib fills `LAJI` at creation for Trap / Skeet / Muu |
-| 1 · Ilmoittautuminen ja saapuminen | `ILMOITTAUTUMISTAPA`, `ILMOITTAUTUMINEN_PAATTYY`, `ILMOITTAUTUMISEN_SARJAT`, `ILMOITTAUTUMISEN_MAKSIMI`, `ILMOITTAUTUMISEN_VARASIJAT`; `MAKSU_KISAPAIKALLA`, `OSALLISTUMISMAKSU` | sign-up keys and `OSALLISTUMISMAKSU` (Info page) UI and Lib, `MAKSU_KISAPAIKALLA` Lib |
+| 1 · Kisainfo | `Järjestävät seurat:`, `ALOITUS_AIKA`, `KUVAUS`, `LAJI`, `KISAPAIKKA`, `YHTEYSTIETO` | Info page keys UI; `Järjestävät seurat:` UI (Info page organiser) and Lib or sheet formulas; `ALOITUS_AIKA` UI (Info page, sign-up deadline) and Lib; ScoringLib fills `LAJI` at creation for Trap / Skeet / Muu |
+| 1 · Ilmoittautuminen ja saapuminen | `ILMOITTAUTUMISTAPA`, `ILMOITTAUTUMISLINKKI` (Info page), `ILMOITTAUTUMINEN_PAATTYY`, `ILMOITTAUTUMISEN_SARJAT`, `ILMOITTAUTUMISEN_MAKSIMI`, `ILMOITTAUTUMISEN_VARASIJAT`; `MAKSU_KISAPAIKALLA`, `OSALLISTUMISMAKSU` | sign-up keys and `OSALLISTUMISMAKSU` (Info page) UI and Lib, `MAKSU_KISAPAIKALLA` Lib |
 | 2 · Kisan aikana | `KILPAILUNSTATUS`, `AIKATAULU_NAKYVYYS`, `LOGOT_NAKYVYYS`, `MOBIILI_TULOKSET` | UI (`MOBIILI_TULOKSET` UI and Lib) |
 | 3 · Aikataulu ja ryhmät | `AMPUJAN_AIKA`, `LAYOUT/PÄIVÄ`, `AIKATAULURYHMAKOKO`, `RYHMAVALI`, `ISTUNTOTAUKO`, `ALOITUSTAPA`, `RATOJA_RINNAKKAIN` | `LAYOUT/PÄIVÄ`, `AIKATAULURYHMAKOKO`, `RATOJA_RINNAKKAIN` UI, all Lib |
 | 3 · Radat ja ohjelmat (Radat ja asemat, Radat) | `RATAn_NIMI`, `RATAn_OHJELMA`, the station table beside them (columns F:I, rows 3–28, always visible) | UI and Lib |
