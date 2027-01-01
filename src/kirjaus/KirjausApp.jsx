@@ -636,7 +636,7 @@ function RataNakyma({ koodi, onVaihda, locale = 'fi' }) {
     setKuittaus(null);
     // Sarja alku..loppu on yksittäinen tai tupla; tuplan toisen kiekon ääni riippuu ensimmäisestä (nolla2 tai huuto).
     if (tila.aanet !== false) {
-      const tupla = tuplanKiekko(alku, loppu, tilanne.kohta.i, loppu - alku === 2);
+      const tupla = tuplanKiekko(alku, loppu, tilanne.kohta.i, loppu - alku === 2, tila.poistetut);
       soitaMerkinta(merkki, tila.nollaAani, tupla, merkitOf(tila.kortit, nro)[alku]);
     }
     navigator.vibrate?.(merkki === 'O' ? [40, 60, 40] : 30);

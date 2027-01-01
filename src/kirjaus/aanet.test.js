@@ -26,6 +26,12 @@ test('tuplanKiekko: parit osan alusta, yksittäiset null', () => {
   assert.equal(tuplanKiekko(10, 14, 14, true), null);
 });
 
+test('tuplanKiekko: parin toinen kiekko poistettu kaikilta, jäljelle jäänyt on yksittäinen', () => {
+  assert.equal(tuplanKiekko(3, 5, 4, true, [3]), null);
+  assert.equal(tuplanKiekko(3, 5, 3, true, [4]), null);
+  assert.equal(tuplanKiekko(3, 5, 4, true, [12]), 'toka');
+});
+
 test('huudot: tiedostot ovat olemassa ja palvelutyöntekijä tallentaa ne', () => {
   const sw = readFileSync(new URL('../../public/kirjaus-sw.js', import.meta.url), 'utf8');
   for (const huuto of HUUDOT) {

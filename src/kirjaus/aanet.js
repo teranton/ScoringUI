@@ -72,9 +72,21 @@ export function huutoMerkinnasta(merkki, tupla = null, eka = null) {
 }
 
 // Kiekon paikka tuplassa, kun osa (alku..loppu) on pelkkiä tuplia: 'eka', 'toka' tai null (yksittäinen).
-export function tuplanKiekko(alku, loppu, i, tuplia) {
+// Jos parin toinen kiekko on poistettu kaikilta (poistetut: kortin indeksit), jäljelle jäänyt on yksittäinen.
+export function tuplanKiekko(alku, loppu, i, tuplia, poistetut = []) {
   if (!tuplia || i < alku || i >= loppu) return null;
-  return (i - alku) % 2 === 0 ? 'eka' : 'toka';
+  const eka = (i - alku) % 2 === 0;
+  if ((poistetut || []).includes(eka ? i + 1 : i - 1)) return null;
+  return eka ? 'eka' : 'toka';
+}
+
+// Ryhmäpuhelimen huutovalinta on laitteen oma (ei layoutin tilassa), jotta se säilyy layoutin vaihtuessa.
+const PUHE_AVAIN = 'kirjaus-huudot';
+export function luePuhe() {
+  try { return globalThis.localStorage?.getItem(PUHE_AVAIN) === '1'; } catch { return false; }
+}
+export function tallennaPuhe(paalla) {
+  try { globalThis.localStorage?.setItem(PUHE_AVAIN, paalla ? '1' : '0'); } catch { /* yksityinen tila */ }
 }
 
 const puskurit = new Map();
