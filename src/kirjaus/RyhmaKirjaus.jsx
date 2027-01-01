@@ -36,7 +36,7 @@ import Lukitus from './Lukitus.jsx';
 import { KohdeMerkki, PinLomake } from './Haltija.jsx';
 import { PaperiNakyma } from './Paperi.jsx';
 import { paperiVastauksesta, usePaperi } from './paperi.js';
-import { soita } from './aanet.js';
+import { PUHE, lataaHuudot, luePuhe, puhu, soita, soitaMerkinta, tallennaPuhe, tuplanKiekko } from './aanet.js';
 import { avauksenPohja, nollausVastaus, onUusiNollaus } from './nollaus.js';
 import { Asennus, NapitAsetus, SynkMerkki } from './Yhteiset.jsx';
 import { TapahtumaNapit, VetoKahva } from './TapahtumaVeto.jsx';
@@ -540,6 +540,11 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi', layoutNro 
   // muualla tai paperilla), hylätään äänellä (useNapit). Lukitus ei estä merkintöjä, mutta estää hyväksynnän.
   const kirjausNakyvissa = Boolean(layout) && !tila.korvattu && !tila.luovutettu && !varattu && !tila.paperilla;
   const [napit, setNapit] = useNapit(Boolean(avaus), (toiminto) => napinToiminto(toiminto), tila.aanet !== false);
+  const [puhe, setPuhe] = useState(luePuhe);
+  const puheKaytossa = tila.aanet !== false && puhe;
+  useEffect(() => {
+    if (puheKaytossa) lataaHuudot();
+  }, [puheKaytossa]);
 
   const korvattuAvauksessa = Boolean(tila.haltija && avattuHaltija && !avattuHaltija.oma && !avattuHaltija.tamaLaite);
   useEffect(() => {
@@ -652,7 +657,13 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi', layoutNro 
       return { ...t, ...uusi, layout: layout.nro, asema, valittu: valmis ? null : kohta.nro };
     });
     setKuittaus(null);
-    if (tila.aanet !== false) soita(merkki === 'X' ? 'osuma' : 'nolla');
+    if (tila.aanet !== false) {
+      // Tuplat tiedetään Compakin sarjoista ja FITASCin tuplaosasta; Sportingissa ja ESP:ssä jokainen nolla on "ohi".
+      const osa = kohdanOsa(layout, asema, kohta.i);
+      const tupla = osa && tuplanKiekko(osa.alku, osa.loppu, kohta.i, osa.nimi === 'tupla' || osa.nimi === 'tuplat', layout.poistetut);
+      const eka = tupla === 'toka' ? merkitOf(tila.kortit, layout, kohta.nro)[kohta.i - 1] : null;
+      soitaMerkinta(merkki, puhe ? PUHE : undefined, tupla, eka);
+    }
     navigator.vibrate?.(merkki === 'O' ? [40, 60, 40] : 30);
     return true;
   };
@@ -1069,6 +1080,25 @@ export default function RyhmaNakyma({ koodi, onVaihda, locale = 'fi', layoutNro 
         <span>Äänet: <b>{tila.aanet !== false ? 'päällä' : 'pois'}</b></span>
         <button type="button" className="rounded border border-slate-400 px-3 py-2" onClick={() => setTila((t) => ({ ...t, aanet: t.aanet === false }))}>{tila.aanet !== false ? 'Pois' : 'Päälle'}</button>
       </div>
+      {tila.aanet !== false && (
+        <div className="flex items-center justify-between gap-2">
+          <span>Nollat huutoina (ohi, ohi-osuma…): <b>{puhe ? 'päällä' : 'pois'}</b></span>
+          <button
+            type="button"
+            className="rounded border border-slate-400 px-3 py-2"
+            onClick={() => {
+              if (!puhe) {
+                lataaHuudot();
+                puhu('ohi');
+              }
+              tallennaPuhe(!puhe);
+              setPuhe(!puhe);
+            }}
+          >
+            {puhe ? 'Pois' : 'Päälle'}
+          </button>
+        </div>
+      )}
       <NapitAsetus napit={napit} onNapit={setNapit} />
       <p className="text-slate-600">
         {hereilla ? 'Näyttö pysyy päällä.' : 'Näytön päälläpito ei ole käytössä tällä selaimella.'}

@@ -39,7 +39,7 @@ import Lukitus from './Lukitus.jsx';
 import AmpujaRivi from './AmpujaRivi.jsx';
 import { TapahtumaNapit, VetoKahva } from './TapahtumaVeto.jsx';
 import { useVeto } from './veto.js';
-import { NOLLA_AANET, OLETUS_NOLLA_AANI, soita } from './aanet.js';
+import { NOLLA_AANET, OLETUS_NOLLA_AANI, PUHE, lataaHuudot, puhu, soita, soitaMerkinta, tuplanKiekko } from './aanet.js';
 import RyhmaNakyma from './RyhmaKirjaus.jsx';
 import { Asennus, NapitAsetus, SynkMerkki } from './Yhteiset.jsx';
 import { avauksenPohja, nollausVastaus } from './nollaus.js';
@@ -634,9 +634,11 @@ function RataNakyma({ koodi, onVaihda, locale = 'fi' }) {
     const { nro, asema, alku, loppu } = tilanne.vuoro;
     setValahdys({ nro, asema, alku, loppu, aika: Date.now() });
     setKuittaus(null);
-    // Tuplan toinen nolla, kun ensimmäinenkin meni ohi, kuulostaa eri tavalla (nouseva).
-    const molemmatOhi = merkki === 'O' && tilanne.kohta.i > alku && merkitOf(tila.kortit, nro)[alku] === 'O';
-    if (tila.aanet !== false) soita(merkki === 'X' ? 'osuma' : molemmatOhi ? 'nolla2' : 'nolla', tila.nollaAani);
+    // Sarja alku..loppu on yksittäinen tai tupla; tuplan toisen kiekon ääni riippuu ensimmäisestä (nolla2 tai huuto).
+    if (tila.aanet !== false) {
+      const tupla = tuplanKiekko(alku, loppu, tilanne.kohta.i, loppu - alku === 2, tila.poistetut);
+      soitaMerkinta(merkki, tila.nollaAani, tupla, merkitOf(tila.kortit, nro)[alku]);
+    }
     navigator.vibrate?.(merkki === 'O' ? [40, 60, 40] : 30);
     return true;
   };
@@ -902,6 +904,12 @@ function RataNakyma({ koodi, onVaihda, locale = 'fi' }) {
     return toiminto === 'PERU' ? peruViimeisin() : merkitseKohta(toiminto);
   }, tila.aanet !== false);
 
+  // Huudot muistiin valmiiksi, ettei ensimmäinen "ohi" viivästy.
+  const puheKaytossa = tila.aanet !== false && tila.nollaAani === PUHE;
+  useEffect(() => {
+    if (puheKaytossa) lataaHuudot();
+  }, [puheKaytossa]);
+
   if (!avaus) {
     return (
       <main className="mx-auto flex min-h-screen max-w-md flex-col justify-center gap-4 bg-white p-6 text-slate-900">
@@ -953,8 +961,14 @@ function RataNakyma({ koodi, onVaihda, locale = 'fi' }) {
       aanet={tila.aanet !== false}
       nollaAani={tila.nollaAani || OLETUS_NOLLA_AANI}
       onNollaAani={(avain) => {
-        soita('nolla', avain);
-        setTimeout(() => soita('nolla2', avain), 600);
+        if (avain === PUHE) {
+          lataaHuudot();
+          puhu('ohi');
+          setTimeout(() => puhu('ohi-osuma'), 900);
+        } else {
+          soita('nolla', avain);
+          setTimeout(() => soita('nolla2', avain), 600);
+        }
         setTila((t) => ({ ...t, nollaAani: avain }));
       }}
       onAanet={() => {
@@ -1404,6 +1418,9 @@ function Valikko({
               {v.nimi}
             </button>
           ))}
+          <button type="button" className={`rounded border px-3 py-2 ${nollaAani === PUHE ? 'border-blue-800 bg-blue-800 text-white' : 'border-slate-400'}`} onClick={() => onNollaAani(PUHE)}>
+            Huudot (ohi, ohi-osuma…)
+          </button>
         </div>
       )}
       <NapitAsetus napit={napit} onNapit={onNapit} />
