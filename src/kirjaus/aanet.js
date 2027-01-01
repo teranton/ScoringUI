@@ -48,7 +48,88 @@ export const NOLLA_AANET = {
 };
 export const OLETUS_NOLLA_AANI = 'kaksisavel';
 
+// Puhutut huudot kuten tuomari huutaa: yksittäisen nolla "ohi", tuplan toisen kiekon jälkeen "ohi-osuma",
+// "osuma-ohi" tai "ohi-ohi" (molemmat osumat: osuman ääni). Tuplan ensimmäinen kiekko saa lyhyen osuman äänen,
+// koska huuto tulee vasta parin jälkeen. Tiedostot ovat public/kirjaus-aanet/ (palvelutyöntekijä tallentaa ne, joten
+// ne toimivat ilman verkkoa); ne voi korvata omilla äänityksillä samoilla nimillä.
+export const PUHE = 'puhe';
+export const HUUDOT = ['ohi', 'ohi-osuma', 'osuma-ohi', 'ohi-ohi'];
+export const huudonPolku = (huuto) => `/kirjaus-aanet/${huuto}.mp3`;
+
+// Mikä soitetaan merkinnästä: { huuto } tai { aani } (soita-funktion nimi).
+// tupla: kiekko on tuplan ensimmäinen ('eka') tai toinen ('toka'), muuten null; eka: parin ensimmäisen kiekon merkki.
+export function huutoMerkinnasta(merkki, tupla = null, eka = null) {
+  if (tupla === 'eka') return { aani: 'osuma' };
+  if (tupla === 'toka') {
+    const ekaOhi = eka === 'O';
+    const tokaOhi = merkki === 'O';
+    if (ekaOhi && tokaOhi) return { huuto: 'ohi-ohi' };
+    if (ekaOhi) return { huuto: 'ohi-osuma' };
+    if (tokaOhi) return { huuto: 'osuma-ohi' };
+    return { aani: 'osuma' };
+  }
+  return merkki === 'O' ? { huuto: 'ohi' } : { aani: 'osuma' };
+}
+
+// Kiekon paikka tuplassa, kun osa (alku..loppu) on pelkkiä tuplia: 'eka', 'toka' tai null (yksittäinen).
+export function tuplanKiekko(alku, loppu, i, tuplia) {
+  if (!tuplia || i < alku || i >= loppu) return null;
+  return (i - alku) % 2 === 0 ? 'eka' : 'toka';
+}
+
+const puskurit = new Map();
+let soiva = null;
+
+// Lataa huudot muistiin (kun puhe valitaan tai sovellus avataan puhe valittuna), jotta ensimmäinen huuto ei viivästy.
+export function lataaHuudot() {
+  const ctx = kontekstiKayttoon();
+  if (!ctx || typeof fetch !== 'function') return;
+  for (const huuto of HUUDOT) {
+    if (puskurit.has(huuto)) continue;
+    const lupaus = fetch(huudonPolku(huuto))
+      .then((res) => (res.ok ? res.arrayBuffer() : Promise.reject(new Error(res.status))))
+      .then((data) => ctx.decodeAudioData(data))
+      .catch(() => {
+        puskurit.delete(huuto);
+        return null;
+      });
+    puskurit.set(huuto, lupaus);
+  }
+}
+
+// Soittaa huudon; jos tiedostoa ei saada (ei vielä ladattu eikä verkkoa), soitetaan nollan ääni.
+export async function puhu(huuto, varaAani = OLETUS_NOLLA_AANI) {
+  const ctx = kontekstiKayttoon();
+  if (!ctx) return;
+  if (!puskurit.has(huuto)) lataaHuudot();
+  const puskuri = await puskurit.get(huuto);
+  if (!puskuri) {
+    soita(huuto === 'ohi-ohi' ? 'nolla2' : 'nolla', varaAani);
+    return;
+  }
+  // Uusi huuto katkaisee edellisen, ettei nopea linja puhu päällekkäin.
+  try { soiva?.stop(); } catch { /* jo loppunut */ }
+  const lahde = ctx.createBufferSource();
+  lahde.buffer = puskuri;
+  lahde.connect(ctx.destination);
+  lahde.start();
+  soiva = lahde;
+}
+
+// Merkinnän ääni: puhe valittuna huuto, muuten nykyiset äänet (tuplan molemmat ohi: nouseva nolla2).
+export function soitaMerkinta(merkki, nollaAani, tupla = null, eka = null) {
+  if (nollaAani === PUHE) {
+    const { huuto, aani } = huutoMerkinnasta(merkki, tupla, eka);
+    if (huuto) puhu(huuto);
+    else soita(aani);
+    return;
+  }
+  const molemmatOhi = merkki === 'O' && tupla === 'toka' && eka === 'O';
+  soita(merkki === 'X' ? 'osuma' : molemmatOhi ? 'nolla2' : 'nolla', nollaAani);
+}
+
 export function soita(nimi, nollaAani = OLETUS_NOLLA_AANI) {
+  // Puhe valittuna muut nollat (häiriö yli rajan, varoitus) soitetaan oletusäänellä.
   const vaihtoehto = NOLLA_AANET[nollaAani] || NOLLA_AANET[OLETUS_NOLLA_AANI];
   const aani = AANET[nimi] || vaihtoehto[nimi];
   const ctx = aani && kontekstiKayttoon();

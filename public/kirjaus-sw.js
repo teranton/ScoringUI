@@ -6,7 +6,11 @@
 // API-kutsuihin (/api/) ei kosketa.
 const VALIMUISTI = 'kirjaus-kuori-v1';
 const SIVU = '/kirjaus.html';
-const MUUT = ['/kirjaus.webmanifest', '/kirjaus-180.png', '/kirjaus-192.png', '/kirjaus-512.png'];
+const MUUT = [
+  '/kirjaus.webmanifest', '/kirjaus-180.png', '/kirjaus-192.png', '/kirjaus-512.png',
+  // Puhutut huudot (src/kirjaus/aanet.js HUUDOT), jotta ne toimivat ilman verkkoa.
+  '/kirjaus-aanet/ohi.mp3', '/kirjaus-aanet/ohi-osuma.mp3', '/kirjaus-aanet/osuma-ohi.mp3', '/kirjaus-aanet/ohi-ohi.mp3'
+];
 const SIVUN_AIKARAJA_MS = 4000;
 const TIETOKANTA = 'scoringui-kirjaus';
 const RADAT = 'radat';
