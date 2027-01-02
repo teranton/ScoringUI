@@ -13,7 +13,8 @@
     "perf": "node scripts/perf/mittaa.mjs",
     "test": "node --test --experimental-test-module-mocks 'src/**/*.test.js' 'api/**/*.test.js' 'scripts/**/*.test.js' 'simulaatio/**/*.test.js' 'db/**/*.test.js'",
     "tuonti": "node db/tuonti/aja.js",
-    "simuloi": "node --experimental-test-module-mocks --no-warnings simulaatio/simuloi.js"
+    "simuloi": "node --experimental-test-module-mocks --no-warnings simulaatio/simuloi.js",
+    "simuloi:tietokanta": "node --experimental-test-module-mocks --no-warnings simulaatio/mittaa.js"
   },
   "dependencies": {
     "@radix-ui/react-slot": "^1.3.0",

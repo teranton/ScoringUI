@@ -38,6 +38,12 @@ Ajo:
 - `npm run simuloi -- --siemenet 1-200 [--radat 4] [--ampujia 40] [--kierroksia 2] [--kirjureita 2] [--raportti]` ajaa
   satunnaisia kisoja; virheellinen kertoo siemenen, jolla sen voi toistaa. `--joulukisa` ajaa joulukisaa satunnaisin
   häiriöin.
+- `npm run simuloi:tietokanta -- [--radat 4] [--ampujia 48] [--siemen 1] [--ilman-hairioita] [--json tiedosto]` ajaa Compak-kisan
+  tietokantakisana (`tietokanta.js`, vaatii `TEST_DATABASE_URL`:n): kisa ladataan Postgresiin, laitteet kirjaavat
+  `api/kirjaus.js`:n kautta tietokantapolulla, Radat live ja tulokset haetaan kuten julkinen sivu (`tietokannanValilehdet`
+  5 s / 15 s välein), ja häiriöinä ovat verkkokatko, PIN-vaihto, luovutus ja QR-siirto. Lopuksi tarkistetaan kortit ja
+  tulokset ja tulostetaan mittarit: tallennuspyyntöjen ajat, SQL-kyselyt, WAL, mobiilitaulujen ja kannan koko, GC ja keko.
+  WAL on koko klusterin: aja mittaus yksin.
 
 Ei vielä mukana: ryhmäkoodin puhelin (Sporting / FITASC / ESP), layoutin puhelimen paperitila ja ryhmän kierron valinta
 (SUORAAN), ScoringLibin Tuo mobiilitulokset, julkinen Radat live -näkymä, selaimen palvelutyöntekijä ja taustalähetys.

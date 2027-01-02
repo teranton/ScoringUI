@@ -92,7 +92,7 @@ export function kutsuKasittelijaa(kasittelija, { method, toiminto, koodi, header
 }
 
 // Kirjaaja: radan laite ja kesken olevat virheet. Virheellinen merkintä korjataan perumalla heti tai myöhemmin kiekkoon.
-class Kirjaaja {
+export class Kirjaaja {
   constructor(sim, sarake, laite) {
     this.sim = sim;
     this.sarake = sarake;
