@@ -45,6 +45,12 @@ export async function lueKisa(kysy, tunnus, { yksityinen = false } = {}) {
     if (t.osumat !== null) tuloksetOsallistujalle.get(t.osallistuja_id)[t.asema_nro] = t.osumat;
     versiot.get(t.osallistuja_id)[t.asema_nro] = t.versio;
   }
+  // Jäsenet joukkueittain yhdellä läpikäynnillä (järjestys jj.jarjestys kuten kyselyssä).
+  const jasenetJoukkueittain = new Map();
+  for (const x of jasenet) {
+    if (!jasenetJoukkueittain.has(x.joukkue_id)) jasenetJoukkueittain.set(x.joukkue_id, []);
+    jasenetJoukkueittain.get(x.joukkue_id).push(x.osallistuja_id);
+  }
   const malli = {
     kilpailu,
     layoutit,
@@ -54,7 +60,7 @@ export async function lueKisa(kysy, tunnus, { yksityinen = false } = {}) {
       tulokset: tuloksetOsallistujalle.get(o.id) || {},
       tulosVersiot: versiot.get(o.id) || {}
     })),
-    joukkueet: joukkueet.map((j) => ({ ...j, jasenet: jasenet.filter((x) => x.joukkue_id === j.id).map((x) => x.osallistuja_id) })),
+    joukkueet: joukkueet.map((j) => ({ ...j, jasenet: jasenetJoukkueittain.get(j.id) || [] })),
     aikataulu,
     finaali,
     materiaalit

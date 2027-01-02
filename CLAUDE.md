@@ -155,7 +155,7 @@ timetables for competitions run on Google Sheets. Deployed on Vercel.
   palvelimella. Tuomarikortit luetaan tuotannosta (`KITI_TUOMARIT_URL`), tulokset lähtevät oletuksena testipalveluun
   (`KITI_TULOKSET_URL`, oletus kiti-testi); tuotantoon lähettäminen on Teron päätös. Muita osoitteita ei hyväksytä.
 - Mobiilikirjaus ja ilmoittautumislomake tietokantakisoissa: `api/kirjaus.js` käyttää Sheets-kutsujen sijaan
-  `api/_lib/kirjausTietokanta.js`:ää (laitteiden välilehdet taulussa `kirjaus_valilehti`, muistitaulukko
+  `api/_lib/kirjausTietokanta.js`:ää (laitteiden välilehdet taulussa `kirjaus_valilehti`, `MOBIILI_LOKI`:n rivit taulussa `kirjaus_loki`, laitteiden muutokset kasvattavat `kilpailu.kirjaus_versio`ta eivätkä `versio`ta, muistitaulukko
   `api/_lib/muistiTaulukko.js` sama kuin simulaattorissa), ja `api/ilmoittaudu.js` kirjoittaa `ilmoittautuminen`-tauluun.
   Toimiston koodit, PINit, paperitila, kiekon poisto (`api/_lib/poistetutKiekot.js`, ScoringLibin PoistetutKiekot.js:n
   apufunktiot: pidä samoina) ja nollaus ovat `api/hallinta.js`:n `kirjaus*`-toimintoja.
@@ -170,7 +170,8 @@ timetables for competitions run on Google Sheets. Deployed on Vercel.
 - Competition simulator (`simulaatio/`, README there): runs whole Compak competitions through `api/kirjaus.js` with an
   in-memory sheet and simulated devices that share the real device's state transitions (`src/kirjaus/laiteTila.js`), and
   checks cards and results against the true targets. Scenarios run in `npm test`; `npm run simuloi -- --siemenet 1-200`
-  runs random disruption mixes and prints the seed of any failure. `--joulukisa` runs NoSA's Christmas competition (Compak by
+  runs random disruption mixes and prints the seed of any failure. `npm run simuloi:tietokanta -- [--radat 6] [--ampujia 96]` (needs `TEST_DATABASE_URL`, `simulaatio/tietokanta.js`, `mittaa.js`) runs a Compak competition with disruptions against Postgres
+  (database competition path, public polls included) and prints save times, SQL queries, WAL, table sizes, GC and heap. `--joulukisa` runs NoSA's Christmas competition (Compak by
   squads, `simulaatio/joulukisa.js`) with the layout phone (`simulaatio/layoutPuhelin.js` mirrors `RyhmaKirjaus.jsx`'s derived
   values and effects: keep them in step).
 - `npm run lint` is clean and CI fails on any lint error.

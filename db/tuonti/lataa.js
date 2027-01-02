@@ -180,7 +180,7 @@ export function riveiksi(malli) {
 
 // Taulut, jotka tuonti kirjoittaa ja toistossa korvaa (osallistujan mukana poistuvat tulokset, joukkueiden jäsenet ja
 // saapumiset). kilpailu_jasen ja muutosloki jäävät.
-const TUODUT_TAULUT = ['kirjaus_valilehti', 'finaali_ottelu', 'materiaali', 'aikataulu_rivi', 'joukkue', 'osallistuja', 'asema', 'layout'];
+const TUODUT_TAULUT = ['kirjaus_loki', 'kirjaus_valilehti', 'finaali_ottelu', 'materiaali', 'aikataulu_rivi', 'joukkue', 'osallistuja', 'asema', 'layout'];
 
 async function lisaa(asiakas, taulu, rivi, palauta = null) {
   const sarakkeet = Object.keys(rivi);

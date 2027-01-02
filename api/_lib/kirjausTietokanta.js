@@ -6,13 +6,16 @@
 //   tulossoluun kirjoitus (MOBIILI_TULOKSET = SUORAAN) menee tulos-tauluun; muut kirjoitukset niihin torjutaan kuten
 //   suojattu alue.
 // - batchUpdate on atominen ja kisan kirjoitukset jonoutuvat kilpailurivin lukolle (sama kuin api/hallinta.js).
+// - Muisti ja työ: kisan malli ja siitä muodostetut välilehdet pidetään muistissa kisan version mukaan (laitteiden
+//   välilehdet eivät kasvata versiota, 012_kirjaus_loki.sql), ja tallennus lukee ja kirjoittaa vain ne välilehdet,
+//   joihin pyyntö koskee. MOBIILI_LOKIin vain lisätään rivejä (api/_lib/kirjausLoki.js); sitä ei lueta tallennuksessa.
 import { lueKisa } from './kisaMalli.js';
 import { MuistiTaulukko, googleVirhe } from './muistiTaulukko.js';
 import { kisanValilehdet } from './tietokantaValilehdet.js';
 import { asiakkaanKysyja, kysy as oletusKysy, transaktio } from './tietokanta.js';
-import { parseCsvRows } from '../../src/utils/csv.js';
 import { PAA_VALILEHTI } from './kirjausRyhma.js';
 import { AIKATAULU_VALILEHDET } from './kirjausData.js';
+import { LOKI_VALILEHTI, lisaaLokiin, lokinRivit, riviJsoniksi } from './kirjausLoki.js';
 
 // Mallista muodostettujen välilehtien tunnukset; tallennetut välilehdet saavat api/kirjaus.js:n antamat (satunnaiset) id:t.
 const MALLIN_VALILEHDET = { [PAA_VALILEHTI]: 1, KISANSPEKSIT: 2, Aikataulu: 3, 'Aikataulu La': 4, 'Aikataulu Su': 5 };
@@ -35,17 +38,73 @@ export function paaValilehti(kisa) {
 function mallinValilehdet(kisa) {
   const { rivit } = paaValilehti(kisa);
   const valilehdet = { [PAA_VALILEHTI]: { id: MALLIN_VALILEHDET[PAA_VALILEHTI], rivit } };
-  const { csvByName } = kisanValilehdet(kisa, ['KISANSPEKSIT', ...AIKATAULU_VALILEHDET]);
-  for (const [nimi, teksti] of Object.entries(csvByName)) {
-    valilehdet[nimi] = { id: MALLIN_VALILEHDET[nimi], rivit: parseCsvRows(teksti) };
+  // Rivit suoraan samassa muodossa kuin CSV:n jäsennys antaisi (tekstiä, rivit yhtä leveitä), ilman CSV-kierrosta.
+  const { rivitByName } = kisanValilehdet(kisa, ['KISANSPEKSIT', ...AIKATAULU_VALILEHDET], { muoto: 'rivit' });
+  for (const [nimi, taulukonRivit] of Object.entries(rivitByName)) {
+    valilehdet[nimi] = { id: MALLIN_VALILEHDET[nimi], rivit: taulukonRivit };
   }
   return valilehdet;
 }
 
-async function tallennetut(kysy, kilpailuId, { lukitse = false, nimet = null } = {}) {
-  const rivit = await kysy(`select nimi, tab_id, sarakkeita, rivit from kirjaus_valilehti where kilpailu_id = $1
-    ${nimet ? 'and nimi = any($2::text[])' : ''} ${lukitse ? 'for update' : ''}`, nimet ? [kilpailuId, nimet] : [kilpailuId]);
-  return Object.fromEntries(rivit.map((r) => [r.nimi, { id: r.tab_id, rivit: r.rivit, ...(r.sarakkeita ? { sarakkeita: r.sarakkeita } : {}) }]));
+// Kisan malli ja siitä muodostetut välilehdet kisan version mukaan. Pyyntö ei muuta niitä paikallaan (MuistiTaulukko
+// kopioi muutetut välilehdet ja rivit), joten sama olio kelpaa seuraavalle pyynnölle.
+const MALLIT_MUISTISSA = 20;
+const mallit = new Map();
+
+async function kisanMalli(kysy, kilpailuId, versio) {
+  const tallessa = mallit.get(kilpailuId);
+  if (tallessa && tallessa.versio === versio) return tallessa;
+  const kisa = await lueKisa(kysy, kilpailuId);
+  if (!kisa) return null;
+  // Avaimena luetun kilpailurivin versio: lueKisa lukee sen ennen muita tauluja, joten malli ei ole versiotaan vanhempi.
+  const malli = { versio: kisa.kilpailu.versio, kisa, mallista: mallinValilehdet(kisa) };
+  mallit.delete(kilpailuId);
+  mallit.set(kilpailuId, malli);
+  if (mallit.size > MALLIT_MUISTISSA) mallit.delete(mallit.keys().next().value);
+  return malli;
+}
+
+// Testit.
+export function tyhjennaMallit() {
+  mallit.clear();
+}
+
+const MALLIN_NIMET = new Set([PAA_VALILEHTI, 'KISANSPEKSIT', ...AIKATAULU_VALILEHDET]);
+const MALLIN_IDT = new Set(Object.values(MALLIN_VALILEHDET));
+
+// Tallennetut välilehdet ilman rivejä (metatiedot ja tallennuksen koskemattomat välilehdet).
+async function tallennettujenTiedot(kysy, kilpailuId) {
+  const rivit = await kysy('select nimi, tab_id, sarakkeita from kirjaus_valilehti where kilpailu_id = $1', [kilpailuId]);
+  return rivit.map((r) => ({ nimi: r.nimi, id: r.tab_id, ...(r.sarakkeita ? { sarakkeita: r.sarakkeita } : {}) }));
+}
+
+// Nimetyt tallennetut välilehdet riveineen. MOBIILI_LOKIn tietorivit tulevat kirjaus_loki-taulusta otsikon perään.
+async function tallennetut(kysy, kilpailuId, nimet) {
+  if (!nimet.length) return {};
+  const rivit = await kysy('select nimi, tab_id, sarakkeita, rivit from kirjaus_valilehti where kilpailu_id = $1 and nimi = any($2::text[])',
+    [kilpailuId, nimet]);
+  const tulos = Object.fromEntries(rivit.map((r) => [r.nimi, { id: r.tab_id, rivit: r.rivit, ...(r.sarakkeita ? { sarakkeita: r.sarakkeita } : {}) }]));
+  if (tulos[LOKI_VALILEHTI]) tulos[LOKI_VALILEHTI].rivit = [...tulos[LOKI_VALILEHTI].rivit.slice(0, 1), ...(await lokinRivit(kysy, kilpailuId))];
+  return tulos;
+}
+
+// batchUpdaten pyyntöjen koskemat välilehdet (tunnukset) ja uusien välilehtien nimet.
+function pyynnonKohteet(data) {
+  const idt = new Set();
+  const uudet = new Set();
+  for (const r of data?.requests || []) {
+    if (r.addSheet) uudet.add(r.addSheet.properties?.title);
+    const id = r.updateCells?.start?.sheetId ?? r.appendCells?.sheetId ?? r.appendDimension?.sheetId;
+    if (id !== undefined) idt.add(id);
+  }
+  return { idt, uudet };
+}
+
+// Lokiin saa tallennuksessa vain lisätä rivejä ja kirjoittaa otsikkorivin (api/kirjaus.js varmista): silloin lokin
+// tietorivejä ei tarvitse lukea. Muu muutos (ei käytössä) luetaan ja kirjoitetaan kokonaan.
+function lokiLisayksina(data, lokiId) {
+  return (data?.requests || []).every((r) => !r.updateCells || r.updateCells.start.sheetId !== lokiId
+    || (r.updateCells.start.rowIndex === 0 && r.updateCells.rows.length <= 1));
 }
 
 function taulukko(tunnus, valilehdet, otsikko) {
@@ -97,16 +156,48 @@ async function kirjoitaTulokset(db, kisa, ennen, jalkeen, kayttaja) {
   }
 }
 
+// Lokin lisäykset: appendCells lisää rivit välilehden loppuun, joten uudet rivit ovat lopussa (niiden määrä pyynnöistä).
+// Otsikko ja leveys kirjoitetaan vain uudelle tai muuttuneelle välilehdelle.
+async function kirjoitaLoki(db, kilpailuId, data, tab, vanha) {
+  const lisatyt = (data?.requests || []).filter((r) => r.appendCells?.sheetId === tab.id).reduce((n, r) => n + r.appendCells.rows.length, 0);
+  await lisaaLokiin(db, kilpailuId, tab.rivit.slice(tab.rivit.length - lisatyt));
+  const otsikko = JSON.stringify(tab.rivit.slice(0, tab.rivit.length - lisatyt).slice(0, 1).map(riviJsoniksi));
+  if (!vanha) {
+    await db.query('insert into kirjaus_valilehti (kilpailu_id, nimi, tab_id, sarakkeita, rivit) values ($1, $2, $3, $4, $5::jsonb)',
+      [kilpailuId, LOKI_VALILEHTI, tab.id, tab.sarakkeita ?? null, otsikko]);
+  } else if (otsikko !== JSON.stringify(vanha.rivit.slice(0, 1).map(riviJsoniksi)) || (tab.sarakkeita ?? null) !== (vanha.sarakkeita ?? null)) {
+    await db.query('update kirjaus_valilehti set rivit = $3::jsonb, sarakkeita = $4, muokattu = now() where kilpailu_id = $1 and nimi = $2',
+      [kilpailuId, LOKI_VALILEHTI, otsikko, tab.sarakkeita ?? null]);
+  }
+}
+
 async function batchUpdate(kilpailuId, tunnus, data) {
   return transaktio(async (db) => {
     const kysy = asiakkaanKysyja(db);
-    const [lukko] = await kysy('select id from kilpailu where id = $1 for update', [kilpailuId]);
+    const [lukko] = await kysy('select id, versio from kilpailu where id = $1 for update', [kilpailuId]);
     if (!lukko) throw googleVirhe(404, 'Requested entity was not found.');
-    const kisa = await lueKisa(kysy, kilpailuId);
-    const mallista = mallinValilehdet(kisa);
-    const ennen = await tallennetut(kysy, kilpailuId, { lukitse: true });
-    const t = taulukko(tunnus, { ...mallista, ...ennen }, kisa.kilpailu.nimi);
-    const paaEnnen = mallista[PAA_VALILEHTI].rivit;
+    const { idt, uudet } = pyynnonKohteet(data);
+    // Kisan malli vain, kun pyyntö koskee mallin välilehteä (pääsivun tulos, MOBIILI_TULOKSET = SUORAAN). Kilpailurivin
+    // lukko pitää version paikallaan, joten muistissa oleva saman version malli on ajan tasalla.
+    const malli = [...idt].some((id) => MALLIN_IDT.has(id)) || [...uudet].some((n) => MALLIN_NIMET.has(n))
+      ? await kisanMalli(kysy, kilpailuId, lukko.versio)
+      : null;
+    const mallista = malli?.mallista || {};
+    // Kilpailurivin lukko sarjoittaa kisan kaikki kirjoitukset (myös api/hallinta.js), joten välilehtiä ei lukita erikseen.
+    const tiedot = await tallennettujenTiedot(kysy, kilpailuId);
+    const loki = tiedot.find((x) => x.nimi === LOKI_VALILEHTI);
+    const lokiLisayksin = !loki || lokiLisayksina(data, loki.id);
+    // Luetaan vain välilehdet, joihin pyyntö koskee; lokista vain otsikkorivi, kun siihen vain lisätään.
+    const luettavat = tiedot.filter((x) => idt.has(x.id) && !(x === loki && lokiLisayksin)).map((x) => x.nimi);
+    const ennen = await tallennetut(kysy, kilpailuId, luettavat);
+    if (loki && lokiLisayksin && idt.has(loki.id)) {
+      const [otsikko] = await kysy('select rivit -> 0 as otsikko from kirjaus_valilehti where kilpailu_id = $1 and nimi = $2', [kilpailuId, LOKI_VALILEHTI]);
+      ennen[LOKI_VALILEHTI] = { id: loki.id, rivit: otsikko?.otsikko ? [otsikko.otsikko] : [], ...(loki.sarakkeita ? { sarakkeita: loki.sarakkeita } : {}) };
+    }
+    // Muut välilehdet vain nimenä ja tunnuksena (addSheet tarkistaa nimet). Pyyntö ei koske niihin, joten ne eivät muutu.
+    const koskemattomat = Object.fromEntries(tiedot.filter((x) => !ennen[x.nimi])
+      .map((x) => [x.nimi, { id: x.id, rivit: [], ...(x.sarakkeita ? { sarakkeita: x.sarakkeita } : {}) }]));
+    const t = taulukko(tunnus, { ...mallista, ...koskemattomat, ...ennen }, malli?.kisa.kilpailu.nimi);
     t.batchUpdate(data);
     for (const [nimi, tab] of Object.entries(t.valilehdet)) {
       if (nimi in mallista) {
@@ -114,10 +205,25 @@ async function batchUpdate(kilpailuId, tunnus, data) {
         if (tab !== mallista[nimi]) throw googleVirhe(400, `You are trying to edit a protected cell or object. (${nimi})`);
         continue;
       }
+      if (koskemattomat[nimi]) {
+        if (tab !== koskemattomat[nimi]) throw new Error(`kirjausTietokanta: lukematon välilehti ${nimi} muuttui`);
+        continue;
+      }
       const vanha = ennen[nimi];
       if (vanha && tab === vanha) continue;
-      // Harvat rivit ja solut JSONiin nullina (Sheetsin tyhjä solu).
-      const rivit = JSON.stringify(Array.from(tab.rivit, (r) => Array.from(r || [], (v) => (v === undefined ? null : v))));
+      if (nimi === LOKI_VALILEHTI && lokiLisayksin) {
+        await kirjoitaLoki(db, kilpailuId, data, tab, vanha);
+        continue;
+      }
+      if (nimi === LOKI_VALILEHTI) {
+        // Muu kuin lisäys (api/kirjaus.js ei tee tätä): loki kirjoitetaan kokonaan uudelleen.
+        await db.query('delete from kirjaus_loki where kilpailu_id = $1', [kilpailuId]);
+        await lisaaLokiin(db, kilpailuId, tab.rivit.slice(1));
+        await db.query(`update kirjaus_valilehti set rivit = $3::jsonb, sarakkeita = $4, muokattu = now() where kilpailu_id = $1 and nimi = $2`,
+          [kilpailuId, nimi, JSON.stringify(tab.rivit.slice(0, 1).map(riviJsoniksi)), tab.sarakkeita ?? null]);
+        continue;
+      }
+      const rivit = JSON.stringify(Array.from(tab.rivit, riviJsoniksi));
       if (vanha) {
         await db.query(`update kirjaus_valilehti set rivit = $3::jsonb, sarakkeita = $4, muokattu = now() where kilpailu_id = $1 and nimi = $2`,
           [kilpailuId, nimi, rivit, tab.sarakkeita ?? null]);
@@ -127,7 +233,9 @@ async function batchUpdate(kilpailuId, tunnus, data) {
       }
     }
     const paaJalkeen = t.valilehdet[PAA_VALILEHTI];
-    if (paaJalkeen !== mallista[PAA_VALILEHTI]) await kirjoitaTulokset(db, kisa, paaEnnen, paaJalkeen.rivit, MOBIILI_MUOKKAAJA);
+    if (malli && paaJalkeen !== mallista[PAA_VALILEHTI]) {
+      await kirjoitaTulokset(db, malli.kisa, mallista[PAA_VALILEHTI].rivit, paaJalkeen.rivit, MOBIILI_MUOKKAAJA);
+    }
     return { data: {} };
   });
 }
@@ -140,17 +248,17 @@ export function tietokantaPyynto(kilpailuId, { kysy = oletusKysy } = {}) {
   return async ({ url, method = 'GET', data }) => {
     const u = new URL(url);
     if (u.pathname.endsWith(':batchUpdate')) return batchUpdate(kilpailuId, taulukonTunnus(u), data);
-    const kisa = await lueKisa(kysy, kilpailuId);
-    if (!kisa) throw googleVirhe(404, 'Requested entity was not found.');
-    const mallista = mallinValilehdet(kisa);
+    const [rivi] = await kysy('select versio from kilpailu where id = $1', [kilpailuId]);
+    const malli = rivi ? await kisanMalli(kysy, kilpailuId, rivi.versio) : null;
+    if (!malli) throw googleVirhe(404, 'Requested entity was not found.');
+    const { mallista } = malli;
     let tallessa;
     if (u.searchParams.has('ranges')) {
-      tallessa = await tallennetut(kysy, kilpailuId, { nimet: alueidenValilehdet(u).filter((n) => !(n in mallista)) });
+      tallessa = await tallennetut(kysy, kilpailuId, [...new Set(alueidenValilehdet(u).filter((n) => !(n in mallista)))]);
     } else {
       // Metatiedot: vain välilehtien nimet ja koot, ei rivejä.
-      const rivit = await kysy('select nimi, tab_id, sarakkeita from kirjaus_valilehti where kilpailu_id = $1', [kilpailuId]);
-      tallessa = Object.fromEntries(rivit.map((r) => [r.nimi, { id: r.tab_id, rivit: [], ...(r.sarakkeita ? { sarakkeita: r.sarakkeita } : {}) }]));
+      tallessa = Object.fromEntries((await tallennettujenTiedot(kysy, kilpailuId)).map((x) => [x.nimi, { id: x.id, rivit: [], ...(x.sarakkeita ? { sarakkeita: x.sarakkeita } : {}) }]));
     }
-    return taulukko(taulukonTunnus(u), { ...mallista, ...tallessa }, kisa.kilpailu.nimi).kasittele(u, method, data);
+    return taulukko(taulukonTunnus(u), { ...mallista, ...tallessa }, malli.kisa.kilpailu.nimi).kasittele(u, method, data);
   };
 }
