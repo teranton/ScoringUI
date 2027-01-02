@@ -5,7 +5,6 @@
 import { asiakkaanKysyja, transaktio } from './tietokanta.js';
 import { lueKisa } from './kisaMalli.js';
 import { kisanValilehdet } from './tietokantaValilehdet.js';
-import { parseCsvRows } from '../../src/utils/csv.js';
 import {
   ilmoittautuneidenNimet, ilmoittautumisenPaikka, lomakkeenNimi, lomakkeenTila, nimiAvain, paikkatilanne, tarkistaLomake
 } from '../../src/utils/ilmoittautumiset.js';
@@ -16,8 +15,8 @@ export async function ilmoittauduTietokantaan({ kilpailuId, runko, nyt = new Dat
     await kysy('select id from kilpailu where id = $1 for update', [kilpailuId]);
     const kisa = await lueKisa(kysy, kilpailuId);
     if (!kisa) return { status: 404, body: { error: 'Kisaa ei löydy' } };
-    const { csvByName } = kisanValilehdet(kisa, ['KISANSPEKSIT', 'Ilmoittautuneet', 'ILMOITTAUTUMISET']);
-    const rivit = (nimi) => parseCsvRows(csvByName[nimi] || '');
+    const { rivitByName } = kisanValilehdet(kisa, ['KISANSPEKSIT', 'Ilmoittautuneet', 'ILMOITTAUTUMISET'], { muoto: 'rivit' });
+    const rivit = (nimi) => rivitByName[nimi] || [];
 
     const tila = lomakkeenTila(rivit('KISANSPEKSIT'), kisa.kilpailu.alku, nyt);
     if (!tila.kaytossa) return { status: 403, body: { koodi: 'eiKaytossa', error: 'Ilmoittautumislomake ei ole käytössä tässä kisassa' } };

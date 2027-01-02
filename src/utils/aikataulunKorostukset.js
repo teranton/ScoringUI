@@ -9,12 +9,32 @@ const lista = (arvo) => String(arvo ?? '').split(',').map((x) => x.trim()).filte
 const paalla = (arvo) => /^(true|kyllä|kylla|1|x)$/i.test(String(arvo ?? '').trim());
 const sanat = (arvo) => String(arvo ?? '').toUpperCase().split(/[^\p{L}\p{N}_]+/u).filter(Boolean);
 
+// Listan nimet kerran valmiiksi (yksisanaiset joukoksi, monisanaiset säännöllisiksi lausekkeiksi): ampujanKorostus
+// kutsutaan jokaiselle aikataulun riville jokaisella piirrolla, eikä lausekkeita rakenneta joka kutsussa uudelleen.
+const valmiit = new WeakMap();
+function valmisLista(nimet) {
+  let v = valmiit.get(nimet);
+  if (!v) {
+    const sanoina = new Set();
+    const lausekkeet = [];
+    for (const n of nimet) {
+      const iso = n.toUpperCase();
+      if (/[^\p{L}\p{N}_]/u.test(n)) lausekkeet.push(new RegExp(`(^|[^\\p{L}\\p{N}_])${iso.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^\\p{L}\\p{N}_])`, 'u'));
+      else sanoina.add(iso);
+    }
+    v = { sanoina, lausekkeet };
+    valmiit.set(nimet, v);
+  }
+  return v;
+}
+
 function osuu(nimet, arvo) {
   if (!nimet.length || !arvo) return false;
   const teksti = String(arvo).toUpperCase();
-  const omat = new Set(sanat(teksti));
+  const { sanoina, lausekkeet } = valmisLista(nimet);
   // Monisanainen nimi (esim. "Hyvinkään Ampujat") osuu kokonaisena tekstinä, yksisanainen sanana.
-  return nimet.some((n) => (/[^\p{L}\p{N}_]/u.test(n) ? new RegExp(`(^|[^\\p{L}\\p{N}_])${n.toUpperCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^\\p{L}\\p{N}_])`, 'u').test(teksti) : omat.has(n.toUpperCase())));
+  if (sanoina.size && sanat(teksti).some((s) => sanoina.has(s))) return true;
+  return lausekkeet.some((l) => l.test(teksti));
 }
 
 /** Asetuksista korostussäännöt: { eiTuomaroivat: [sarjat] tai [], seurat: [seurat] tai [] } (tyhjä = ei korostusta). */

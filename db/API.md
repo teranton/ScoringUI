@@ -194,7 +194,11 @@ kesken olevat merkinnät lähetetään 2 s:ssa (taulukkokisalla 8 s, `src/kirjau
 
 - `api/kirjaus.js` tunnistaa tietokantakisan koodin tunnuksesta (`id` tai `sheet_id`) ja käyttää Sheets-kutsujen sijaan
   `api/_lib/kirjausTietokanta.js`:ää: laitteiden välilehdet ovat taulussa `kirjaus_valilehti` (003) taulukon muodossa,
-  pääsivu, `KISANSPEKSIT` ja aikataulut muodostetaan mallista. Laitteet, protokolla, simulaattori ja säännöt ovat samat
+  paitsi `MOBIILI_LOKI`, jonka rivit ovat taulussa `kirjaus_loki` (012, rivi per merkintä; välilehdelle jää otsikko), joten
+  tallennus lisää rivejä eikä kirjoita koko lokia uudelleen. Pääsivu, `KISANSPEKSIT` ja aikataulut muodostetaan mallista,
+  joka pidetään muistissa kilpailun `versio`n mukaan; tallennus lukee vain koskemansa välilehdet. Laitteiden muutokset
+  kasvattavat `kilpailu.kirjaus_versio`ta eivätkä `versio`ta (012), joten julkinen välimuisti muodostaa tulokset ja
+  aikataulut uudelleen vain kisan tietojen muuttuessa ja mobiilivälilehdet vain kirjausten muuttuessa. Laitteet, protokolla, simulaattori ja säännöt ovat samat
   kuin taulukossa; kirjuritilejä ei tarvita.
 - `MOBIILI_TULOKSET` = `SUORAAN`: valmis kortti kirjoittaa tyhjään tulokseen tai kortin omaan edelliseen tulokseen
   (`muokkaaja` = `mobiili`), ei koskaan toimiston syöttämän päälle. `TOIMISTO` (oletus): toimisto tuo `kirjausKortit`-listalta.

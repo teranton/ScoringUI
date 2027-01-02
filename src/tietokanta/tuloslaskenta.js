@@ -83,18 +83,32 @@ function laskeSijat(rivit, kentta, ryhmittely = () => '', countifs = false) {
   // COUNTIFS(ratko; ">"&"") ei laske mitään; tyhjä ratko jakaa sijan tuloksen mukaan.
   const ratkoParempi = (m, r) => (countifs ? r !== null && (m ?? -Infinity) > r : (m ?? 0) > (r ?? 0));
   const ratkoSama = (m, r) => (countifs ? m === r : (m ?? 0) === (r ?? 0));
+  // Ryhmittäin tuloksen mukaan laskevasti: parempi tulos = kaikki aiemmat eri tuloksen rivit. Vain saman tuloksen
+  // rivit verrataan keskenään ratkoilla (ennen jokainen rivi verrattiin kaikkiin, n² vertailua).
+  const ryhmat = new Map();
   for (const r of rivit) {
-    let parempia = 0;
     const ryhma = ryhmittely(r);
-    for (const m of rivit) {
-      if (m === r || ryhmittely(m) !== ryhma) continue;
-      if (m.tulos > r.tulos
-        || (m.tulos === r.tulos && ratkoParempi(m.ratko1Arvo, r.ratko1Arvo))
-        || (m.tulos === r.tulos && ratkoSama(m.ratko1Arvo, r.ratko1Arvo) && ratkoParempi(m.ratko2Arvo, r.ratko2Arvo))) {
-        parempia += 1;
+    if (!ryhmat.has(ryhma)) ryhmat.set(ryhma, []);
+    ryhmat.get(ryhma).push(r);
+  }
+  for (const ryhma of ryhmat.values()) {
+    ryhma.sort((a, b) => b.tulos - a.tulos);
+    for (let alku = 0; alku < ryhma.length;) {
+      let loppu = alku + 1;
+      while (loppu < ryhma.length && ryhma[loppu].tulos === ryhma[alku].tulos) loppu++;
+      for (let i = alku; i < loppu; i++) {
+        const r = ryhma[i];
+        let parempia = alku;
+        for (let j = alku; j < loppu; j++) {
+          const m = ryhma[j];
+          if (m === r) continue;
+          if (ratkoParempi(m.ratko1Arvo, r.ratko1Arvo)
+            || (ratkoSama(m.ratko1Arvo, r.ratko1Arvo) && ratkoParempi(m.ratko2Arvo, r.ratko2Arvo))) parempia += 1;
+        }
+        r[kentta] = parempia + 1;
       }
+      alku = loppu;
     }
-    r[kentta] = parempia + 1;
   }
 }
 
@@ -149,11 +163,19 @@ export function laskeTulokset(data) {
   laskeSijat(henkilot, 'sija', () => '', countifs);
   laskeSijat(henkilot, 'sarjaSija', (r) => r.sarja, countifs);
 
-  const arvo = (r, nro) => r.asemat[sarakkeet.indexOf(nro)] ?? 0;
+  // Countback-sarakkeiden indeksit kerran (ei indexOf jokaisessa vertailussa).
+  const countbackIndeksit = countback.map((nro) => sarakkeet.indexOf(nro));
+  const vertaaCountback = (a, b) => {
+    for (const i of countbackIndeksit) {
+      const ero = vertaaLaskevasti(a.asemat[i] ?? 0, b.asemat[i] ?? 0);
+      if (ero) return ero;
+    }
+    return 0;
+  };
   const vertaaHenkilot = (a, b) => vertaaLaskevasti(a.tulos, b.tulos)
     || vertaaLaskevasti(a.ratko1, b.ratko1)
     || vertaaLaskevasti(a.ratko2, b.ratko2)
-    || countback.reduce((tulos, nro) => tulos || vertaaLaskevasti(arvo(a, nro), arvo(b, nro)), 0)
+    || vertaaCountback(a, b)
     || (a.numero ?? Infinity) - (b.numero ?? Infinity);
   henkilot.sort(vertaaHenkilot);
 
@@ -175,9 +197,16 @@ export function laskeTulokset(data) {
     };
   }).filter((j) => j.nimi);
 
+  const vertaaSarakesummat = (a, b) => {
+    for (let k = a.asemat.length - 1; k >= 0; k--) {
+      const ero = vertaaLaskevasti(a.asemat[k], b.asemat[k]);
+      if (ero) return ero;
+    }
+    return 0;
+  };
   joukkueet.sort((a, b) => a.sarja.localeCompare(b.sarja, 'fi')
     || vertaaLaskevasti(a.tulos, b.tulos)
-    || [...a.asemat.keys()].reverse().reduce((t, k) => t || vertaaLaskevasti(a.asemat[k], b.asemat[k]), 0)
+    || vertaaSarakesummat(a, b)
     || a.jarjestys - b.jarjestys);
   const juoksevat = new Map();
   for (const j of joukkueet) {

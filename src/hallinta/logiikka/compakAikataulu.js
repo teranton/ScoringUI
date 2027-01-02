@@ -112,7 +112,8 @@ export function rakennaSarakkeet(o) {
       let jono = [];
       for (const g of jarjestys) {
         if (g < 0 || g >= o.puolikkaat.length / 2) continue;
-        jono = jono.concat(o.puolikkaat[g * 2] || [], o.puolikkaat[g * 2 + 1] || []);
+        // push eikä concat: concat kopioisi koko jonon jokaisella ryhmällä.
+        jono.push(...(o.puolikkaat[g * 2] || []), ...(o.puolikkaat[g * 2 + 1] || []));
       }
       const siirto = jono.length ? ((o.kierto || 0) * k) % jono.length : 0;
       if (siirto > 0) jono = jono.slice(siirto).concat(jono.slice(0, siirto));

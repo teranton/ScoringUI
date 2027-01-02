@@ -91,15 +91,19 @@ export function laskeRanking({ kisat = [], tulokset = [], asetukset = {} } = {})
     });
   }
 
-  for (const r of lasketut) {
-    r.sija = 1 + lasketut.filter((m) => m.yhteensa > r.yhteensa || (m.yhteensa === r.yhteensa && m.ratkaisu > r.ratkaisu)).length;
-  }
-  lasketut.sort((x, y) => x.sija - y.sija || x.jarjestys - y.jarjestys);
-  for (const r of lasketut) {
-    delete r.jarjestys;
-    delete r.ratkaisu;
-  }
-  return { kisat: kisaTiedot, ampujat: lasketut };
+  // Sija = 1 + paremmat: kerran lajiteltuna tasan olevat ovat peräkkäin ja saavat ensimmäisen sijan (ennen jokainen
+  // ampuja verrattiin kaikkiin, n² vertailua).
+  lasketut.sort((x, y) => y.yhteensa - x.yhteensa || y.ratkaisu - x.ratkaisu || x.jarjestys - y.jarjestys);
+  lasketut.forEach((r, i) => {
+    const edellinen = lasketut[i - 1];
+    r.sija = edellinen && edellinen.yhteensa === r.yhteensa && edellinen.ratkaisu === r.ratkaisu ? edellinen.sija : i + 1;
+  });
+  // Tulokseen ilman apukenttiä (uusi olio eikä delete, joka hidastaa olioita V8:ssa).
+  const ampujatTulokseen = lasketut.map((r) => ({
+    nimi: r.nimi, sarja: r.sarja, seura: r.seura, yhteensa: r.yhteensa, tuloksia: r.tuloksia, smTuloksia: r.smTuloksia,
+    tila: r.tila, tulokset: r.tulokset, sija: r.sija
+  }));
+  return { kisat: kisaTiedot, ampujat: ampujatTulokseen };
 }
 
 // Prosentti kuten taulukon muotoilu 0.00%.

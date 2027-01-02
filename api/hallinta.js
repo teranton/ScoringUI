@@ -14,6 +14,7 @@ import {
 } from './_lib/hallintaKirjaus.js';
 import { POISTETUT_KIEKOT_CONFIG, PoistetutKiekot, korttiTab } from './_lib/poistetutKiekot.js';
 import { LOKI_OTSIKKO } from './_lib/kirjausData.js';
+import { LOKI_VALILEHTI, lisaaLokiin, lokinRivit, tyhjennaLoki } from './_lib/kirjausLoki.js';
 import { TuontiVirhe, tuoSlidesPohja } from './_lib/slidesTuonti.js';
 import { tarkistaPohja } from '../src/tulosteet/pohja.js';
 import { RANKING_LAHTEET, rankingLahde, tarkistaRankingSyote } from '../src/tietokanta/ranking.js';
@@ -463,8 +464,9 @@ const kirjoitusToiminnot = {
       const olemattomat = PoistetutKiekot.olemattomat(syote, kiekot);
       if (olemattomat.length) throw new Virhe(400, `Kisassa ei ole kiekkoja ${olemattomat.join(', ')}`);
       const tabit = (await db.query(`select nimi, rivit from kirjaus_valilehti where kilpailu_id = $1 for update`, [kilpailuId])).rows;
-      const loki = tabit.find((t) => t.nimi === 'MOBIILI_LOKI');
-      const lokiRivit = loki?.rivit || [LOKI_OTSIKKO];
+      const loki = tabit.find((t) => t.nimi === LOKI_VALILEHTI);
+      // Lokin tietorivit ovat kirjaus_loki-taulussa (012_kirjaus_loki.sql), välilehden rivillä vain otsikko.
+      const lokiRivit = loki ? [...loki.rivit.slice(0, 1), ...(await lokinRivit(kysyja, kilpailuId))] : [LOKI_OTSIKKO];
       const huom = `${palauta ? POISTETUT_KIEKOT_CONFIG.PALAUTUS_HUOM : POISTETUT_KIEKOT_CONFIG.POISTO_HUOM} ${PoistetutKiekot.teksti(syote)}`;
       const aika = aikaTeksti();
       const ampujat = new Map(kisa.osallistujat.map((o) => [o.numero, o]));
@@ -498,9 +500,9 @@ const kirjoitusToiminnot = {
         await db.query('update kirjaus_valilehti set rivit = $3::jsonb, muokattu = now() where kilpailu_id = $1 and nimi = $2', [kilpailuId, t.nimi, JSON.stringify(rivit)]);
       }
       if (uudetLoki.length) {
-        const rivit = JSON.stringify([...lokiRivit, ...uudetLoki]);
-        if (loki) await db.query('update kirjaus_valilehti set rivit = $3::jsonb, muokattu = now() where kilpailu_id = $1 and nimi = $2', [kilpailuId, 'MOBIILI_LOKI', rivit]);
-        else await db.query('insert into kirjaus_valilehti (kilpailu_id, nimi, tab_id, rivit) values ($1, $2, $3, $4::jsonb)', [kilpailuId, 'MOBIILI_LOKI', uusiTabId(), rivit]);
+        // Lokiin vain lisätään: uudet rivit kirjaus_loki-tauluun, uusi välilehti otsikkorivillä.
+        if (!loki) await db.query('insert into kirjaus_valilehti (kilpailu_id, nimi, tab_id, rivit) values ($1, $2, $3, $4::jsonb)', [kilpailuId, LOKI_VALILEHTI, uusiTabId(), JSON.stringify([LOKI_OTSIKKO])]);
+        await lisaaLokiin(db, kilpailuId, uudetLoki);
       }
       const nykyiset = PoistetutKiekot.jasenna(String(kisa.kilpailu.asetukset?.POISTETUT_KIEKOT || ''));
       const poistetut = PoistetutKiekot.teksti(palauta ? PoistetutKiekot.ilman(nykyiset, syote) : PoistetutKiekot.yhdista(nykyiset, syote));
@@ -515,12 +517,15 @@ const kirjoitusToiminnot = {
   async kirjausNollaa({ kayttaja, runko }) {
     const { kilpailuId } = await vaadiRooli(kayttaja, runko.id, 'omistaja');
     return kisanTransaktio(kilpailuId, async (db) => {
-      const tabit = (await db.query('select nimi, rivit from kirjaus_valilehti where kilpailu_id = $1 for update', [kilpailuId])).rows
+      // Vain otsikkorivit (rivit -> 0): tietorivejä ei tarvitse lukea, kun ne tyhjennetään.
+      const tabit = (await db.query(`select nimi, coalesce(jsonb_path_query_array(rivit, '$[0]'), '[]'::jsonb) as otsikko
+        from kirjaus_valilehti where kilpailu_id = $1 for update`, [kilpailuId])).rows
         .filter((t) => onNollattava(t.nimi));
       for (const t of tabit) {
         await db.query('update kirjaus_valilehti set rivit = $3::jsonb, muokattu = now() where kilpailu_id = $1 and nimi = $2',
-          [kilpailuId, t.nimi, JSON.stringify(t.rivit.slice(0, 1))]);
+          [kilpailuId, t.nimi, JSON.stringify(t.otsikko)]);
       }
+      if (tabit.some((t) => t.nimi === LOKI_VALILEHTI)) await tyhjennaLoki(db, kilpailuId);
       const nollattu = aikaTeksti();
       await db.query(`update kilpailu set asetukset = coalesce(asetukset, '{}'::jsonb) || $2::jsonb where id = $1`,
         [kilpailuId, JSON.stringify({ MOBIILI_NOLLATTU: nollattu, POISTETUT_KIEKOT: '' })]);
